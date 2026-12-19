@@ -112,3 +112,11 @@ if command -v go >/dev/null 2>&1; then
 else
   echo "WAARSCHUWING: go ontbreekt, server-tests overgeslagen (devbox: nix shell nixpkgs#go -c go test ./server/...)"
 fi
+
+# De iOS-app (ios/): de echte app in een simulator. Alleen zonder Xcode
+# overgeslagen; met een Xcode waarvan de simulator niet werkt, faalt dit.
+if xcrun -f simctl >/dev/null 2>&1; then
+  ios/test.sh || { echo "FAIL ios"; exit 1; }
+else
+  echo "WAARSCHUWING: Xcode ontbreekt, ios-tests overgeslagen"
+fi

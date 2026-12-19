@@ -9,3 +9,4 @@ server/data/
 .playwright/out/
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+xcuserdata/

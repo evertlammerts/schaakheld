@@ -10,6 +10,7 @@
 | server | `server/*_test.go`, ook `orakel_test.go` en `potje_test.go` | go |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
+| ios | `ios/Tests/`, via `ios/test.sh` | Xcode, iOS-simulator |
 
 De runners `run-engine.js`, `run-flow.js` en `run-twee.js` laden de
 bronnen uit `src/` en dan de testbestanden. Een nieuw testbestand komt daar
