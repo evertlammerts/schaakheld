@@ -56,6 +56,8 @@ const HELPERS = `
   const check = (naam, wat, c) => { (fouten[naam] = fouten[naam] || []); if (!c) fouten[naam].push(wat); };
   const vers = async (W, H, extra) => {
     await page.setViewportSize({ width: W, height: H });
+    /* de testbrowser maakt geen geluid, ook niet bij een profiel dat geluid aan heeft */
+    await page.addInitScript(() => { window.AudioContext = undefined; window.webkitAudioContext = undefined; });
     await page.goto(URL);
     await page.evaluate(([d, x]) => { localStorage.clear(); localStorage.setItem('schaakheld1', d);
       for (const k in x) localStorage.setItem(k, x[k]); }, [DOC, extra || {}]);
