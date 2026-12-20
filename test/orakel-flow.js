@@ -4888,6 +4888,389 @@ async function orakelFlow() {
     check('Klaar doet wat het meekreeg: thuis, en de grafiek is weg', opThuis(a) && !zichtbaar(a, 'grafiek'));
   });
 
+  /* ================= [7.14.x] de kaart "Je laatste potjes" op Ik ================= */
+
+  /* een afgelopen potje zoals de app het bewaart, op stap 14 en zonder kosten, tenzij extra iets anders zegt */
+  const klaarVan = function (started, zetten, uitslag, reden, eind, extra) {
+    return Object.assign({ started: started, stap: 14, moves: zetten.slice(), uitslag: uitslag, reden: reden, eind: eind,
+      hoe: hoeVan(Math.floor(zetten.length / 2)) }, extra || {});
+  };
+  /* 1.f3 e5 2.g4 Dh4: Turbo zet mat met zijn tweede zet. Na 10.De6 staat zwart pat: de laatste zet is van het kind. */
+  const MAT_4 = MAT_DOOR_TURBO.concat(['g2g4', 'd8h4']), PAT_19 = PAT_NA_19.concat(['c8e6']);
+  const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  /* de rijen van de kaart zoals een kind ze leest, zonder het pijltje; een kaart die niet in beeld is, heeft er geen */
+  const potjesRijen = function (a) {
+    if (!zichtbaar(a, 'ikPotjes')) return [];
+    return a.el('klaarLijst').querySelectorAll('button').filter(function (b) { return !tikbaar(a, b); })
+      .map(function (b) { return knopTekst(a, b).replace(/\s*›\s*$/, '').replace(/\s+/g, ' ').trim(); });
+  };
+  const tikRij = function (a, i) { tikEl(a, a.el('klaarLijst').querySelectorAll('button')[i], 'rij ' + i + ' van de laatste potjes'); };
+  /* alles wat het apparaat bewaart, letter voor letter, en het profiel in het geheugen */
+  const alleOpslag = function (a) { return vastJSON(a.opslag._m) + a.get('JSON.stringify(P)'); };
+  /* MET_SLAGEN met stippen bij zet 5 en zet 9, opgegeven op stap 17 */
+  const metSlagenKlaar = function (started, eind) {
+    return klaarVan(started, MET_SLAGEN, 'verloren', 'opgave', eind, Object.assign({ stap: 17 }, metKosten(MET_SLAGEN, [[8, 300, 3], [16, 250, 1]])));
+  };
+
+  await regel('[7.14.1] zonder afgelopen potje dat te lezen is, staat er op Ik geen kaart "Je laatste potjes"; met een van precies dertig dagen wel', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), andereVersie = maakOpslag();
+    andereVersie.setItem(KLAAR, JSON.stringify({ v: 2, potjes: [klaarPost(BEGON, nu - DAG)] }));
+    const gevallen = [['een lege opslag', maakOpslag()],
+      ['alleen een potje van dertig dagen en een minuut', metKlaar(maakOpslag(), [klaarPost(BEGON, nu - 30 * DAG - 60000)])],
+      ['alleen potjes die niet te lezen zijn', metKlaar(maakOpslag(), [klaarPost(BEGON, nu - DAG, { uitslag: 'remise' }),
+        klaarPost(BEGON - DAG, nu - DAG, { moves: MAT_DOOR_KIND.slice() })])],
+      ['een opslag van een andere versie', andereVersie]];
+    for (const [wat, o] of gevallen) {
+      const a = nieuwKind({ opslag: o });
+      a.tik('tabIk');
+      check(wat + ': Ik staat open, zonder de kaart', zichtbaar(a, 'view-ik') && !zichtbaar(a, 'ikPotjes') && potjesRijen(a).length === 0);
+    }
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), [klaarPost(BEGON, nu - 30 * DAG)]) });
+    a.tik('tabIk');
+    check('een potje van precies dertig dagen: de kaart met een rij (' + JSON.stringify(potjesRijen(a)) + ')', zichtbaar(a, 'ikPotjes') &&
+      /📜 Je laatste potjes/.test(tekstVan(a, 'ikPotjes')) && potjesRijen(a).length === 1);
+  });
+
+  await regel('[7.14.2] een rij per potje: de uitslag zoals het kind hem ziet met zijn plaatje, het aantal zetten en de dag van het einde', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), uur = 3600000;
+    const potjes = [klaarVan(BEGON, MAT_5, 'gewonnen', 'mat', nu - uur), klaarVan(BEGON - DAG, MAT_4, 'verloren', 'mat', nu - 2 * uur),
+      klaarVan(BEGON - 2 * DAG, TWINTIG, 'verloren', 'opgave', nu - 3 * uur), klaarVan(BEGON - 3 * DAG, PAT_19, 'remise', 'pat', nu - 4 * uur),
+      klaarVan(BEGON - 4 * DAG, TWINTIG, 'remise', 'remise', nu - 5 * uur)];
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+    check('testopzet: alle vijf te lezen', klaarGelezen(a).length === 5);
+    a.tik('tabIk');
+    const verwacht = ['🏆 Gewonnen · 3 zetten · 20 dec', '🐢 Turbo won · 2 zetten · 20 dec', '🐢 Turbo won · 10 zetten · 20 dec',
+      '🤝 Remise · 10 zetten · 20 dec', '🤝 Remise · 10 zetten · 20 dec'];
+    check('de kaart heet "📜 Je laatste potjes"', /📜 Je laatste potjes/.test(tekstVan(a, 'ikPotjes')));
+    check('gewonnen, mat door Turbo, opgegeven, pat en remise afgesproken (' + JSON.stringify(potjesRijen(a)) + ')',
+      JSON.stringify(potjesRijen(a)) === JSON.stringify(verwacht));
+  });
+
+  await regel('[7.14.3] het aantal zetten is het nummer van de laatste zet, zoals het terugkijken het noemt: 5 halve zetten zijn 3 zetten, 4 zijn er 2, 19 en 20 zijn er allebei 10', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now();
+    const potjes = [klaarVan(BEGON, MAT_5, 'gewonnen', 'mat', nu - 60000), klaarVan(BEGON - DAG, MAT_4, 'verloren', 'mat', nu - 120000),
+      klaarVan(BEGON - 2 * DAG, PAT_19, 'remise', 'pat', nu - 180000), klaarVan(BEGON - 3 * DAG, TWINTIG, 'verloren', 'opgave', nu - 240000)];
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+    a.tik('tabIk');
+    const aantal = potjesRijen(a).map(function (r) { const m = / · (\d+) zetten · /.exec(r); return m ? +m[1] : null; });
+    check('de laatste zet van het kind (5 en 19 halve zetten) en van Turbo (4 en 20) (' + JSON.stringify(aantal) + ')', JSON.stringify(aantal) === '[3,2,10,10]');
+    const zegt = [];
+    for (let i = 0; i < potjes.length; i++) {
+      tikRij(a, i);
+      await wacht();
+      zegt.push((/^Zet (\d+)[,:]/.exec(strookHtml(a)) || [])[1]);
+      tikTekst(a, 'Klaar');
+      await wacht();
+    }
+    check('het terugkijken noemt bij de laatste zet hetzelfde nummer (' + JSON.stringify(zegt) + ')', JSON.stringify(zegt.map(Number)) === JSON.stringify(aantal));
+  });
+
+  await regel('[7.14.4] de dag van het einde in het Nederlands, met de korte naam van elke maand, op de klok van het apparaat', async function (check) {
+    const fout = [];
+    for (let m = 0; m < 12; m++) {
+      zetDatum('2026-' + String(m + 1).padStart(2, '0') + '-20T10:00:00');
+      const dag = m + 3;
+      const potjes = [klaarPost(BEGON, new Date(2026, m, dag, 23, 59).getTime()), klaarPost(BEGON - DAG, new Date(2026, m, dag + 1, 0, 1).getTime())];
+      const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+      a.tik('tabIk');
+      const goed = ['🏆 Gewonnen · 3 zetten · ' + dag + ' ' + MAANDEN_KORT[m], '🏆 Gewonnen · 3 zetten · ' + (dag + 1) + ' ' + MAANDEN_KORT[m]];
+      if (JSON.stringify(potjesRijen(a)) !== JSON.stringify(goed)) fout.push(JSON.stringify(potjesRijen(a)) + ' in plaats van ' + JSON.stringify(goed));
+    }
+    check('een minuut voor en na middernacht, in elke maand (' + fout.join(' | ') + ')', !fout.length);
+  });
+
+  await regel('[7.14.5] de rijen staan in de volgorde van de opslag, het laatste einde eerst, wat de klok van het einde ook zegt', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now();
+    const potjes = [klaarVan(BEGON, TWINTIG, 'remise', 'remise', nu - 2 * DAG), klaarVan(BEGON - DAG, MAT_5, 'gewonnen', 'mat', nu - 3600000),
+      klaarVan(BEGON - 2 * DAG, MAT_4, 'verloren', 'mat', nu - 5 * DAG), klaarVan(BEGON - 3 * DAG, PAT_19, 'remise', 'pat', nu + DAG)];
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+    a.tik('tabIk');
+    check('zoals de opslag (' + JSON.stringify(potjesRijen(a)) + ')', JSON.stringify(potjesRijen(a)) === JSON.stringify(['🤝 Remise · 10 zetten · 18 dec',
+      '🏆 Gewonnen · 3 zetten · 20 dec', '🐢 Turbo won · 2 zetten · 15 dec', '🤝 Remise · 10 zetten · 21 dec']));
+  });
+
+  await regel('[7.14.6] met tien bewaarde potjes staan er tien rijen; met twaalf in de opslag de eerste tien', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), potjes = [];
+    for (let i = 1; i <= 12; i++) potjes.push(klaarPost(BEGON - i * DAG, nu - i * DAG));
+    const dagen = function (n) { const uit = []; for (let i = 1; i <= n; i++) uit.push('🏆 Gewonnen · 3 zetten · ' + (20 - i) + ' dec'); return uit; };
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes.slice(0, 10)) });
+    a.tik('tabIk');
+    check('tien (' + JSON.stringify(potjesRijen(a)) + ')', JSON.stringify(potjesRijen(a)) === JSON.stringify(dagen(10)));
+    const b = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+    b.tik('tabIk');
+    check('twaalf in de opslag: de eerste tien (' + JSON.stringify(potjesRijen(b)) + ')', JSON.stringify(potjesRijen(b)) === JSON.stringify(dagen(10)));
+  });
+
+  await regel('[7.14.7] een potje van precies dertig dagen staat op de kaart, een van dertig dagen en een minuut niet; loopt de klok verder, dan is het weg zodra Ik weer in beeld komt', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now();
+    const potjes = [klaarVan(BEGON, MAT_5, 'gewonnen', 'mat', nu - DAG), klaarVan(BEGON - DAG, TWINTIG, 'verloren', 'opgave', nu - 30 * DAG),
+      klaarVan(BEGON - 2 * DAG, MAT_4, 'verloren', 'mat', nu - 30 * DAG - 60000), klaarVan(BEGON - 3 * DAG, PAT_19, 'remise', 'pat', nu - 30 * DAG + 60000)];
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+    a.tik('tabIk');
+    check('gisteren, precies dertig dagen en een minuut minder, niet een minuut meer (' + JSON.stringify(potjesRijen(a)) + ')',
+      JSON.stringify(potjesRijen(a)) === JSON.stringify(['🏆 Gewonnen · 3 zetten · 19 dec', '🐢 Turbo won · 10 zetten · 20 nov', '🤝 Remise · 10 zetten · 20 nov']));
+    zetDatum('2026-12-20T10:00:30');
+    a.tik('tabSpelen');
+    a.tik('tabIk');
+    check('een halve minuut later is het potje van dertig dagen weg (' + JSON.stringify(potjesRijen(a)) + ')',
+      JSON.stringify(potjesRijen(a)) === JSON.stringify(['🏆 Gewonnen · 3 zetten · 19 dec', '🤝 Remise · 10 zetten · 20 nov']));
+  });
+
+  await regel('[7.14.8] een tik op een rij opent het terugkijken van dat potje: de stap in de balk, het bord bij elke stap zoals het potje ging, de grafiek met zijn stippen, en ◀ ▶ ⏭ Stip Klaar zonder Zet terug', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), n = MET_SLAGEN.length;
+    const potjes = [klaarPost(BEGON, nu - 3600000), metSlagenKlaar(BEGON - DAG, nu - 7200000), klaarVan(BEGON - 2 * DAG, TWINTIG, 'remise', 'remise', nu - DAG)];
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+    a.tik('tabIk');
+    tikRij(a, 1);
+    await wacht();
+    check('het speelscherm zonder potje, met de stap in de balk (' + balkNaam(a) + ')', opSpeelscherm(a) && a.get('session === null') && balkNaam(a) === STAPNAMEN[16]);
+    check('het bord zoals het eindigde, met de laatste zet', bordOpScherm(a) === bordVan(MET_SLAGEN) && laatsteZet(a) === 'e7e6');
+    check('onder het bord ◀ ▶ (uit) ⏭ Stip Klaar (' + JSON.stringify(rijKijk(a)) + ')', JSON.stringify(rijKijk(a)) === JSON.stringify(['◀', '▶ (uit)', '⏭ Stip', 'Klaar']));
+    check('geen Zet terug, geen Revanche en geen eindkaart', !kanTikken(a, 'Zet terug') && !kanTikken(a, 'Revanche') && !zichtbaar(a, 'eindkaart'));
+    check('de grafiek in de balk, een kolom per halve zet, met de stippen bij zet 5 en 9', zichtbaar(a, 'grafiek') && !zichtbaar(a, 'verschil') &&
+      grafiekVan(a).kolommen.length === n && JSON.stringify(stipPlekken(a, n)) === '[8,16]');
+    check('de strook zegt de laatste zet (' + strookHtml(a) + ')', strookHtml(a) === zetZin(MET_SLAGEN, n));
+    check('het terugkijken kent de stap en hoe Turbo elke zet koos', a.get('JSON.stringify([kijk.potje.stap, kijk.potje.hoe])') === JSON.stringify([17, potjes[1].hoe]));
+    const borden = bordenVan(MET_SLAGEN), fout = [];
+    for (const k of [23, 17, 9, 1, 12]) {
+      const goed = k === 9 ? 'Zet 5: er was een zet die 3 punten beter was.' : k === 17 ? 'Zet 9: er was een zet die 1 punt beter was.' : zetZin(MET_SLAGEN, k);
+      if (!stapNaar(a, borden, k) || bordOpScherm(a) !== borden[k] || laatsteZet(a) !== MET_SLAGEN[k - 1] || strookHtml(a) !== goed) fout.push(k + ': ' + strookHtml(a));
+    }
+    check('bij elke stap het bord van de naspeling, met zijn zet en zijn zin (' + fout.join(' | ') + ')', !fout.length);
+    tikTekst(a, '⏭ Stip');
+    check('⏭ Stip na zet 12 gaat naar de stip bij zet 9', inBeeld(a, borden) === 17);
+    tikVeld(a, 1);
+    check('het bord neemt geen tik aan', a.get('BD.sel') === null && a.get('BD.dots.size') === 0 && inBeeld(a, borden) === 17);
+    tikTekst(a, 'Klaar');
+    await wacht();
+    tikRij(a, 2);
+    await wacht();
+    check('een andere rij opent zijn eigen potje, op zijn eigen stap, zonder stippen', bordOpScherm(a) === bordVan(TWINTIG) && balkNaam(a) === STAPNAMEN[13] &&
+      JSON.stringify(rijKijk(a)) === JSON.stringify(['◀', '▶ (uit)', 'Klaar']) && grafiekVan(a).kolommen.length === 20);
+  });
+
+  await regel('[7.14.9] een bewaard potje zonder kosten heeft geen stip en zegt "Bij dit potje keek ik nog niet mee."; kosten van een andere maat tellen niet; een post die niet te lezen is, geeft geen stip, de andere wel', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), n = MET_SLAGEN.length, borden = bordenVan(MET_SLAGEN);
+    const kapot = metKosten(MET_SLAGEN, [[8, 300, 3], [16, 250, 1]]);
+    kapot.kosten[8].z = 'a2a3';
+    const potjes = [klaarVan(BEGON, MET_SLAGEN, 'verloren', 'opgave', nu - 60000),
+      klaarVan(BEGON - DAG, MET_SLAGEN, 'verloren', 'opgave', nu - 120000, Object.assign(metKosten(MET_SLAGEN, [[8, 300, 3], [16, 250, 1]]), { maat: 2 })),
+      klaarVan(BEGON - 2 * DAG, MET_SLAGEN, 'verloren', 'opgave', nu - 180000, kapot)];
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+    a.tik('tabIk');
+    for (const [i, wat] of [[0, 'zonder kosten'], [1, 'met kosten van een andere maat']]) {
+      tikRij(a, i);
+      await wacht();
+      check(wat + ': geen stip en geen ⏭ Stip (' + JSON.stringify(rijKijk(a)) + ')', grafiekVan(a).stippen.length === 0 &&
+        JSON.stringify(rijKijk(a)) === JSON.stringify(['◀', '▶ (uit)', 'Klaar']));
+      stapNaar(a, borden, 9);
+      check(wat + ': bij een zet van het kind (' + strookHtml(a) + ')', strookHtml(a) === zetZin(MET_SLAGEN, 9).replace(/\.$/, '. Bij dit potje keek ik nog niet mee.'));
+      tikTekst(a, 'Klaar');
+      await wacht();
+    }
+    tikRij(a, 2);
+    await wacht();
+    check('een post die niet te lezen is: alleen de stip bij zet 9 (' + JSON.stringify(stipPlekken(a, n)) + ')', JSON.stringify(stipPlekken(a, n)) === '[16]');
+    stapNaar(a, borden, 9);
+    check('en zet 5 noemt alleen de zet (' + strookHtml(a) + ')', strookHtml(a) === zetZin(MET_SLAGEN, 9));
+  });
+
+  await regel('[7.14.10] Klaar en de terugknop brengen het kind terug op Ik met de kaart in beeld, zonder grafiek en zonder potje; ⋯ opent "Meer" met de puntenwijzer; een nieuw potje daarna begint gewoon', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), potjes = [klaarPost(BEGON, nu - 3600000), metSlagenKlaar(BEGON - DAG, nu - DAG)];
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
+    a.tik('tabIk');
+    const rijen = potjesRijen(a);
+    for (const [wat, terug] of [['Klaar', function () { tikTekst(a, 'Klaar'); }], ['de terugknop', function () { a.tik('backBtn'); }]]) {
+      tikRij(a, 1);
+      await wacht();
+      tikTekst(a, '◀');
+      tikTekst(a, '⏭ Stip');
+      __scrolls.length = 0;
+      terug();
+      await wacht();
+      const laatste = __scrolls[__scrolls.length - 1];
+      check(wat + ': op Ik, zonder potje en zonder grafiek', opThuis(a) && zichtbaar(a, 'view-ik') && !zichtbaar(a, 'view-spelen') &&
+        a.get('session === null && kijk === null') && !zichtbaar(a, 'grafiek'));
+      check(wat + ': de kaart in beeld, met dezelfde rijen (' + JSON.stringify(laatste) + ')', !!laatste && laatste.el === 'ikPotjes' &&
+        JSON.stringify(potjesRijen(a)) === JSON.stringify(rijen));
+    }
+    tikRij(a, 0);
+    await wacht();
+    a.tik('meerBtn');
+    await wacht();
+    check('⋯ opent "Meer" met de puntenwijzer, zonder opgeven of remise (' + a.scherm() + ')', a.open() && /Meer/.test(a.scherm()) &&
+      kanTikken(a, 'Puntenwijzer') && !kanTikken(a, 'Opgeven') && !kanTikken(a, 'Remise'));
+    tikTekst(a, 'Puntenwijzer');
+    await wacht();
+    check('de puntenwijzer', a.open() && /Puntenwijzer/.test(a.scherm()));
+    tikTekst(a, 'Oké');
+    await wacht();
+    check('terug bij het terugkijken', !a.open() && kanTikken(a, 'Klaar') && bordOpScherm(a) === bordVan(MAT_5));
+    tikTekst(a, 'Klaar');
+    await wacht();
+    await startPotje(a, 2);
+    check('een nieuw potje vanaf de beginstand, met het puntenverschil en zonder de knoppen van het terugkijken', opSpeelscherm(a) && bordOpScherm(a) === bordVan([]) &&
+      !zichtbaar(a, 'grafiek') && zichtbaar(a, 'verschil') && a.get('BD.mode') === 'move' && !kanTikken(a, '◀') && !kanTikken(a, 'Klaar'));
+  });
+
+  await regel('[7.14.11] kijken naar een bewaard potje verandert niets: de hele opslag en het profiel blijven letter voor letter, ook een potje dat bewaard staat, en daarna loopt er geen potje', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), potjes = [klaarPost(BEGON - 2 * DAG, nu - 3600000), metSlagenKlaar(BEGON - DAG, nu - DAG)];
+    const a = nieuwKind({ opslag: metKlaar(opslagOpStap(9, ['e2e4', 'e7e5'], { hoe: hoeVan(1) }), potjes) });
+    await wacht();
+    a.tik('tabIk');
+    await wacht();
+    const voor = alleOpslag(a);
+    check('testopzet: een potje op stap 9 staat bewaard', !!turboPotje(a, 'stap9'));
+    tikRij(a, 1);
+    await wacht();
+    for (let i = 0; i < 5; i++) tikTekst(a, '◀');
+    tikTekst(a, '⏭ Stip');
+    tikTekst(a, '⏭ Stip');
+    tikTekst(a, '▶');
+    a.tik('materiaal');
+    await wacht();
+    check('tijdens het kijken: alles hetzelfde, en geen potje', alleOpslag(a) === voor && a.get('session === null'));
+    tikTekst(a, 'Klaar');
+    await wacht(10000);
+    check('na Klaar: alles letter voor letter hetzelfde', alleOpslag(a) === voor);
+    check('en er loopt geen potje', a.get('session === null') && opThuis(a));
+    tikRij(a, 0);
+    await wacht();
+    a.tik('backBtn');
+    await wacht(10000);
+    check('na de terugknop ook', alleOpslag(a) === voor && a.get('session === null'));
+  });
+
+  await regel('[7.14.12] een herlading terwijl een bewaard potje open is: de app opent thuis, de opslag is dezelfde, en de kaart staat er zoals ervoor', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), potjes = [metSlagenKlaar(BEGON, nu - 3600000), klaarVan(BEGON - DAG, TWINTIG, 'remise', 'remise', nu - DAG)];
+    /* een eerste herlading schrijft wat elk opstarten schrijft, zoals de week die het kind zag */
+    const a = herlaad(nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) }));
+    await wacht();
+    a.tik('tabIk');
+    const voor = vastJSON(a.opslag._m), rijen = potjesRijen(a);
+    tikRij(a, 0);
+    await wacht();
+    tikTekst(a, '◀');
+    const b = herlaad(a);
+    await wacht();
+    check('thuis op Spelen, zonder potje en zonder terugkijken', opThuis(b) && zichtbaar(b, 'view-spelen') && b.get('session === null && kijk === null'));
+    check('de opslag letter voor letter, met het profiel', vastJSON(b.opslag._m) === voor);
+    b.tik('tabIk');
+    check('de kaart zoals ervoor (' + JSON.stringify(potjesRijen(b)) + ')', rijen.length === 2 && JSON.stringify(potjesRijen(b)) === JSON.stringify(rijen));
+    tikRij(b, 0);
+    await wacht();
+    check('en de rij opent het potje weer', bordOpScherm(b) === bordVan(MET_SLAGEN) && JSON.stringify(rijKijk(b)) === JSON.stringify(['◀', '▶ (uit)', '⏭ Stip', 'Klaar']));
+  });
+
+  await regel('[7.14.13] een potje dat eindigt terwijl de app open is, staat daarna bovenaan de kaart en opent zoals het eindigde', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    Math.random = function () { return 0.5; };
+    const nu = Date.now();
+    const o = metKlaar(opslagOpStap(14, MAT_DOOR_KIND, { hoe: hoeVan(2) }), [klaarVan(BEGON - DAG, TWINTIG, 'remise', 'remise', nu - DAG),
+      klaarVan(BEGON - 2 * DAG, MAT_4, 'verloren', 'mat', nu - 2 * DAG)]);
+    const a = nieuwKind({ opslag: o });
+    await wacht();
+    a.tik('tabIk');
+    check('testopzet: twee rijen (' + JSON.stringify(potjesRijen(a)) + ')', JSON.stringify(potjesRijen(a)) === JSON.stringify(['🤝 Remise · 10 zetten · 19 dec', '🐢 Turbo won · 2 zetten · 18 dec']));
+    a.tik('tabSpelen');
+    a.tik('verderKaart');
+    await wacht();
+    zet(a, 'd1h5');
+    await wacht(2000);
+    check('testopzet: het kind zette mat', a.get('!!(session && session.over)') && zichtbaar(a, 'eindkaart'));
+    await naarHuis(a);
+    a.tik('tabIk');
+    check('het nieuwe potje bovenaan (' + JSON.stringify(potjesRijen(a)) + ')', JSON.stringify(potjesRijen(a)) === JSON.stringify(['🏆 Gewonnen · 3 zetten · 20 dec',
+      '🤝 Remise · 10 zetten · 19 dec', '🐢 Turbo won · 2 zetten · 18 dec']));
+    tikRij(a, 0);
+    await wacht();
+    check('het opent zoals het eindigde', bordOpScherm(a) === bordVan(MAT_5) && strookHtml(a) === 'Zet 3, jouw zet: <b>Dame d1 → h5</b>. Bij dit potje keek ik nog niet mee.');
+  });
+
+  await regel('[7.14.14] de afgelopen potjes worden alleen gelezen als Ik in beeld komt: niet bij het opstarten, op Spelen of Vrienden, tijdens een potje of tijdens het kijken', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const o = metKlaar(opslagOpStap(14, TWINTIG, { hoe: hoeVan(10) }), [klaarPost(BEGON - DAG, Date.now() - DAG)]), echt = o.getItem;
+    let lezen = 0;
+    o.getItem = function (k) { if (k === KLAAR) lezen++; return echt.call(this, k); };
+    const turbo = vasteTurbo({ 21: 'h8g8', 23: 'd8d7' });
+    try {
+      const a = nieuwKind({ opslag: o });
+      await wacht();
+      const tel = [['opgestart', lezen]];
+      a.ev('renderHome()');
+      a.tik('tabVrienden');
+      a.tik('tabSpelen');
+      tel.push(['Spelen, Vrienden en renderHome', lezen]);
+      a.tik('verderKaart');
+      await wacht();
+      for (const z of ['h1g1', 'd1d2']) await zetEnWacht(a, z);
+      check('testopzet: vier halve zetten erbij', a.get('session.S.hist.length') === 24);
+      tel.push(['tijdens het potje', lezen]);
+      await geefOp(a);
+      check('testopzet: opgegeven', a.get('!!(session && session.over)'));
+      tel.push(['het einde, dat de lijst schrijft', lezen]);
+      await naarHuis(a);
+      a.tik('tabVrienden');
+      tel.push(['thuis en Vrienden', lezen]);
+      a.tik('tabIk');
+      tel.push(['Ik', lezen]);
+      a.ev('renderHome()');
+      tikRij(a, 0);
+      await wacht();
+      tikTekst(a, '◀');
+      tikTekst(a, '▶');
+      tel.push(['renderHome op Ik en het kijken', lezen]);
+      tikTekst(a, 'Klaar');
+      await wacht();
+      tel.push(['terug op Ik', lezen]);
+      a.tik('tabSpelen');
+      tel.push(['Spelen', lezen]);
+      check('een keer bij het einde en een keer elke keer dat Ik in beeld komt (' + JSON.stringify(tel) + ')',
+        JSON.stringify(tel.map(function (x) { return x[1]; })) === '[0,0,0,1,1,2,2,3,3]');
+    } finally { turbo.terug(); }
+  });
+
+  await regel('[7.14.15] na een oefening staat op het speelscherm van een bewaard potje niets van die oefening: geen opdracht, uitleg of keuzes onder het bord, en geen ronde of sterren in de balk', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    let z = 7;
+    Math.random = function () { z = (z * 16807) % 2147483647; return z / 2147483647; };
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), [metSlagenKlaar(BEGON, Date.now() - DAG)]) });
+    const kijkNa = async function (wat) {
+      a.tik('backBtn');
+      await wacht();
+      a.tik('tabIk');
+      tikRij(a, 0);
+      await wacht();
+      check(wat + ': onder het bord alleen het terugkijken, en in de balk alleen de stap', !zichtbaar(a, 'hulpZin') && !zichtbaar(a, 'taskBox') &&
+        !zichtbaar(a, 'optionsBox') && tekstVan(a, 'roundChip') === '' && !zichtbaar(a, 'drillStars') && balkNaam(a) === STAPNAMEN[16] &&
+        JSON.stringify(rijKijk(a)) === JSON.stringify(['◀', '▶ (uit)', '⏭ Stip', 'Klaar']));
+      tikTekst(a, 'Klaar');
+      await wacht();
+    };
+    await startOefening(a, 'scan');
+    check('testopzet: Speurogen met de opdracht onder het bord, de ronde en de sterren', zichtbaar(a, 'hulpZin') && /van 5/.test(tekstVan(a, 'roundChip')) &&
+      zichtbaar(a, 'drillStars'));
+    await kijkNa('na een opdracht van Speurogen');
+    await startOefening(a, 'scan');
+    await scanGoed(a);
+    check('testopzet: de uitleg onder het bord', zichtbaar(a, 'taskBox'));
+    await kijkNa('na een antwoord in Speurogen');
+    await startOefening(a, 'best3');
+    check('testopzet: De Beste Zet met drie keuzes', zichtbaar(a, 'optionsBox'));
+    await kijkNa('na De Beste Zet');
+  });
+
   await regel('[2.6] de zeven bordkleuren houden id, naam en het level dat ze opent; een gekozen kleur blijft gekozen', async function (check) {
     const a = nieuwKind();
     const thema = a.get('THEMES.map(function (t) { return [t.id, t.naam, t.lvl]; })');

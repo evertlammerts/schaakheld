@@ -27,7 +27,11 @@ Drie tabs: **Spelen**, **Vrienden** en **Ik**.
   zien, of vier woorden typen op afstand).
 - **Ik** begint met je level: het pad en wat het volgende level vraagt (XP
   en soms een meesterproef). Daarna wat er bewaard staat, je trofeeën, de
-  bordkleuren, je week, je vorm en het Trucenboekje.
+  bordkleuren, je week, je vorm en het Trucenboekje. Onderaan staan je
+  laatste potjes tegen Turbo, hoogstens tien van de laatste dertig dagen,
+  zoals "🏆 Gewonnen · 31 zetten · 14 dec". Een tik kijkt terug op dat
+  potje zoals Bekijk het bord na een potje, zonder Zet terug; Klaar brengt
+  je terug op Ik.
 
 ## Het speelscherm
 

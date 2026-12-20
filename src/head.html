@@ -199,6 +199,14 @@
   .card-title { font-size: 15px; font-weight: bold; color: var(--ink-soft); margin-bottom: 10px; letter-spacing: .3px; }
   .card-sub { font-weight: normal; font-size: 12px; }
   .card-uitleg { margin: -4px 0 10px; font-size: var(--fs-cap); line-height: 1.35; color: var(--text-quiet); }
+  .home-card.hidden { display: none; }
+  .klaar-rij {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+    min-height: var(--tap-main); padding: 4px 0; border: 0; border-top: var(--border); background: none;
+    font: inherit; font-size: var(--fs-sm); color: var(--text); text-align: left; white-space: nowrap; cursor: pointer;
+  }
+  .klaar-rij:first-child { border-top: 0; }
+  .klaar-pijl { font-size: 24px; color: var(--text-quiet); }
 
   .level-path { display: flex; align-items: flex-start; }
   .lp-node {
@@ -1097,6 +1105,10 @@
       <div class="home-card">
         <div class="card-title">📖 Trucenboekje <span class="card-sub">(spot ze in het echt!)</span></div>
         <div id="patBook"></div>
+      </div>
+      <div class="home-card hidden" id="ikPotjes">
+        <div class="card-title">📜 Je laatste potjes</div>
+        <div id="klaarLijst"></div>
       </div>
     </div>
 

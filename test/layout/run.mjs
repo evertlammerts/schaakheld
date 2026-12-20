@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.11.12', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.11.12', '7.14.16', '7.14.17', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -2268,6 +2268,163 @@ for (const [W, H] of KLEIN.concat([[1024, 748]])) {
         return zinnen.map(p => { say(p); return { p, past: st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; });
       }, ${JSON.stringify(LANGSTE_KIJKZINNEN)});
       for (const x of lang) check(n, 'past heel in de strook: ' + x.p, x.past);` });
+}
+
+/* Afgelopen potjes voor de kaart "Je laatste potjes" op Ik, gemaakt in de pagina met de engine van de app: een potje van
+   o.lengte halve zetten zonder einde, met o.tien tien potjes (dat potje opgegeven, 199 halve zetten ervan remise
+   afgesproken, en een mat van het kind), verspreid over dertig dagen zodat er dagen van twee cijfers bij zijn; zonder
+   o.tien alleen dat potje, opgegeven op stap 10, met drie stippen. */
+const KLAAR_MAKER = `((o) => {
+  let z = 5; const r = n => { z = (z * 16807) % 2147483647; return z % n; };
+  const uit = (B, m) => { makeMove(B, m); const e = gameEnd(B).over; unmakeMove(B); return e; };
+  const S = newGame(), lang = [];
+  while (lang.length < o.lengte) { const ms = legalMoves(S).filter(m => !uit(S, m)); if (!ms.length) break; const m = ms[r(ms.length)]; makeMove(S, m); lang.push(moveKey(m)); }
+  const potje = (i, moves, uitslag, reden, extra) => Object.assign({ started: 1794700000000 - i * 86400000, stap: 14, moves, uitslag, reden,
+    eind: Date.now() - i * 3 * 86400000 - 3600000, hoe: new Array(Math.floor(moves.length / 2)).fill(null) }, extra || {});
+  if (!o.tien) {
+    const T = newGame(), kosten = {};
+    lang.forEach((k, p) => {
+      if ([4, 8, 12].includes(p)) kosten[p] = { z: k, b: moveKey(legalMoves(T).find(x => moveKey(x) !== k && !uit(T, x))), s: 300, e: 0, lz: [], lb: [],
+        einde: { z: null, b: null }, d: 1, punten: { verlies: 0, winst: 0, verschil: 13 } };
+      makeMove(T, legalMoves(T).find(x => moveKey(x) === k));
+    });
+    return { zetten: lang.length, klaar: JSON.stringify({ v: 1, potjes: [potje(0, lang, 'verloren', 'opgave', { stap: 10, maat: 1, kosten })] }) };
+  }
+  const mat = ['e2e4', 'f7f6', 'd2d4', 'g7g5', 'd1h5'], potjes = [];
+  for (let i = 0; i < 10; i++) potjes.push(i % 3 === 0 ? potje(i, lang, 'verloren', 'opgave') : i % 3 === 1 ? potje(i, lang.slice(0, 199), 'remise', 'remise') : potje(i, mat, 'gewonnen', 'mat'));
+  return { zetten: lang.length, klaar: JSON.stringify({ v: 1, potjes }) };
+})`;
+
+/* Ik met tien afgelopen potjes: de kaart staat onder de andere, die hun plek houden; elke rij is te tikken en zijn tekst
+   staat heel op één regel; de tab scrolt zoals hij deed, tot de laatste rij boven de tabbalk; en Klaar brengt het kind
+   terug bij de kaart. */
+for (const [W, H] of KLEIN) {
+  const n = '[7.14.16] ' + W + 'x' + H + ': Ik met tien afgelopen potjes: de kaart staat onderaan, elke rij is minstens 44 hoog met zijn tekst heel op één regel, de andere kaarten houden hun plek, de tab scrolt tot de laatste rij boven de tabbalk, en Klaar brengt het kind terug bij de kaart';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      const KAARTEN = ['#levelPath', '#ikBewaard', '#badgeGrid', '#themeRow', '#weekCard', '#vormList', '#patBook'];
+      const plekken = () => page.evaluate(ids => ids.map(s => { const r = document.querySelector(s).getBoundingClientRect();
+        return [r.top + scrollY, r.left, r.width, r.height].map(x => Math.round(x * 10) / 10); }), KAARTEN);
+      await vers(${W}, ${H});
+      await klik('#tabIk');
+      await page.waitForTimeout(300);
+      const zonder = await plekken();
+      check(n, 'zonder potjes geen kaart', !(await rect('#ikPotjes')));
+      const gemaakt = await page.evaluate(${JSON.stringify(KLAAR_MAKER)} + '({ lengte: 200, tien: true })');
+      check(n, 'testopzet: een potje van 200 halve zetten', gemaakt.zetten === 200);
+      await vers(${W}, ${H}, { 'schaakheld-klaar': gemaakt.klaar });
+      await klik('#tabIk');
+      await page.waitForTimeout(300);
+      const met = await plekken();
+      check(n, 'de andere kaarten houden hun plek' + (JSON.stringify(zonder) === JSON.stringify(met) ? '' : ' (' + JSON.stringify(zonder) + ' / ' + JSON.stringify(met) + ')'),
+        JSON.stringify(zonder) === JSON.stringify(met));
+      const k = await page.evaluate(() => {
+        const kaart = document.getElementById('ikPotjes'), kr = kaart.getBoundingClientRect(), boek = document.getElementById('patBook').closest('.home-card').getBoundingClientRect();
+        const rijen = [...kaart.querySelectorAll('.klaar-rij')].map(b => {
+          const r = b.getBoundingClientRect(), t = b.firstElementChild, p = b.lastElementChild, z = document.createRange();
+          z.selectNodeContents(t);
+          const tr = t.getBoundingClientRect(), pr = p.getBoundingClientRect();
+          return { tekst: t.textContent, h: r.height, binnen: r.left >= kr.left - 0.5 && r.right <= kr.right + 0.5,
+            regels: new Set([...z.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size,
+            heel: b.scrollWidth <= b.clientWidth + 1 && tr.left >= r.left - 0.5 && tr.right <= pr.left + 0.5 && pr.right <= r.right + 0.5 };
+        });
+        return { onder: kr.top >= boek.bottom - 0.5 && kaart === kaart.parentElement.lastElementChild, rijen, scrolt: kaart.scrollHeight > kaart.clientHeight + 1 };
+      });
+      check(n, 'de kaart staat onderaan Ik, onder het Trucenboekje', k.onder);
+      check(n, 'tien rijen (' + k.rijen.length + ')', k.rijen.length === 10);
+      for (const x of k.rijen) check(n, x.tekst + ': minstens 44 hoog, binnen de kaart, op één regel en heel (' + Math.round(x.h) + ' hoog, ' + x.regels + ' regels)',
+        x.h >= 44 && x.binnen && x.regels === 1 && x.heel);
+      check(n, 'testopzet: de langste tekst staat erbij', k.rijen.some(x => /^🐢 Turbo won · 100 zetten · \\d+ [a-z]{3}$/.test(x.tekst)));
+      const p = await pagina();
+      check(n, 'de pagina scrolt, niet opzij, en de kaart zelf scrolt niet', p.sh > p.H && p.sw <= p.W + 1 && !k.scrolt);
+      const raak = await page.evaluate(() => [...document.querySelectorAll('#ikPotjes .klaar-rij')].map(b => { b.scrollIntoView({ block: 'center' });
+        const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }));
+      check(n, 'elke rij is met scrollen te bereiken en te tikken (' + raak.join(',') + ')', raak.length === 10 && raak.every(Boolean));
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(150);
+      const eind = await page.evaluate(() => { const rs = document.querySelectorAll('#ikPotjes .klaar-rij');
+        return { onder: rs[rs.length - 1].getBoundingClientRect().bottom, tab: document.querySelector('.tabbar').getBoundingClientRect().top }; });
+      check(n, 'helemaal onderaan staat de laatste rij boven de tabbalk (' + JSON.stringify(eind) + ')', eind.onder <= eind.tab + 0.5);
+      await foto('7.14.16-${W}x${H}');
+      await page.locator('#ikPotjes .klaar-rij').nth(4).click({ timeout: 3000 });
+      await page.waitForTimeout(400);
+      check(n, 'een tik op een rij opent het terugkijken', await page.evaluate(() => !document.getElementById('scr-play').classList.contains('hidden') && !!kijk));
+      await page.locator('#actionRow .btn', { hasText: 'Klaar' }).first().click({ timeout: 3000 });
+      await page.waitForTimeout(400);
+      const terug = await page.evaluate(() => {
+        const t = document.querySelector('#ikPotjes .card-title').getBoundingClientRect(), kop = document.querySelector('header.top').getBoundingClientRect();
+        return { ik: !document.getElementById('view-ik').classList.contains('hidden'), top: t.top, bottom: t.bottom, kop: kop.bottom,
+          tab: document.querySelector('.tabbar').getBoundingClientRect().top }; });
+      check(n, 'Klaar: terug op Ik, met de kop van de kaart in beeld tussen de kop van de app en de tabbalk (' + JSON.stringify(terug) + ')',
+        terug.ik && terug.top >= terug.kop - 0.5 && terug.bottom <= terug.tab + 0.5);
+      await foto('7.14.16-${W}x${H}-terug');` });
+}
+
+/* Het terugkijken van een bewaard potje past zoals na een potje ([7.11.12]): het bord staat waar het in een potje staat,
+   de knoppen staan in beeld en zijn minstens 44 hoog en breed, de grafiek blijft in de balk naast de langste naam van een
+   stap, bij 20 en bij 200 halve zetten, de strook past en niets scrolt. */
+for (const [W, H] of KLEIN.concat([[1024, 748]])) {
+  const n = '[7.14.17] ' + W + 'x' + H + ': het terugkijken van een bewaard potje: het bord staat waar het in een potje staat, de knoppen staan in beeld en zijn minstens 44 hoog en breed, de grafiek blijft in de balk bij 20 en 200 halve zetten, de strook past, en niets scrolt';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      const scrolt = () => page.evaluate(() => { const p = document.getElementById('play');
+        return p.scrollHeight > p.clientHeight + 0.5 || document.scrollingElement.scrollHeight > innerHeight + 0.5; });
+      const strookPast = () => page.evaluate(() => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5; });
+      const knoppen = () => page.evaluate(() => [...document.querySelectorAll('#actionRow .btn')].filter(b => b.getClientRects().length).map(b => {
+        const r = b.getBoundingClientRect();
+        return { t: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1 }; }));
+      const tik = t => page.locator('#actionRow .btn', { hasText: t }).first().click({ timeout: 3000 });
+      const grafiek = () => page.evaluate(() => {
+        const g = document.getElementById('grafiek'), balk = document.querySelector('.play-bar');
+        const r = e => { const x = e.getBoundingClientRect(); return { top: x.top, bottom: x.bottom, left: x.left, right: x.right, w: x.width, h: x.height }; };
+        return { g: g.getClientRects().length ? r(g) : null, balk: r(balk), kolommen: [...g.querySelectorAll('.gk-k')].map(r), anders: [...g.querySelectorAll('.gk-stip, .gk-lijn')].map(r),
+          verschil: document.getElementById('verschil').getClientRects().length > 0, naam: document.getElementById('modeTitle').textContent }; });
+      const in_ = (a, b) => a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5 && a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
+      for (const lengte of [20, 200]) {
+        await vers(${W}, ${H});
+        const gemaakt = await page.evaluate(${JSON.stringify(KLAAR_MAKER)} + '({ lengte: ' + lengte + ' })');
+        check(n, 'testopzet: een potje van ' + lengte + ' halve zetten (' + gemaakt.zetten + ')', gemaakt.zetten === lengte);
+        await vers(${W}, ${H}, { 'schaakheld-klaar': gemaakt.klaar });
+        await startPotje();
+        const voor = await rect('#board');
+        await klik('#backBtn');
+        await page.waitForTimeout(300);
+        await klik('#tabIk');
+        await page.waitForTimeout(300);
+        await page.locator('#ikPotjes .klaar-rij').first().click({ timeout: 3000 });
+        await page.waitForTimeout(400);
+        await foto('7.14.17-${W}x${H}-' + lengte);
+        const m = lengte + ' halve zetten: ';
+        check(n, m + 'het bord staat waar het in een potje staat', gelijk(voor, await rect('#board')));
+        const rij = await knoppen();
+        check(n, m + 'onder het bord ◀ ▶ ⏭ Stip Klaar (' + rij.map(x => x.t).join(' | ') + ')', rij.map(x => x.t).join('|') === '◀|▶|⏭ Stip|Klaar');
+        for (const x of rij) check(n, m + x.t + ' in beeld, minstens 44 hoog en breed, en de tekst past (' + Math.round(x.w) + 'x' + Math.round(x.h) + ')',
+          binnen(x, ${W}, ${H}) && x.h >= 44 && x.w >= 44 && x.past);
+        const g = await grafiek();
+        check(n, m + 'de grafiek staat in de balk naast de naam van de stap, het puntenverschil niet (' + g.naam + ')', !!g.g && in_(g.g, g.balk) && !g.verschil &&
+          g.naam === 'Slaapkop Turbo +9');
+        check(n, m + 'elke kolom in de grafiek (' + g.kolommen.length + ')', g.kolommen.length === lengte && !!g.g && g.kolommen.every(k => in_(k, g.g)));
+        check(n, m + 'de stippen en de lijn in de balk', g.anders.length === 4 && g.anders.every(k => in_(k, g.balk)));
+        check(n, m + 'niets scrolt en de strook past', !(await scrolt()) && await strookPast());
+        const fout = [];
+        for (let i = 0; i < 19; i++) {
+          await tik('◀');
+          if (!gelijk(voor, await rect('#board')) || !(await strookPast()) || await scrolt()) fout.push(i);
+        }
+        await tik('⏭ Stip');
+        if (!gelijk(voor, await rect('#board')) || !(await strookPast()) || await scrolt()) fout.push('stip');
+        await tik('▶');
+        if (!gelijk(voor, await rect('#board')) || !(await strookPast()) || await scrolt()) fout.push('▶');
+        await foto('7.14.17-${W}x${H}-' + lengte + '-stap');
+        check(n, m + 'bij elke stap blijft het bord staan, past de zin en scrolt niets (' + fout.join(', ') + ')', !fout.length);
+        check(n, m + 'na het stappen staan de knoppen nog in beeld', (await knoppen()).every(x => binnen(x, ${W}, ${H}) && x.h >= 44 && x.w >= 44));
+        check(n, m + 'de grafiek staat nog in de balk', await grafiek().then(x => !!x.g && in_(x.g, x.balk) && x.anders.every(k => in_(k, x.balk))));
+        await tik('Klaar');
+        await page.waitForTimeout(300);
+        check(n, m + 'Klaar: terug op Ik', await page.evaluate(() => !document.getElementById('view-ik').classList.contains('hidden') &&
+          document.getElementById('scr-play').classList.contains('hidden')));
+      }` });
 }
 
 function draai(geval) {
