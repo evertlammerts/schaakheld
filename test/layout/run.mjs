@@ -2498,10 +2498,12 @@ for (const [W, H] of KLEIN) {
    dit potje slaat Turbo met zijn zevende zet een toren en promoveert, en na zijn tiende zet verwacht hij 11.Lc1 Dxc1 mat. */
 const MAT_METEEN = ['d2d4', 'd7d5', 'b2b3', 'c8d7', 'c1f4', 'b8c6', 'c2c4', 'd5c4', 'a2a3', 'c4b3', 'd1d3', 'b3b2', 'd3h7', 'b2a1q',
   'h7e4', 'g8f6', 'g2g4', 'f6e4', 'a3a4', 'a1b1'];
-const LANGSTE_PLANZINNEN = ['Die zet ken ik uit mijn openingsboek.', 'Die zet deed ik zomaar. Ik lette even niet op! 😴', 'Ik kijk hier alleen wat ik kan pakken.',
+const LANGSTE_PLANZINNEN = ['Die zet ken ik uit mijn openingsboek.', 'Die zet deed ik zomaar. Ik lette even niet op! 😴',
+  'Ik kijk hier alleen naar slaan: wat ik kan pakken, en wat jij dan terugpakt.',
   'Ik kijk één zet van jou vooruit. Ik verwacht dit: <b>Pion b7 → a8, slaat toren, promotie</b>', 'Ik verwacht dit van jou: <b>Pion b7 → a8, slaat toren, promotie</b>',
-  'En dan speel ik dit: <b>Pion b2 → a1, slaat toren, promotie</b>', 'Daarmee win ik 39 punten.', 'Iets winnen zie ik nog niet.', 'Dan sta jij mat.',
-  'Daarna kan ik mat zetten.', 'Verder kijk ik niet. Jij kunt verder kijken dan ik!'];
+  'En dan speel ik dit: <b>Pion b2 → a1, slaat toren, promotie</b>', 'Zo ver als ik kijk, win ik daarmee 39 punten.', 'Zo ver als ik kijk, win ik er niets mee.',
+  'Dan sta jij mat.', 'Daarna kan ik mat zetten.', 'Dan sta ik mat. Knap gedaan!', 'Daarna kun jij mij mat zetten. Knap gedaan!',
+  'Met deze zet sta jij mat.', 'Met deze zet sta jij pat. Dat is remise.', 'Met deze zet is het remise.', 'Verder kijk ik niet. Jij kunt verder kijken dan ik!'];
 const LANGSTE_ZETZINNEN_TURBO = ['Zet 250, mijn zet: <b>Pion b2 → a1, slaat toren, promotie</b>.', 'Zet 250, mijn zet: <b>lange rokade (O-O-O)</b>.'];
 for (const [W, H] of KLEIN.concat([[1024, 748]])) {
   const n = '[7.13.14] ' + W + 'x' + H + ': Je plan: de knop in de strook naast de zin, minstens 44 hoog; bij elke zin van het antwoord blijft het bord staan, past de zin en ' +

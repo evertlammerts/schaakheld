@@ -220,17 +220,24 @@ README.md voor de spelvormen en de opbouw.
   rij opent het terugkijken zonder sessie, met de stap in de balk, de
   kosten via `leesKosten` alleen bij `maat === MAAT`, de strook met de zin
   van de laatste zet, en Klaar, dat terug op Ik brengt met de kaart in
-  beeld; de terugknop doet dan wat Klaar doet. Kijken schrijft niets in de
-  opslag en laat geen potje lopen. `leesKlaar()` speelt elk potje na: de
+  beeld. De terugknop gaat een niveau terug: in de stappen van Waarom doet
+  hij wat ◀ Terug doet, in de zinnen van Je plan wat Oké doet, daarbuiten
+  wat Klaar doet. Na een potje dat net eindigde blijft hij Pauze. Kijken
+  schrijft niets in de opslag en laat geen potje lopen. `leesKlaar()` speelt elk potje na: de
   kaart leest de lijst alleen als Ik in beeld komt (`showHomeTab('ik')`),
   nooit in `renderHome`. Bij een stip biedt de strook 👀 Waarom?
   (`waarom`): de stappen van de les van die zet, uit zijn bewaarde kosten,
   op het bord van het terugkijken, dus ook zonder sessie en zonder dat het
   potje verandert; ◀ Terug brengt het terugkijken terug bij dezelfde zet,
-  met dezelfde strook. De knop staat er pas als de strook de zet noemt, dus
-  niet bij het openen. Elke les loopt door
-  `toonLes(S, zetten, les, tekst, uit)`: de les van de eindkaart en Waarom
-  verschillen alleen in het bord `S` en de laatste knop `uit`. Na een
+  met dezelfde strook. De knop staat er zodra de strook de zet noemt: na
+  een potje vanaf de eerste stap, en in een bewaard potje dat op een stip
+  eindigt meteen. De strook heeft één knop, `kijkVraag({label, fn})` met
+  `#kijkKnop`, en in `kijkStrook` kiest één aanroep welke: Waarom bij een
+  stip, Je plan bij een zet van Turbo met een `hoe`, anders geen. Elke les
+  loopt door `toonLes(S, zetten, les, tekst, uit)`: de les van de eindkaart
+  en Waarom verschillen alleen in het bord `S` en de laatste knop `uit`, en
+  `lesUit` sluit de les voordat `uit` loopt, zodat een zet die nog schuift
+  niet meer landt. Na een
   potje met een ander kind en na een openingsles is Bekijk het bord zoals
   voorheen.
 - Bij een zet van Turbo waarvan het potje weet hoe hij hem koos (`hoe`), zet
@@ -240,14 +247,21 @@ README.md voor de spelvormen en de opbouw.
   Vooruitgekeken rekent pas na de tik, achter de spinner:
   `turboPlan(S, m, stap)` in de engine, met S de stelling voor de zet, kijkt
   zoals de stap van het potje in S kiest (een halve zet, twee, of zoeken met
-  de grens van de stap, tegen een kale koning zoals `turboZet`), vanaf de
-  stelling na de zet, met een eigen tabel en zonder klok. Het geeft de lijn
-  die hij verwacht, wat Turbo aan het eind ervan meer heeft dan voor zijn zet
-  (in punten van de tabel, met de slagen uitgespeeld) en na hoeveel halve
-  zetten hij mat zet. De zinnen staan zin voor zin in de strook met hun pijl,
-  de lijn even op het bord van het terugkijken, en Oké zet het terugkijken
-  terug op dezelfde zet; niets ervan verandert het potje of de tabel van een
-  potje dat loopt.
+  de grens van de stap, tegen een kale koning zoals `turboZet`, in de
+  stelling voor de zet), vanaf de stelling na de zet, met een eigen tabel en
+  zonder klok. Het geeft hoe de zet zelf het potje beëindigt (`einde`), de
+  lijn die hij verwacht, wat Turbo aan het eind ervan meer heeft dan voor
+  zijn zet (in punten van de tabel, met de slagen uitgespeeld; in een potje
+  dat daar uit is, het bord zoals het staat), en na hoeveel halve zetten hij
+  mat zet (`mat`) of zelf mat staat (`turboMat`). Beëindigt een vooruitgekeken
+  zet zelf het potje, dan is het antwoord één zin, zonder de laatste zin. Het
+  getal is dat van het eind van de hele lijn, ook als het bord alleen de twee
+  genoemde zetten laat zien; daarom zegt de zin "Zo ver als ik kijk". De
+  zinnen staan zin voor zin in de strook met hun pijl, de lijn even op het
+  bord van het terugkijken, en Oké zet het terugkijken terug op dezelfde zet;
+  niets ervan verandert het potje of de tabel van een potje dat loopt. Een
+  andere knop in de strook zet `kijkStrook` met `kijkVraag({label, fn})` voor
+  de zin; `kijkVraag(null)` haalt hem weg.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
   tellerpaden en velden komen erbij, oude blijven staan, en elke verandering
   aan wat bewaard wordt krijgt een migratie en een compat-test (zie Testen).
