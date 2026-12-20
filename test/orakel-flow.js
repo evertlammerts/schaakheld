@@ -949,7 +949,6 @@ async function orakelFlow() {
     await wacht();
     return a;
   };
-  const eenZet = function (a) { return a.get('moveKey(legalMoves(session.S).filter(function (m) { return !isCapture(session.S, m); })[0])'); };
 
   await regel('[7.7.1] Turbo zet met de stap van het potje, ook als de Denkwolk vraagt wat hij zou doen', async function (check) {
     const spion = bespiedTurbo();
@@ -1225,13 +1224,20 @@ async function orakelFlow() {
     check('alles teruggenomen op stap 14: dat potje is weg, het potje op stap 11 staat er nog (' + JSON.stringify(Object.keys(potjes(a))) + ')',
       a.get('session.S.hist.length === 0') && !potjes(a).stap14 && elf(a) === OP_11);
   });
+  /* het potje op stap 11 is het laatst bewaarde: wie het verkeerde potje leest (op het merk, of het laatst gespeelde),
+     noemt zijn zet */
   await regel('[7.7.7] lukt bewaren op stap 14 niet meer, dan noemt Pauze de zet van het potje op stap 14, niet die van het potje op stap 11', async function (check) {
-    const o = opslagOpStap(14, ['e2e4', 'e7e5'], { updated: 1794700009000 },
-      opslagOpStap(11, ['d2d4', 'd7d5', 'c2c4', 'e7e6', 'b1c3', 'g8f6'], { stap: undefined }));
+    const o = opslagOpStap(14, ['e2e4', 'e7e5'], {},
+      opslagOpStap(11, ['d2d4', 'd7d5', 'c2c4', 'e7e6', 'b1c3', 'g8f6'], { stap: undefined, updated: 1794700009000 }));
     const schrijf = o.setItem;
     o.weiger = false;
     o.setItem = function (k, v) { if (k === POTJE && o.weiger) throw new Error('vol'); return schrijf.call(this, k, v); };
-    const a = await opentPotje(o);
+    const a = nieuwKind({ opslag: o });
+    await wacht();
+    check('testopzet: de kaart noemt het potje op stap 11, Ook nog dat op stap 14 (' + ookNogRegels(a).join(' | ') + ')',
+      /^Verder: je potje tegen Turbo Zet 4\./.test(tekstVan(a, 'verderKaart')) && ookNogRegels(a).join(' | ') === 'Ook nog: je potje tegen Turbo +3, zet 2');
+    a.tik('ookNog');
+    await wacht();
     check('testopzet: het potje op stap 14 loopt', a.get('!!session && session.sterkte === 14 && session.S.hist.length === 2'));
     o.weiger = true;
     await zetEnWacht(a, 'g1f3');
@@ -1242,18 +1248,19 @@ async function orakelFlow() {
       toastTekst(a) === 'Niet alles kon ik bewaren. Je kunt later verder bij zet 2.');
   });
 
+  /* een vaste rij zetten van het kind en vaste toevalsgetallen voor Turbo: het potje loopt elke keer hetzelfde */
   await regel('[7.7.8] bij elke zet van Turbo staat in het bewaarde potje hoe hij koos, zoals de engine het zei', async function (check) {
     const spion = bespiedTurbo();
+    Math.random = function () { return 0.1; };
     try {
       const a = nieuwKind();
       await startPotje(a, 2);
-      await zetEnWacht(a, 'e2e4');
-      for (let i = 0; i < 4 && !a.get('!!session.over'); i++) await zetEnWacht(a, eenZet(a));
+      for (const z of ['e2e4', 'g1f3', 'f1c4', 'd2d3', 'h2h3']) check('testopzet: het kind speelt ' + z, !a.get('session.over') && await zetEnWacht(a, z));
       const r = turboPotje(a, 2);
-      check('testopzet: vijf zetten van Turbo', !!r && r.moves.length === 10);
+      check('testopzet: vijf zetten van Turbo, en het potje loopt nog', !!r && r.moves.length === 10 && a.get('!!session && !session.over'));
       const verwacht = r ? hoeVolgensEngine(spion, r.moves) : [];
       check('hoe (' + JSON.stringify(r && r.hoe) + ') is wat de engine zei (' + JSON.stringify(verwacht) + ')', !!r && JSON.stringify(r.hoe) === JSON.stringify(verwacht));
-      check('na 1.e4 uit het boek', !!r && Array.isArray(r.hoe) && r.hoe[0] === 'boek');
+      check('uit het boek na 1.e4, en later vooruitgekeken', !!r && Array.isArray(r.hoe) && r.hoe[0] === 'boek' && r.hoe.indexOf('zoek') >= 0);
     } finally { spion.terug(); }
   });
   for (const [kans, hoe] of [[0.1, 'toeval'], [0.9, 'zoek']]) {
@@ -1268,11 +1275,12 @@ async function orakelFlow() {
   }
   await regel('[7.7.8] Zet terug neemt de zet van Turbo terug en ook hoe hij hem koos', async function (check) {
     const spion = bespiedTurbo();
+    Math.random = function () { return 0.1; };
     try {
       const a = nieuwKind();
       await startPotje(a, 2);
       await zetEnWacht(a, 'e2e4');
-      await zetEnWacht(a, eenZet(a));
+      await zetEnWacht(a, 'g1f3');
       check('testopzet: twee zetten van Turbo', (turboPotje(a, 2) || {}).hoe && turboPotje(a, 2).hoe.length === 2);
       tikTekst(a, 'Zet terug');
       await wacht();
