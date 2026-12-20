@@ -6501,6 +6501,268 @@ async function orakelFlow() {
     }
   });
 
+  /* ================= [7.13.x] "💭 Je plan?": wat Turbo bij zijn zet vooruitkijkt ================= */
+
+  /* 1.Pc3 d5 2.e3 Pa6 ... 10.Pa4 Pxc2+ 11.Kd1 Lg4 12.Df3 Pf2+: Turbo ziet daarna mat in twee. 1.d4 d5 ... 10.a4 Db1+: na
+     11.Lc1 Dxc1 staat wit mat. */
+  const MAT_LATER = ['b1c3', 'd7d5', 'e2e3', 'b8a6', 'e3e4', 'g8f6', 'f2f4', 'f6e4', 'b2b3', 'd8d6', 'd1e2', 'd6c6', 'e2e3', 'a6b4',
+    'c3a4', 'b4c2', 'e1d1', 'c8g4', 'e3f3', 'e4f2'];
+  const MAT_METEEN = ['d2d4', 'd7d5', 'b2b3', 'c8d7', 'c1f4', 'b8c6', 'c2c4', 'd5c4', 'a2a3', 'c4b3', 'd1d3', 'b3b2', 'd3h7', 'b2a1q',
+    'h7e4', 'g8f6', 'g2g4', 'f6e4', 'a3a4', 'a1b1'];
+  const PLAN_LAATSTE = 'Verder kijk ik niet. Jij kunt verder kijken dan ik!';
+  const alleHoe = function (zetten, hoe) { const uit = []; for (let i = 0; i < Math.floor(zetten.length / 2); i++) uit.push(hoe); return uit; };
+  /* het bewaarde potje op deze stap, met hoe Turbo zijn zetten koos; het kind geeft op en kijkt terug */
+  const kijkOpStap = async function (stap, zetten, hoe) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagOpStap(stap, zetten, { hoe: hoe }));
+    await geefOp(a);
+    tikTekst(a, 'Bekijk het bord');
+    await wacht();
+    return a;
+  };
+  const planKnop = function (a) { return kanTikken(a, '💭 Je plan?'); };
+  /* het kind vraagt het plan en tikt Verder tot het eind: per zin de strook, de pijlen, het bord en de rij onder het bord */
+  const vraagPlan = async function (a) {
+    tikTekst(a, '💭 Je plan?');
+    await wacht();
+    const uit = [];
+    for (let i = 0; i < 8; i++) {
+      uit.push({ zin: strookHtml(a), pijl: pijlen(a), bord: bordOpScherm(a), rij: rijKijk(a).join('|'), knop: planKnop(a) });
+      if (!kanTikken(a, 'Verder ▶')) break;
+      tikTekst(a, 'Verder ▶');
+    }
+    return uit;
+  };
+  /* wat het kind per zin hoort te zien: de zin, de pijl, en de zetten van de lijn die op het bord staan */
+  const zinnen = function (zetten, k, lijst) {
+    return lijst.map(function (x, i) {
+      return { zin: x[0], pijl: x[1] || '', bord: bordVan(zetten.slice(0, k).concat(x[2] || [])), rij: i === lijst.length - 1 ? 'Oké' : 'Verder ▶', knop: false };
+    });
+  };
+  const vergelijk = function (check, naam, kreeg, verwacht) {
+    check(naam + ': ' + verwacht.length + ' zinnen (' + kreeg.map(function (x) { return x.zin; }).join(' | ') + ')', kreeg.length === verwacht.length);
+    verwacht.forEach(function (v, i) {
+      const k = kreeg[i] || {};
+      check(naam + ', zin ' + (i + 1) + ': ' + JSON.stringify({ zin: k.zin, pijl: k.pijl, rij: k.rij, knop: k.knop }) + ' (verwacht ' + JSON.stringify({ zin: v.zin, pijl: v.pijl, rij: v.rij }) + ')',
+        k.zin === v.zin && k.pijl === v.pijl && k.rij === v.rij && k.knop === false);
+      check(naam + ', zin ' + (i + 1) + ': het bord', k.bord === v.bord);
+    });
+  };
+  /* het aantal keer dat de app vraagt wat Turbo vooruitkijkt */
+  const telPlannen = function () {
+    const echt = turboPlan, teller = { n: 0, terug: function () { turboPlan = echt; } };
+    turboPlan = function () { teller.n++; return echt.apply(this, arguments); };
+    return teller;
+  };
+
+  await regel('[7.13.7] "💭 Je plan?" staat in de strook precies bij een zet van Turbo waarvan het potje weet hoe hij hem koos; niet als het terugkijken ' +
+    'opengaat, en weg na Uitslag en als het kind naar huis gaat', async function (check) {
+    const hoe = hoeVan(10), a = await geefOpIn(TWINTIG, { hoe: hoe });
+    tikTekst(a, 'Bekijk het bord');
+    await wacht();
+    check('testopzet: zetten van Turbo uit het boek, zomaar, door vooruit te kijken en zonder notitie (' + JSON.stringify(hoe) + ')',
+      ['boek', 'toeval', 'zoek', null].every(function (h) { return hoe.indexOf(h) >= 0; }));
+    check('als het terugkijken opengaat, niet: de strook is nog die van de kaart', !planKnop(a) && !zichtbaar(a, 'kijkKnop'));
+    const borden = bordenVan(TWINTIG), fout = [];
+    for (let k = 1; k <= 20; k++) {
+      stapNaar(a, borden, k);
+      const moet = k % 2 === 0 && hoe[k / 2 - 1] !== null;
+      if (planKnop(a) !== moet || zichtbaar(a, 'kijkKnop') !== moet) fout.push(k + (moet ? ' mist hem' : ' heeft hem'));
+    }
+    check('bij elke halve zet precies goed (' + fout.join(', ') + ')', !fout.length);
+    stapNaar(a, borden, 20);
+    check('testopzet: bij de laatste zet staat hij er', planKnop(a));
+    tikTekst(a, 'Uitslag');
+    await wacht();
+    check('na Uitslag is hij weg', !planKnop(a) && !zichtbaar(a, 'kijkKnop'));
+    tikTekst(a, 'Bekijk het bord');
+    await wacht();
+    stapNaar(a, borden, 2);
+    check('testopzet: weer terugkijken, bij een zet uit het boek', planKnop(a));
+    a.tik('backBtn');
+    await wacht();
+    check('thuis is hij weg', opThuis(a) && !zichtbaar(a, 'kijkKnop'));
+    await startPotje(a, 2);
+    check('en in een nieuw potje ook', opSpeelscherm(a) && !zichtbaar(a, 'kijkKnop') && !planKnop(a));
+  });
+
+  await regel('[7.13.8] een zet uit het boek en een zet zomaar: de zin, dan de laatste zin, zonder pijl en zonder te rekenen; Oké zet het terugkijken terug', async function (check) {
+    const teller = telPlannen();
+    try {
+      const hoe = alleHoe(TWINTIG, 'boek');
+      hoe[2] = 'toeval';
+      const a = await geefOpIn(TWINTIG, { hoe: hoe });
+      tikTekst(a, 'Bekijk het bord');
+      await wacht();
+      const borden = bordenVan(TWINTIG);
+      for (const [k, zin] of [[2, 'Die zet ken ik uit mijn openingsboek.'], [6, 'Die zet deed ik zomaar. Ik lette even niet op! 😴']]) {
+        stapNaar(a, borden, k);
+        tikTekst(a, '💭 Je plan?');
+        check('zet ' + k + ': meteen de zin, zonder spinner (' + strookHtml(a) + ')', !zichtbaar(a, 'spin') && strookHtml(a) === zin);
+        tikTekst(a, 'Verder ▶');
+        tikTekst(a, 'Oké');
+      }
+      stapNaar(a, borden, 2);
+      vergelijk(check, 'uit het boek', await vraagPlan(a), zinnen(TWINTIG, 2, [['Die zet ken ik uit mijn openingsboek.'], [PLAN_LAATSTE]]));
+      tikTekst(a, 'Oké');
+      check('Oké: zet 1 van Turbo, met zijn zin en de knop', strookHtml(a) === zetZin(TWINTIG, 2) && inBeeld(a, borden) === 2 && planKnop(a) &&
+        JSON.stringify(rijKijk(a)) === JSON.stringify(['◀', '▶', 'Uitslag']));
+      stapNaar(a, borden, 6);
+      vergelijk(check, 'zomaar', await vraagPlan(a), zinnen(TWINTIG, 6, [['Die zet deed ik zomaar. Ik lette even niet op! 😴'], [PLAN_LAATSTE]]));
+      tikTekst(a, 'Oké');
+      check('nooit gerekend (' + teller.n + ')', teller.n === 0);
+    } finally { teller.terug(); }
+  });
+
+  await regel('[7.13.9] een stap die een halve zet vooruitkijkt en een die twee kijkt: zin voor zin, met een pijl bij de zet die hij verwacht', async function (check) {
+    const hoe = alleHoe(MET_SLAGEN, 'zoek');
+    let a = await kijkOpStap(1, MET_SLAGEN, hoe);
+    stapNaar(a, bordenVan(MET_SLAGEN), 4);
+    vergelijk(check, 'stap 1, 2...dxe4', await vraagPlan(a), zinnen(MET_SLAGEN, 4, [['Ik kijk hier alleen wat ik kan pakken.'], [PLAN_LAATSTE]]));
+    a = await kijkOpStap(11, MET_SLAGEN, hoe);
+    stapNaar(a, bordenVan(MET_SLAGEN), 4);
+    vergelijk(check, 'stap 11, 2...dxe4', await vraagPlan(a), zinnen(MET_SLAGEN, 4,
+      [['Ik kijk één zet van jou vooruit. Ik verwacht dit: <b>Paard b1 → c3</b>', 'b1c3:a-sun'], [PLAN_LAATSTE]]));
+    a = await kijkOpStap(14, MAT_METEEN, alleHoe(MAT_METEEN, 'zoek'));
+    tikTekst(a, '◀');
+    stapNaar(a, bordenVan(MAT_METEEN), 20);
+    vergelijk(check, 'stap 14, 10...Db1+', await vraagPlan(a), zinnen(MAT_METEEN, 20,
+      [['Ik kijk één zet van jou vooruit. Ik verwacht dit: <b>Loper f4 → c1</b>', 'f4c1:a-sun'], [PLAN_LAATSTE]]));
+  });
+
+  /* per stap die zoekt: het potje, de zet van Turbo in beeld, en wat hij zin voor zin zegt, met de pijl en de zetten van de lijn op het bord */
+  const ZOEK_PLANNEN = [
+    ['een punt winnen', 15, MET_SLAGEN, 4, [['Ik verwacht dit van jou: <b>Loper f1 → b5</b>', 'f1b5:a-sun'], ['En dan speel ik dit: <b>Paard b8 → c6</b>', 'b8c6:a-coral', ['f1b5']],
+      ['Daarmee win ik 1 punt.', '', ['f1b5', 'b8c6']], [PLAN_LAATSTE]]],
+    ['twee punten winnen', 15, MET_SLAGEN, 18, [['Ik verwacht dit van jou: <b>Paard c3 → d5</b>', 'c3d5:a-sun'], ['En dan speel ik dit: <b>korte rokade (O-O)</b>', 'e8g8:a-coral', ['c3d5']],
+      ['Daarmee win ik 2 punten.', '', ['c3d5', 'e8g8']], [PLAN_LAATSTE]]],
+    ['niets winnen', 21, MET_SLAGEN, 10, [['Ik verwacht dit van jou: <b>Dame d1 → d3, slaat dame</b>', 'd1d3:a-sun'],
+      ['En dan speel ik dit: <b>Pion e7 → e5</b>', 'e7e5:a-coral', ['d1d3']], ['Iets winnen zie ik nog niet.', '', ['d1d3', 'e7e5']], [PLAN_LAATSTE]]],
+    ['een lijn van een zet', 15, TWINTIG, 8, [['Ik verwacht dit van jou: <b>korte rokade (O-O)</b>', 'e1g1:a-sun'], ['Iets winnen zie ik nog niet.', '', ['e1g1']], [PLAN_LAATSTE]]],
+    ['meteen mat', 16, MAT_METEEN, 20, [['Ik verwacht dit van jou: <b>Loper f4 → c1</b>', 'f4c1:a-sun'], ['En dan speel ik dit: <b>Dame b1 → c1, slaat loper</b>', 'b1c1:a-coral', ['f4c1']],
+      ['Dan sta jij mat.', '', ['f4c1', 'b1c1']], [PLAN_LAATSTE]]],
+    ['later mat', 19, MAT_LATER, 20, [['Ik verwacht dit van jou: <b>Koning d1 → e2</b>', 'd1e2:a-sun'], ['En dan speel ik dit: <b>Dame c6 → e6</b>', 'c6e6:a-coral', ['d1e2']],
+      ['Daarna kan ik mat zetten.', '', ['d1e2', 'c6e6']], [PLAN_LAATSTE]]]
+  ];
+  for (const [soort, stap, zetten, k, lijst] of ZOEK_PLANNEN) {
+    await regel('[7.13.10] een stap die zoekt, ' + soort + ' (stap ' + stap + '): wat hij van het kind verwacht, wat hij dan speelt met die zet op het bord, ' +
+      'wat dat oplevert, en de laatste zin', async function (check) {
+      const a = await kijkOpStap(stap, zetten, alleHoe(zetten, 'zoek'));
+      /* de strook verandert pas bij de eerste stap */
+      tikTekst(a, '◀');
+      stapNaar(a, bordenVan(zetten), k);
+      vergelijk(check, soort, await vraagPlan(a), zinnen(zetten, k, lijst));
+    });
+  }
+
+  await regel('[7.13.10] een zet die zelf mat zet, op een stap die zoekt en op een stap die twee kijkt: "Dan sta jij mat." en de laatste zin', async function (check) {
+    for (const stap of [21, 11]) {
+      Math.random = function () { return 0.5; };
+      const a = await opentPotje(opslagOpStap(stap, MAT_DOOR_TURBO));
+      zet(a, 'g2g4');
+      await totHetEinde(a);
+      await wacht();
+      const zetten = MAT_DOOR_TURBO.concat(['g2g4', 'd8h4']);
+      check('stap ' + stap + ': testopzet: Turbo zette mat met Dh4, door vooruit te kijken', a.get('gameEnd(session.S).reason') === 'mat' && a.get('JSON.stringify(hoeInPotje(session.S))') === '[null,"zoek"]');
+      tikTekst(a, 'Bekijk het bord');
+      await wacht();
+      tikTekst(a, '◀');
+      tikTekst(a, '▶');
+      vergelijk(check, 'stap ' + stap, await vraagPlan(a), zinnen(zetten, 4, [['Dan sta jij mat.'], [PLAN_LAATSTE]]));
+    }
+  });
+
+  await regel('[7.13.11] na het antwoord staat het terugkijken op dezelfde zet met dezelfde strook en rij; het potje en de opslag veranderen niet, ' +
+    'en Uitslag en Zet terug geven daarna wat ze zonder geven', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const hoe = alleHoe(MET_SLAGEN, 'zoek'), a = await kijkOpStap(15, MET_SLAGEN, hoe), b = await kijkOpStap(15, MET_SLAGEN, hoe);
+    const scherm = function (x) {
+      return JSON.stringify({ kaart: zichtbaar(x, 'eindkaart') && tekstVan(x, 'eindkaart'), rij: rijKijk(x), bord: bordOpScherm(x), strook: strookHtml(x), knop: planKnop(x),
+        balk: zichtbaar(x, 'verschil') && tekstVan(x, 'materiaal'), grafiek: zichtbaar(x, 'grafiek') && x.el('grafiek').innerHTML,
+        velden: x.get('(function () { var s = []; for (var sq = 0; sq < 128; sq++) if (!(sq & 0x88)) s.push(cellEls[sq].className); return s.join(","); })()'),
+        bd: x.get('JSON.stringify([BD.mode, BD.last, BD.check, BD.sel, BD.arrows, Array.from(BD.glow), Array.from(BD.spy), Array.from(BD.marks), Array.from(BD.dots), BD.result])') });
+    };
+    const spel = function (x) {
+      return x.get('JSON.stringify({ zetten: session.S.hist.map(function (u) { return moveKey(u.m); }), kosten: session.kosten, hoe: hoeInPotje(session.S), over: session.over, ' +
+        'geteld: session.geteld, kijk: kijk && kijk.zetten.map(moveKey) })');
+    };
+    const opslag = function (x) { return JSON.stringify([opgeslagen(x, POTJE), opgeslagen(x, KLAAR)]); };
+    const borden = bordenVan(MET_SLAGEN);
+    stapNaar(a, borden, 4);
+    stapNaar(b, borden, 4);
+    const voor = scherm(a), spelVoor = spel(a), opslagVoor = opslag(a);
+    check('testopzet: allebei bij 2...dxe4, met de knop', voor === scherm(b) && planKnop(a));
+    const plan = await vraagPlan(a);
+    check('testopzet: het plan had vier zinnen en het bord liet de lijn zien', plan.length === 4 && plan[1].bord !== plan[0].bord);
+    check('in de laatste zin staat het bord weer bij de zet', plan[3].bord === bordVan(MET_SLAGEN.slice(0, 4)));
+    tikTekst(a, 'Oké');
+    check('na Oké: hetzelfde scherm als voor de vraag (' + scherm(a) + ')', scherm(a) === voor);
+    check('het potje van de sessie, het potje dat bekeken wordt en de opslag zijn niet veranderd', spel(a) === spelVoor && opslag(a) === opslagVoor);
+    tikTekst(a, '◀');
+    tikTekst(b, '◀');
+    check('◀ daarna: dezelfde stap als zonder vraag', scherm(a) === scherm(b));
+    tikTekst(a, 'Uitslag');
+    tikTekst(b, 'Uitslag');
+    await wacht();
+    check('Uitslag: hetzelfde als zonder vraag, en de opslag is nog dezelfde', scherm(a) === scherm(b) && spel(a) === spel(b) && opslag(a) === opslagVoor);
+    tikTekst(a, 'Zet terug');
+    tikTekst(b, 'Zet terug');
+    await wacht();
+    check('Zet terug: hetzelfde potje als zonder vraag', spel(a) === spel(b) && scherm(a) === scherm(b) && JSON.stringify(turboPotje(a, 'stap15')) === JSON.stringify(turboPotje(b, 'stap15')) &&
+      a.get('session.S.hist.length') === 22 && !a.get('session.over'));
+  });
+
+  await regel('[7.13.12] een bewaard afgelopen potje: hetzelfde antwoord als bij het terugkijken na het potje, en Klaar daarna doet wat het meekreeg', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const hoe = alleHoe(MET_SLAGEN, 'zoek'), b = await kijkOpStap(15, MET_SLAGEN, hoe), borden = bordenVan(MET_SLAGEN);
+    stapNaar(b, borden, 4);
+    const na = await vraagPlan(b);
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagOpStap(15, MET_SLAGEN, { hoe: hoe }));
+    await geefOp(a);
+    a.tik('backBtn');
+    await wacht();
+    check('testopzet: thuis, zonder sessie, en het potje staat in de lijst op stap 15', opThuis(a) && a.get('session === null') && klaarGelezen(a).length === 1 &&
+      klaarGelezen(a)[0].stap === 15);
+    a.ev('showScreen("play"); var p = leesKlaar()[0]; terugkijken(Object.assign({}, p, { kosten: leesKosten(p.kosten, p.moves) }),' +
+      ' { label: "Klaar", id: "klaar", fn: function () { goHome(); } })');
+    await wacht();
+    stapNaar(a, borden, 4);
+    const bewaard = await vraagPlan(a);
+    check('dezelfde zinnen, pijlen en borden (' + bewaard.map(function (x) { return x.zin; }).join(' | ') + ')', bewaard.length === 4 && JSON.stringify(bewaard) === JSON.stringify(na));
+    tikTekst(a, 'Oké');
+    check('Oké: terug bij de zet', strookHtml(a) === zetZin(MET_SLAGEN, 4) && planKnop(a) && a.get('session === null'));
+    tikTekst(a, 'Klaar');
+    await wacht();
+    check('Klaar: thuis, zonder knop', opThuis(a) && !zichtbaar(a, 'kijkKnop'));
+  });
+
+  await regel('[7.13.13] niets wordt berekend voordat het kind het vraagt, en wat Turbo vooruitkijkt, rekent hij achter de spinner', async function (check) {
+    const teller = telPlannen();
+    try {
+      const hoe = alleHoe(MET_SLAGEN, 'zoek');
+      hoe[0] = 'boek';
+      hoe[2] = 'toeval';
+      const a = await kijkOpStap(21, MET_SLAGEN, hoe), borden = bordenVan(MET_SLAGEN);
+      for (let k = MET_SLAGEN.length - 1; k >= 1; k -= 1) stapNaar(a, borden, k);
+      stapNaar(a, borden, MET_SLAGEN.length);
+      check('openen en langs elke zet stappen: niets berekend (' + teller.n + ')', teller.n === 0);
+      stapNaar(a, borden, 2);
+      await vraagPlan(a);
+      tikTekst(a, 'Oké');
+      stapNaar(a, borden, 6);
+      await vraagPlan(a);
+      tikTekst(a, 'Oké');
+      check('uit het boek en zomaar: niets berekend (' + teller.n + ')', teller.n === 0);
+      stapNaar(a, borden, 10);
+      tikTekst(a, '💭 Je plan?');
+      check('vooruitgekeken: de spinner staat er, en de strook is nog die van de zet', zichtbaar(a, 'spin') && strookHtml(a) === zetZin(MET_SLAGEN, 10));
+      await wacht();
+      check('daarna één keer berekend, de spinner is weg en Turbo zegt wat hij verwacht (' + teller.n + ', ' + strookHtml(a) + ')', teller.n === 1 && !zichtbaar(a, 'spin') &&
+        /^Ik verwacht dit van jou: /.test(strookHtml(a)));
+    } finally { teller.terug(); }
+  });
+
   await regel('[2.6] de zeven bordkleuren houden id, naam en het level dat ze opent; een gekozen kleur blijft gekozen', async function (check) {
     const a = nieuwKind();
     const thema = a.get('THEMES.map(function (t) { return [t.id, t.naam, t.lvl]; })');

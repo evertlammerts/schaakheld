@@ -233,6 +233,21 @@ README.md voor de spelvormen en de opbouw.
   verschillen alleen in het bord `S` en de laatste knop `uit`. Na een
   potje met een ander kind en na een openingsles is Bekijk het bord zoals
   voorheen.
+- Bij een zet van Turbo waarvan het potje weet hoe hij hem koos (`hoe`), zet
+  `kijkStrook` naast de zin "💭 Je plan?" (`kijkVraag`, de knop `#kijkKnop`
+  in de strook; eerst de knop, dan de zin, zodat `say` de letter kiest bij de
+  breedte die de zin dan heeft). Uit het boek en zomaar zijn vaste zinnen.
+  Vooruitgekeken rekent pas na de tik, achter de spinner:
+  `turboPlan(S, m, stap)` in de engine, met S de stelling voor de zet, kijkt
+  zoals de stap van het potje in S kiest (een halve zet, twee, of zoeken met
+  de grens van de stap, tegen een kale koning zoals `turboZet`), vanaf de
+  stelling na de zet, met een eigen tabel en zonder klok. Het geeft de lijn
+  die hij verwacht, wat Turbo aan het eind ervan meer heeft dan voor zijn zet
+  (in punten van de tabel, met de slagen uitgespeeld) en na hoeveel halve
+  zetten hij mat zet. De zinnen staan zin voor zin in de strook met hun pijl,
+  de lijn even op het bord van het terugkijken, en Oké zet het terugkijken
+  terug op dezelfde zet; niets ervan verandert het potje of de tabel van een
+  potje dat loopt.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
   tellerpaden en velden komen erbij, oude blijven staan, en elke verandering
   aan wat bewaard wordt krijgt een migratie en een compat-test (zie Testen).
@@ -305,7 +320,9 @@ README.md voor de spelvormen en de opbouw.
   regels over schaken die in de engine wonen (de voorraden, het
   blunder-alarm, herhaling, de knopenbudgetten, wat een zet kostte, de
   rangorde en de soorten van de les, en de topzet) staan in
-  `test/orakel-engine.js`.
+  `test/orakel-engine.js`. `think` met `opts.tabel` (een eigen tabel) of
+  `opts.lijn` (ook de lijn van de diepste afgemaakte ronde) zoekt precies
+  zoals zonder: `[7.13.6]` houdt zet, score, diepte en posities gelijk.
 - Alles wat pas misgaat als beide kanten echt draaien (samen spelen,
   vrienden, uitnodigen, potjes over dagen, koppelen en sync) hoort in de
   tests met twee apparaten: twee (of meer) volledige app-instanties met
