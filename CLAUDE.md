@@ -233,14 +233,21 @@ README.md voor de spelvormen en de opbouw.
   Vooruitgekeken rekent pas na de tik, achter de spinner:
   `turboPlan(S, m, stap)` in de engine, met S de stelling voor de zet, kijkt
   zoals de stap van het potje in S kiest (een halve zet, twee, of zoeken met
-  de grens van de stap, tegen een kale koning zoals `turboZet`), vanaf de
-  stelling na de zet, met een eigen tabel en zonder klok. Het geeft de lijn
-  die hij verwacht, wat Turbo aan het eind ervan meer heeft dan voor zijn zet
-  (in punten van de tabel, met de slagen uitgespeeld) en na hoeveel halve
-  zetten hij mat zet. De zinnen staan zin voor zin in de strook met hun pijl,
-  de lijn even op het bord van het terugkijken, en Oké zet het terugkijken
-  terug op dezelfde zet; niets ervan verandert het potje of de tabel van een
-  potje dat loopt.
+  de grens van de stap, tegen een kale koning zoals `turboZet`, in de
+  stelling voor de zet), vanaf de stelling na de zet, met een eigen tabel en
+  zonder klok. Het geeft hoe de zet zelf het potje beëindigt (`einde`), de
+  lijn die hij verwacht, wat Turbo aan het eind ervan meer heeft dan voor
+  zijn zet (in punten van de tabel, met de slagen uitgespeeld; in een potje
+  dat daar uit is, het bord zoals het staat), en na hoeveel halve zetten hij
+  mat zet (`mat`) of zelf mat staat (`turboMat`). Beëindigt een vooruitgekeken
+  zet zelf het potje, dan is het antwoord één zin, zonder de laatste zin. Het
+  getal is dat van het eind van de hele lijn, ook als het bord alleen de twee
+  genoemde zetten laat zien; daarom zegt de zin "Zo ver als ik kijk". De
+  zinnen staan zin voor zin in de strook met hun pijl, de lijn even op het
+  bord van het terugkijken, en Oké zet het terugkijken terug op dezelfde zet;
+  niets ervan verandert het potje of de tabel van een potje dat loopt. Een
+  andere knop in de strook zet `kijkStrook` met `kijkVraag({label, fn})` voor
+  de zin; `kijkVraag(null)` haalt hem weg.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
   tellerpaden en velden komen erbij, oude blijven staan, en elke verandering
   aan wat bewaard wordt krijgt een migratie en een compat-test (zie Testen).
