@@ -3734,8 +3734,279 @@ async function orakelFlow() {
     await zetEnWacht(a, 'd1h5');
     check('testopzet: de eindkaart staat er', zichtbaar(a, 'eindkaart'));
     check('geen ✔ bewaard meer', !zichtbaar(a, 'bewaard'));
-    check('geen hulpjes meer', !kanTikken(a, 'Speurbril') && !kanTikken(a, 'Denkwolk') && !kanTikken(a, 'Zet terug'));
+    check('geen hulpjes meer: geen Speurbril en geen Denkwolk, en Zet terug alleen naast Bekijk het bord', !kanTikken(a, 'Speurbril') && !kanTikken(a, 'Denkwolk') &&
+      JSON.stringify(a.el('actionRow').children.map(function (b) { return knopTekst(a, b).trim(); })) === JSON.stringify(['👀 Bekijk het bord', '↩ Zet terug']));
     check('de strook zegt het einde', /Gewonnen!/.test(tekstVan(a, 'strook')));
+  });
+
+  /* ================= [7.9.x] Zet terug na het einde van een potje tegen Turbo ================= */
+
+  const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim? 🐢';
+  const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢';
+  const HERHAAL_NU = 'Deze stelling stond er al eens. Bij de derde keer is het remise. Wil je dat niet? Kies een andere zet.';
+  const RIJ_NA_EINDE = ['👀 Bekijk het bord', '↩ Zet terug'];
+  /* de knoppen onder het bord zoals een kind ze leest */
+  const rijOnder = function (a) {
+    return a.el('actionRow').children.filter(function (b) { return !tikbaar(a, b); }).map(function (b) { return knopTekst(a, b).trim(); });
+  };
+  /* opgeven met de zet van het kind nog op het bord, voordat de beurt van Turbo begint */
+  const geefMeteenOp = function (a) {
+    if (!kanTikken(a, 'Opgeven')) a.tik('meerBtn');
+    tikTekst(a, 'Opgeven');
+    tikTekst(a, 'Ja');
+  };
+  const HOE_4 = ['boek', 'boek', 'toeval', 'zoek'], HOE_9 = HOE_4.concat(['zoek', null, 'zoek', 'toeval', 'zoek']), HOE_10 = HOE_9.concat(['zoek']);
+  /* Elk soort einde met vaste zetten: het kind speelt kind, Turbo zet bij elke halve zet wat turbo zegt, en doe brengt het
+     einde. Een potje uit opslag begint met de kaart Verder, anders met de knop van zijn niveau. Daarna: hoeveel halve zetten
+     Zet terug terugneemt, het merk, de zin in de strook, de kosten voor en na, en hoeveel zetten van Turbo hun hoe houden. */
+  const NA_EINDE = [
+    { soort: 'het kind zet mat', niveau: 2, kind: ['e2e4', 'd2d4'], turbo: { 1: 'f7f6', 3: 'g7g5' },
+      doe: async function (a) { await zetEnWacht(a, 'd1h5'); }, reden: 'mat', terug: 1, merk: { xp: 100 }, zin: TERUG_GETELD,
+      kostenVoor: ['0', '2'], kostenNa: ['0', '2'], hoeNa: 2 },
+    { soort: 'Turbo zet mat', niveau: 2, kind: ['f2f3'], turbo: { 1: 'e7e5', 3: 'd8h4' },
+      doe: async function (a) { await zetEnWacht(a, 'g2g4'); }, reden: 'mat', terug: 2, merk: { xp: 15 }, zin: TERUG_GETELD,
+      kostenVoor: ['0', '2'], kostenNa: ['0'], hoeNa: 1 },
+    { soort: 'pat', opslag: function () { return opslagMetRecord(2, PAT_NA_19, { maat: 1, kosten: { 16: verwachteKost(PAT_NA_19.slice(0, 16), 'b8c8') }, hoe: HOE_9, tips: 2 }); },
+      kind: [], doe: async function (a) { await zetEnWacht(a, 'c8e6'); }, reden: 'pat', terug: 1, merk: { xp: 30 }, zin: TERUG_GETELD,
+      kostenVoor: ['16', '18'], kostenNa: ['16'], hoeNa: 9 },
+    { soort: 'opgeven op de eigen beurt', opslag: function () { return opslagMetRecord(2, TWINTIG, { maat: 1, kosten: { 18: verwachteKost(TWINTIG.slice(0, 18), 'b2b4') }, hoe: HOE_10, tips: 1 }); },
+      kind: ['a3a4'], turbo: { 21: 'a6a5' }, doe: geefOp, terug: 2, merk: { xp: 15 }, zin: TERUG_GETELD,
+      kostenVoor: ['18', '20'], kostenNa: ['18'], hoeNa: 10 },
+    { soort: 'opgeven tijdens de voorspelvraag', vraag: true,
+      opslag: function () { return opslagMetRecord(2, VOOR_VRAAG, { maat: 1, kosten: { 6: verwachteKost(VOOR_VRAAG.slice(0, 6), 'd2d3') }, hoe: HOE_4, tips: 2 }); },
+      kind: [], turbo: { 9: 'd6e5' },
+      doe: async function (a, check) {
+        await zetEnWacht(a, 'f3e5');
+        check('testopzet: Turbo vraagt en wacht', a.get('BD.mode') === 'predict' && a.get('session.S.hist.length') === 9);
+        await geefOp(a);
+      }, terug: 1, merk: null, zin: TERUG_ZIN, kostenVoor: ['6', '8'], kostenNa: ['6'], hoeNa: 4 },
+    { soort: 'opgeven terwijl Turbo nadenkt', opslag: function () { return opslagMetRecord(2, TWINTIG, { maat: 1, kosten: { 18: verwachteKost(TWINTIG.slice(0, 18), 'b2b4') }, hoe: HOE_10 }); },
+      kind: [], turbo: { 21: 'a6a5' }, doe: async function (a) { zet(a, 'a3a4'); geefMeteenOp(a); },
+      terug: 1, merk: { xp: 15 }, zin: TERUG_GETELD, kostenVoor: ['18', '20'], kostenNa: ['18'], hoeNa: 10,
+      daarna: function (check, a, turbo) { check('Turbo koos nooit een zet (' + JSON.stringify(turbo.keuzes) + ')', turbo.keuzes.length === 0); } },
+    { soort: 'remise afgesproken', opslag: function () {
+      return opslagMetRecord(2, TWINTIG, { maat: 1, kosten: { 16: verwachteKost(TWINTIG.slice(0, 16), 'a2a3'), 18: verwachteKost(TWINTIG.slice(0, 18), 'b2b4') }, hoe: HOE_10, tips: 2 });
+    }, kind: [], doe: biedRemise, terug: 2, merk: { xp: 30 }, zin: TERUG_GETELD, kostenVoor: ['16', '18'], kostenNa: ['16'], hoeNa: 9 },
+    { soort: 'drie keer dezelfde stelling na de zet van het kind', niveau: 2, kind: ['e2e4', 'g1f3', 'f3g1', 'g1f3'], turbo: { 1: 'g8f6', 3: 'f6g8', 5: 'g8f6', 7: 'f6g8' },
+      doe: async function (a) { await zetEnWacht(a, 'f3g1'); }, reden: 'herhaling', terug: 1, merk: null, zin: HERHAAL_NU,
+      kostenVoor: ['0', '2', '4', '6', '8'], kostenNa: ['0', '2', '4', '6'], hoeNa: 4 },
+    { soort: 'drie keer dezelfde stelling na de zet van Turbo', niveau: 2, kind: ['g1f3', 'f3g1', 'g1f3'], turbo: { 1: 'g8f6', 3: 'f6g8', 5: 'g8f6', 7: 'f6g8' },
+      doe: async function (a) { await zetEnWacht(a, 'f3g1'); }, reden: 'herhaling', terug: 2, merk: null, zin: HERHAAL_NU,
+      kostenVoor: ['0', '2', '4', '6'], kostenNa: ['0', '2', '4'], hoeNa: 3 }
+  ];
+  const zetTerugNa = async function (check, e) {
+    Math.random = function () { return 0.5; };
+    const turbo = vasteTurbo(e.turbo || {});
+    try {
+      let a;
+      if (e.opslag) {
+        a = e.vraag ? metVraag(e.opslag()) : nieuwKind({ opslag: e.opslag() });
+        await wacht();
+        a.tik('verderKaart');
+        await wacht();
+      } else {
+        a = nieuwKind();
+        await startPotje(a, e.niveau);
+      }
+      for (const z of e.kind) check('testopzet: het kind speelt ' + z, !a.get('session.over') && await zetEnWacht(a, z));
+      await e.doe(a, check);
+      await wacht();
+      check('testopzet: het potje is uit en de eindkaart staat er', a.get('!!session.over') && zichtbaar(a, 'eindkaart'));
+      if (e.reden) check('testopzet: het einde is ' + e.reden + ' (' + a.get('gameEnd(session.S).reason') + ')', a.get('gameEnd(session.S).reason') === e.reden);
+      const voor = { zetten: a.get('session.S.hist.map(function (u) { return moveKey(u.m); })'), kosten: kostenInPotje(a) || {}, hoe: a.get('hoeInPotje(session.S)'),
+        tips: a.get('session.tips'), momenten: a.get('JSON.parse(JSON.stringify(session.momenten || {}))'), stap: a.get('session.sterkte') };
+      check('testopzet: de kosten bij het einde (' + JSON.stringify(Object.keys(voor.kosten)) + ')', JSON.stringify(Object.keys(voor.kosten)) === JSON.stringify(e.kostenVoor));
+      check('onder het bord: Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      const nu = voor.zetten.slice(0, voor.zetten.length - e.terug);
+      check(e.terug + (e.terug === 1 ? ' halve zet' : ' halve zetten') + ' terug, en het kind is aan zet (' + a.get('session.S.hist.length') + ')',
+        JSON.stringify(a.get('session.S.hist.map(function (u) { return moveKey(u.m); })')) === JSON.stringify(nu) && a.get('session.S.turn') === 'w');
+      check('de kaart is dicht en het potje loopt: het bord wacht op het kind', !zichtbaar(a, 'eindkaart') && !a.get('session.over') && a.get('BD.mode') === 'move');
+      check('de hulpjes: Denkwolk, Speurbril ' + voor.tips + ' en Zet terug (' + JSON.stringify(knopTeksten(a)) + ')', kanTikken(a, 'Denkwolk') && kanTikken(a, 'Zet terug') &&
+        knopTeksten(a).some(function (t) { return new RegExp('Speurbril\\D*' + voor.tips).test(t); }) && !kanTikken(a, 'Bekijk het bord') && !kanTikken(a, 'Uitslag') && !kanTikken(a, 'Revanche'));
+      check('de denkmeter en ✔ bewaard', zichtbaar(a, 'patience') && zichtbaar(a, 'bewaard') && tekstVan(a, 'bewaard') === '✔ bewaard');
+      check('de strook: "' + e.zin + '" (' + strookZin(a) + ')', strookZin(a) === e.zin);
+      const r = turboPotje(a, sleutelVan(voor.stap)), kosten = {};
+      for (const k of e.kostenNa) kosten[k] = voor.kosten[k];
+      check('bewaard met de zetten van nu', !!r && JSON.stringify(r.moves) === JSON.stringify(nu));
+      check(e.merk ? 'met het merk ' + JSON.stringify(e.merk) + ' (' + JSON.stringify(r && r.geteld) + ')' : 'zonder merk', !!r && (e.merk ? JSON.stringify(r.geteld) === JSON.stringify(e.merk) : !('geteld' in r)));
+      check('de kosten van de teruggenomen zetten zijn weg, de andere onveranderd (' + JSON.stringify(Object.keys((r && r.kosten) || {})) + ')',
+        !!r && vastJSON(r.kosten) === vastJSON(kosten) && vastJSON(kostenInPotje(a)) === vastJSON(kosten));
+      check('hoe Turbo koos, alleen voor zijn zetten die er nog staan (' + JSON.stringify(r && r.hoe) + ')', !!r && r.hoe.length === e.hoeNa &&
+        JSON.stringify(r.hoe) === JSON.stringify(voor.hoe.slice(0, e.hoeNa)));
+      const momenten = {};
+      for (const k in voor.momenten) if (+k < nu.length) momenten[k] = voor.momenten[k];
+      check('de momenten van de teruggenomen zetten zijn weg', vastJSON(a.get('JSON.parse(JSON.stringify(session.momenten || {}))')) === vastJSON(momenten));
+      const van = a.get('legalMoves(session.S)[0].from');
+      tikVeld(a, van);
+      check('het kind kan zetten: een tik op een stuk laat zijn velden zien', a.get('BD.sel') === van && a.get('BD.dots.size') > 0);
+      if (e.daarna) e.daarna(check, a, turbo);
+    } finally { turbo.terug(); }
+  };
+  for (const e of NA_EINDE) {
+    await regel('[7.9.2] Zet terug na het einde (' + e.soort + '): ' + e.terug + (e.terug === 1 ? ' halve zet' : ' halve zetten') +
+      ' terug, het kind is aan zet, en het potje loopt verder met zijn merk, de hulpjes en zijn kosten', async function (check) { await zetTerugNa(check, e); });
+  }
+
+  await regel('[7.9.1] Zet terug komt pas met de eindkaart', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    zet(a, 'd1h5');
+    check('testopzet: mat, en de kaart is er nog niet', a.get('!!session.over') && !zichtbaar(a, 'eindkaart'));
+    check('nog niets onder het bord (' + JSON.stringify(rijOnder(a)) + ')', rijOnder(a).length === 0 && !kanTikken(a, 'Zet terug'));
+    await wacht();
+    check('met de kaart: Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', zichtbaar(a, 'eindkaart') && JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+  });
+  await regel('[7.9.1] ligt de kaart opzij, dan staat alleen Uitslag onder het bord; Uitslag brengt de kaart en Zet terug terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    await zetEnWacht(a, 'd1h5');
+    check('testopzet: de kaart met Bekijk het bord en Zet terug', zichtbaar(a, 'eindkaart') && JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+    tikTekst(a, 'Bekijk het bord');
+    await wacht();
+    check('de kaart ligt opzij, en onder het bord alleen Uitslag (' + JSON.stringify(rijOnder(a)) + ')', !zichtbaar(a, 'eindkaart') && JSON.stringify(rijOnder(a)) === '["Uitslag ▶"]');
+    tikTekst(a, 'Uitslag');
+    await wacht();
+    check('Uitslag: de kaart, en weer Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', zichtbaar(a, 'eindkaart') && JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+  });
+  await regel('[7.9.1] in de stappen van de les staat geen Zet terug; Uitslag brengt hem terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(1, LOPER_GEPAKT));
+    await zetEnWacht(a, 'd1h5');
+    check('testopzet: de kaart met Leermoment, en Zet terug onder het bord', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Leermoment') && kanTikken(a, 'Zet terug'));
+    tikTekst(a, 'Leermoment');
+    await wacht();
+    check('de eerste stap: Verder en Uitslag, geen Zet terug', kanTikken(a, 'Verder') && kanTikken(a, 'Uitslag') && !kanTikken(a, 'Zet terug'));
+    tikTekst(a, 'Verder');
+    await wacht();
+    check('de volgende stap: geen Zet terug', kanTikken(a, 'Uitslag') && !kanTikken(a, 'Zet terug'));
+    tikTekst(a, 'Uitslag');
+    await wacht();
+    check('Uitslag: de kaart, en weer Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', zichtbaar(a, 'eindkaart') && JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+  });
+  await regel('[7.9.1] een potje zonder zet van het kind: na het opgeven geen Zet terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = nieuwKind();
+    await startPotje(a, 2);
+    await geefOp(a);
+    check('testopzet: opgegeven voor de eerste zet, de kaart staat er', a.get('!!session.over && session.S.hist.length === 0') && zichtbaar(a, 'eindkaart'));
+    check('onder het bord alleen Bekijk het bord (' + JSON.stringify(rijOnder(a)) + ')', JSON.stringify(rijOnder(a)) === '["👀 Bekijk het bord"]');
+  });
+
+  /* de beurt van Turbo na een truc wacht 1,1 s en de kaart komt na 0,9 s: Zet terug kan ertussen vallen */
+  await regel('[7.9.2] een truc vlak voor het opgeven: de beurt van Turbo die nog wachtte, zet na Zet terug niets op de beurt van het kind', async function (check) {
+    Math.random = function () { return 0.5; };
+    const turbo = vasteTurbo({ 4: 'a2a3', 5: 'a7a6' });
+    try {
+      const a = await opentPotje(opslagMetRecord(2, ['b1c3', 'e7e6', 'c3b5', 'd8e7']));
+      zet(a, 'b5c7');
+      check('testopzet: de vork telt als truc, en Turbo begon nog niet', a.get('P.c.pat.vork') === 1 && turbo.keuzes.length === 0);
+      geefMeteenOp(a);
+      await wacht(950);
+      check('testopzet: de eindkaart staat er, met Zet terug, en Turbo begon nog niet', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug') && turbo.keuzes.length === 0);
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      check('Turbo koos niets (' + JSON.stringify(turbo.keuzes) + ')', turbo.keuzes.length === 0);
+      check('het kind is aan zet, in de stand van voor de vork', a.get('session.S.hist.length') === 4 && a.get('session.S.turn') === 'w' && a.get('BD.mode') === 'move');
+      check('de trucbonus van het potje blijft geteld', (turboPotje(a, '2') || {}).patXP === 1);
+    } finally { turbo.terug(); }
+  });
+  /* zonder schrijfactie die lukte, staat er na het einde niets meer bewaard; Zet terug schrijft het potje toch */
+  await regel('[7.9.2] lukte het bewaren van de laatste zet niet, dan staat het potje na Zet terug toch weer bewaard', async function (check) {
+    Math.random = function () { return 0.5; };
+    const o = opslagMetRecord(2, ['e2e4', 'e7e5'], { maat: 1, kosten: {}, hoe: ['boek'] }), schrijf = o.setItem;
+    o.setItem = function (k, v) { if (k === POTJE && o.weiger) throw new Error('vol'); return schrijf.call(this, k, v); };
+    const turbo = vasteTurbo({ 3: 'b8c6' });
+    try {
+      const a = await opentPotje(o);
+      o.weiger = true;
+      zet(a, 'g1f3');
+      check('testopzet: de zet staat niet bewaard', tekstVan(a, 'bewaard') === 'niet bewaard' && JSON.stringify((turboPotje(a, '2') || {}).moves) === '["e2e4","e7e5"]');
+      geefMeteenOp(a);
+      o.weiger = false;
+      await wacht();
+      check('testopzet: opgegeven, de kaart met Zet terug, en er staat geen potje meer', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug') && !turboPotje(a, '2'));
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      const r = turboPotje(a, '2');
+      check('na Zet terug staat het potje weer bewaard (' + JSON.stringify(r && r.moves) + ')', !!r && JSON.stringify(r.moves) === '["e2e4","e7e5"]' && tekstVan(a, 'bewaard') === '✔ bewaard');
+      const b = herlaad(a);
+      await wacht();
+      check('na een herlading noemt de Verder-kaart het potje', tekstVan(b, 'verder').indexOf('Verder: je potje tegen Turbo ') >= 0);
+    } finally { turbo.terug(); }
+  });
+
+  await regel('[7.9.3] Zet terug na een mat, en weer mat: het tweede einde telt niets, alleen de denk-bonus komt erbij, de kaart zegt dat het potje al telde, en Zet terug staat er weer', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    const begin = verdiendNu(a);
+    await zetEnWacht(a, 'd1h5');
+    const einde = verdiendNu(a), eerst = verschilVerdiend(begin, einde);
+    check('testopzet: het eerste einde telde (' + alsTekst(eerst) + ')', eerst.xp === 100 && eerst.wins === 1);
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    const terug = verdiendNu(a);
+    check('Zet terug telt niets (' + alsTekst(verschilVerdiend(einde, terug)) + ')', alsTekst(verschilVerdiend(einde, terug)) === '[]');
+    a.ev('patFull = true');
+    await zetEnWacht(a, 'd1h5');
+    check('testopzet: weer mat, met de kaart', a.get('!!session.over') && zichtbaar(a, 'eindkaart'));
+    check('alleen de denk-bonus (' + alsTekst(verschilVerdiend(terug, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(terug, verdiendNu(a))) === alsTekst({ xp: 5, 'c.patienceBonus': 1 }));
+    check('de kaart zegt dat het potje al telde (' + tekstVan(a, 'eindkaart') + ')', tekstVan(a, 'eindkaart').indexOf(TELDE_AL + ' Die 100 XP heb je nog!') >= 0);
+    check('Zet terug staat er weer', JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+  });
+  await regel('[7.9.3] Zet terug, herladen en dan mat: het einde telt niets en de kaart zegt dat het potje al telde', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    await zetEnWacht(a, 'd1h5');
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('testopzet: bewaard met het merk', JSON.stringify((turboPotje(a, '2') || {}).geteld) === JSON.stringify({ xp: 100 }));
+    const b = herlaad(a);
+    await wacht();
+    b.tik('verderKaart');
+    await wacht();
+    check('testopzet: het potje gaat verder', b.get('!!session && session.S.hist.length === 4 && !session.over'));
+    const voor = verdiendNu(b);
+    await zetEnWacht(b, 'd1h5');
+    check('testopzet: mat, met de kaart', b.get('!!session.over') && zichtbaar(b, 'eindkaart'));
+    check('niets veranderd (' + alsTekst(verschilVerdiend(voor, verdiendNu(b))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(b))) === '[]');
+    check('de kaart zegt dat het potje al telde', tekstVan(b, 'eindkaart').indexOf(TELDE_AL + ' Die 100 XP heb je nog!') >= 0);
+  });
+  for (const [patXP, verwacht] of [[0, { xp: 10, 'c.pat.vork': 1 }], [3, { 'c.pat.vork': 1 }]]) {
+    await regel('[7.9.3] na Zet terug geeft een truc XP zoals in elk potje, tot drie per potje: met ' + patXP + ' al gekregen ' + alsTekst(verwacht), async function (check) {
+      Math.random = function () { return 0.5; };
+      const turbo = vasteTurbo({ 3: 'd8e7' });
+      try {
+        const a = await opentPotje(opslagMetRecord(2, ['b1c3', 'e7e6', 'c3b5', 'd8e7'], { patXP: patXP }));
+        await geefOp(a);
+        check('testopzet: opgegeven, met Zet terug', a.get('!!session.over') && kanTikken(a, 'Zet terug'));
+        tikTekst(a, 'Zet terug');
+        await wacht();
+        check('testopzet: twee halve zetten terug', a.get('session.S.hist.length') === 2);
+        await zetEnWacht(a, 'c3b5');
+        check('testopzet: Turbo zette zijn dame naar e7', a.get('session.S.hist.length') === 4);
+        const voor = verdiendNu(a);
+        await zetEnWacht(a, 'b5c7');
+        check('de vork (' + alsTekst(verschilVerdiend(voor, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(a))) === alsTekst(verwacht));
+      } finally { turbo.terug(); }
+    });
+  }
+
+  await regel('[7.9.4] een herlading terwijl de eindkaart er ligt: de kaart is dicht, Zet terug is weg, er staat geen potje bewaard en niets telt nog eens', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    await zetEnWacht(a, 'd1h5');
+    check('testopzet: de kaart met Zet terug', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug'));
+    check('tussen het einde en Zet terug staat niets bewaard', !turboPotje(a, '2'));
+    const voor = verdiendNu(a);
+    const b = herlaad(a);
+    await wacht();
+    check('thuis, zonder kaart en zonder Zet terug', opThuis(b) && !zichtbaar(b, 'eindkaart') && !kanTikken(b, 'Zet terug'));
+    check('geen potje bewaard, en de Verder-kaart noemt er geen', !turboPotje(b, '2') && tekstVan(b, 'verder').indexOf('Verder: je potje') < 0);
+    check('niets nog eens geteld (' + alsTekst(verschilVerdiend(voor, verdiendNu(b))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(b))) === '[]');
+    await startPotje(b, 2);
+    check('de knop Turbo begint een nieuw potje', b.get('!!session && session.S.hist.length === 0 && !session.over'));
   });
 
   await regel('[2.6] de zeven bordkleuren houden id, naam en het level dat ze opent; een gekozen kleur blijft gekozen', async function (check) {

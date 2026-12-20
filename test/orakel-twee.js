@@ -3776,6 +3776,23 @@ async function orakelTwee() {
     check('de kaart is terug, met de vraag van Fien', zichtbaar(daan, 'eindkaart') && kanTikken(daan, 'Ja, vrienden!'));
   });
 
+  await regel('[7.9.1] na een potje met een ander kind in de kamer staat geen Zet terug onder het bord, ook niet na Bekijk het bord en Uitslag', async function (check) {
+    const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
+    await samenSpelen(daan, fien);
+    for (const k of ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5', 'g8f6', 'h5f7']) await speel(daan, fien, k);
+    check('testopzet: schaakmat, en allebei de eindkaart', [daan, fien].every(function (x) { return x.get('!!(session && session.over)') && zichtbaar(x, 'eindkaart'); }) &&
+      daan.get('gameEnd(session.S).reason') === 'mat');
+    for (const x of [daan, fien]) {
+      check(x.naam + ': Bekijk het bord, geen Zet terug', kanTikken(x, 'Bekijk het bord') && !kanTikken(x, 'Zet terug'));
+      tikTekst(x, 'Bekijk het bord');
+      await wacht();
+      check(x.naam + ': met de kaart opzij Uitslag, geen Zet terug', kanTikken(x, 'Uitslag') && !kanTikken(x, 'Zet terug'));
+      tikTekst(x, 'Uitslag');
+      await wacht();
+      check(x.naam + ': na Uitslag de kaart, en nog steeds geen Zet terug', zichtbaar(x, 'eindkaart') && kanTikken(x, 'Bekijk het bord') && !kanTikken(x, 'Zet terug'));
+    }
+  });
+
   await regel('[4.7] beide verbonden kaarten zeggen wie het potje start', async function (check) {
     const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
     await daan.ev('mpHostQR()');
