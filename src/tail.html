@@ -4338,8 +4338,10 @@ function clearBD() {
   BD.result = null; BD.arrows = [];
 }
 
+/* bij het terugkijken staat een eigen bord in beeld, nooit dat van het potje */
+let kijk = null;
 function renderBoard() {
-  const S = session && session.S;
+  const S = kijk ? kijk.S : session && session.S;
   for (let sq = 0; sq < 128; sq++) {
     if (sq & 0x88) continue;
     const el = cellEls[sq];
@@ -7939,7 +7941,8 @@ function tegenNaam() { return !session || !session.online ? 'Turbo' : session.ou
 function punten(n) { return n + (n === 1 ? ' punt' : ' punten'); }
 /* het blad met geslagen stukken: wat het getal in de balk betekent */
 function openMateriaal() {
-  if (!session || session.kind !== 'game') return;
+  /* bij het terugkijken staat de grafiek in de balk, en die is alleen om te kijken */
+  if (!session || session.kind !== 'game' || kijk) return;
   updateTrays();
   const d = session.verschil, wie = escHtml(tegenNaam()), g = session.geslagen;
   showModal('<h2>' + (d > 0 ? 'Jij staat ' + punten(d) + ' voor.' :
@@ -8489,10 +8492,11 @@ function zetTerugNaEinde() {
   say(herhaalOpBeurt(session.S) || (session.geteld ? 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢' : TERUG_ZIN));
 }
 /* Het bord zoals het eindigde: de kaart gaat opzij en Uitslag haalt hem terug. Niet met hidden, want daaraan ziet de code
-   dat er geen kaart is; een kaart die opzij ligt, krijgt zijn updates gewoon. */
+   dat er geen kaart is; een kaart die opzij ligt, krijgt zijn updates gewoon. Na een potje tegen Turbo is het bord bekijken
+   terugkijken. */
 function bekijkBord() {
   $('eindkaart').style.display = 'none';
-  eindActies(true);
+  if (session.online) eindActies(true); else kijkNaEinde();
 }
 function toonUitslag() {
   $('eindkaart').style.display = '';
@@ -8519,6 +8523,7 @@ function sluitEindkaart() {
   k.innerHTML = '';
   wijzer = null;
   momentLoop = null;
+  kijkDicht();
   if (actionBtns.bekijkBord || actionBtns.uitslag) setActions([]);
 }
 
@@ -8594,6 +8599,92 @@ function momentUitslag() {
   updateTrays();
   say(loop.voor);
   toonUitslag();
+}
+
+/* Terugkijken op een afgelopen potje tegen Turbo. potje: {moves, kosten, stap, hoe}, met de nagekeken kosten per halve zet
+   van het kind; laatste: de knop rechts onder het bord, {label, id, fn}. Op een eigen bord, zodat geen potje erdoor verandert
+   en er geen lopende sessie voor nodig is. De strook verandert pas bij de eerste stap. */
+function terugkijken(potje, laatste) {
+  const S = newGame(), zetten = [], namen = [], stand = [];
+  for (const k of potje.moves) {
+    const m = legalMoves(S).find(x => moveKey(x) === k);
+    namen.push(moveNameNL(S, m));
+    makeMove(S, m);
+    zetten.push(m);
+    /* het getal van de balk tijdens een potje: tegen Turbo speelt het kind wit */
+    stand.push(pointsOf(S) / 100);
+  }
+  const kosten = potje.kosten || {};
+  const stippen = rankLessons(Object.keys(kosten).map(p => ({ ply: +p, r: kosten[p] }))).slice(0, 3).map(x => x.ply + 1).sort((a, b) => a - b);
+  kijk = { potje, S, zetten, namen, stand, kosten, stippen, k: zetten.length, laatste };
+  BD.mode = 'off';
+  $('verschil').classList.add('hidden');
+  $('grafiek').classList.remove('hidden');
+  kijkNaar(zetten.length, false);
+}
+function kijkNaar(k, zeg) {
+  const S = kijk.S;
+  while (S.hist.length > k) unmakeMove(S);
+  while (S.hist.length < k) makeMove(S, kijk.zetten[S.hist.length]);
+  kijk.k = k;
+  nieuweStand(S);
+  renderBoard();
+  $('grafiek').innerHTML = grafiekHtml();
+  if (zeg) kijkStrook();
+  kijkActies();
+}
+function kijkStrook() {
+  const p = kijk.k - 1, zet = 'Zet ' + (Math.floor(p / 2) + 1), vanKind = p % 2 === 0;
+  if (kijk.stippen.includes(kijk.k)) {
+    const v = kijk.kosten[p].punten.verschil;
+    say(zet + (v ? ': er was een zet die ' + punten(v) + ' beter was.' : ': hier had je een betere zet.'));
+    return;
+  }
+  say(zet + (vanKind ? ', jouw zet: ' : ', mijn zet: ') + zetB(kijk.namen[p]) +
+    (vanKind && !Object.keys(kijk.kosten).length ? ' Bij dit potje keek ik nog niet mee.' : ''));
+}
+function kijkActies() {
+  const n = kijk.zetten.length;
+  setActions([{ label: '◀', cls: 'plain pijl', fn: () => kijkNaar(kijk.k - 1, true), id: 'kijkTerug', disabled: kijk.k <= Math.min(1, n) },
+    { label: '▶', cls: 'plain pijl', fn: () => kijkNaar(kijk.k + 1, true), id: 'kijkVerder', disabled: kijk.k >= n }]
+    .concat(kijk.stippen.length ? [{ label: '⏭ Stip', cls: 'plain breed', fn: kijkStip, id: 'kijkStip' }] : [],
+      [Object.assign({}, kijk.laatste, { cls: (kijk.laatste.cls || 'sun') + ' breed' })]));
+}
+function kijkStip() {
+  kijkNaar(kijk.stippen.find(s => s > kijk.k) || kijk.stippen[0], true);
+}
+/* tien punten verschil is de halve hoogte; meer wordt afgekapt */
+function grafiekHtml() {
+  const n = kijk.stand.length, pct = x => +(x * 100 / n).toFixed(3) + '%';
+  if (!n) return '';
+  return kijk.stand.map((v, i) => {
+    const h = Math.min(Math.abs(v), 10) * 5;
+    return '<i class="gk-k' + (v > 0 ? ' voor' : v < 0 ? ' achter' : '') + '" style="left:' + pct(i) + ';width:' + pct(1) +
+      ';top:' + (v > 0 ? 50 - h : 50) + '%;height:' + h + '%"></i>';
+  }).join('') + kijk.stippen.map(k => '<i class="gk-stip" style="left:' + pct(k - 0.5) + '"></i>').join('') +
+    '<i class="gk-lijn" style="left:' + pct(kijk.k - 0.5) + '"></i>';
+}
+function kijkDicht() {
+  if (!kijk) return;
+  kijk = null;
+  $('grafiek').classList.add('hidden');
+  $('grafiek').innerHTML = '';
+  $('verschil').classList.remove('hidden');
+  updateTrays();
+}
+/* Uitslag zet de strook en wat er op het bord lag terug zoals het met de kaart was; het potje zelf bleef staan, dus Zet terug
+   werkt daarna als zonder terugkijken. */
+function kijkNaEinde() {
+  const voor = { strook: $('bubble').innerHTML, bd: { mode: BD.mode, sel: BD.sel, dots: new Set(BD.dots), marks: new Set(BD.marks), last: BD.last,
+    check: BD.check, glow: new Set(BD.glow), spy: new Set(BD.spy), result: BD.result, arrows: BD.arrows.slice() } };
+  terugkijken({ moves: session.S.hist.map(u => moveKey(u.m)), kosten: session.kosten, stap: session.sterkte, hoe: hoeInPotje(session.S) },
+    { label: 'Uitslag', id: 'uitslag', fn: () => {
+      kijkDicht();
+      Object.assign(BD, voor.bd);
+      renderBoard();
+      say(voor.strook);
+      toonUitslag();
+    } });
 }
 
 /* verdiende trofeeën eerst; een tegel op slot zegt wat hij vraagt, een tik vertelt het hele verhaal */
