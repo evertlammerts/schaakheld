@@ -2118,7 +2118,7 @@ function vriendMenu(fid) {
 function friendSince(f) {
   if (!f.since) return 'kort geleden';
   const d = new Date(f.since);
-  return d.getDate() + ' ' + ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'][d.getMonth()];
+  return d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
 }
 function friendTrio(k) { return mpEmojiTrio('vriend:' + k); }
 
@@ -9011,6 +9011,8 @@ function klaarRegel(p) {
    gaan niet weg. */
 function kijkKlaar(p) {
   showScreen('play');
+  /* hier valt niets te pauzeren: de knop brengt terug naar de lijst */
+  $('backBtn').textContent = '‹ Terug';
   $('modeTitle').textContent = stapNaam(p.stap);
   $('roundChip').textContent = '';
   $('drillStars').classList.add('hidden');

@@ -5241,6 +5241,52 @@ async function orakelFlow() {
     } finally { turbo.terug(); }
   });
 
+  await regel('[7.14.18] Ik openen schrijft niets: een lijst van een andere versie of met een potje dat niet te lezen is, blijft letter voor letter', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nu = Date.now(), andere = maakOpslag();
+    andere.setItem(KLAAR, JSON.stringify({ v: 2, potjes: [klaarPost(BEGON, nu - DAG)] }));
+    const gevallen = [['een lijst van een andere versie', andere],
+      ['een lijst met een potje dat niet te lezen is', metKlaar(maakOpslag(), [klaarPost(BEGON, nu - DAG), klaarPost(BEGON - DAG, nu - DAG, { uitslag: 'remise' })])]];
+    for (const [wat, o] of gevallen) {
+      const a = nieuwKind({ opslag: o });
+      await wacht();
+      const voor = vastJSON(a.opslag._m);
+      a.tik('tabIk');
+      await wacht(10000);
+      check(wat + ': de opslag blijft letter voor letter', vastJSON(a.opslag._m) === voor);
+    }
+  });
+
+  await regel('[7.14.19] na Alles wissen staat op Ik geen kaart "Je laatste potjes" meer', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), [klaarPost(BEGON, Date.now() - DAG)]) });
+    a.tik('tabIk');
+    check('testopzet: de kaart met een rij', potjesRijen(a).length === 1);
+    a.tik('setBtn');
+    await wacht();
+    a.tik('setReset');
+    await wacht();
+    a.tik('rstGo');
+    await wacht();
+    vulIn(a, a.el('nameInp'), 'Testkind');
+    a.tik('nameGo');
+    await wacht();
+    a.tik('tabIk');
+    check('geen kaart en geen rij (' + JSON.stringify(potjesRijen(a)) + ')', !zichtbaar(a, 'ikPotjes') && a.el('klaarLijst').querySelectorAll('button').length === 0);
+  });
+
+  await regel('[7.14.20] bij een bewaard potje zegt de knop linksboven Terug, want er valt niets te pauzeren; in een potje dat loopt zegt hij weer Pauze', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const a = nieuwKind({ opslag: metKlaar(maakOpslag(), [klaarPost(BEGON, Date.now() - DAG)]) });
+    a.tik('tabIk');
+    tikRij(a, 0);
+    await wacht();
+    check('bij het bewaarde potje: "‹ Terug" (' + tekstVan(a, 'backBtn') + ')', tekstVan(a, 'backBtn') === '‹ Terug');
+    a.tik('backBtn');
+    await wacht();
+    await startPotje(a, 2);
+    check('in een potje dat loopt: "‹ Pauze" (' + tekstVan(a, 'backBtn') + ')', tekstVan(a, 'backBtn') === '‹ Pauze');
+  });
   await regel('[7.14.15] na een oefening staat op het speelscherm van een bewaard potje niets van die oefening: geen opdracht, uitleg of keuzes onder het bord, en geen ronde of sterren in de balk', async function (check) {
     zetDatum(KLAAR_DATUM);
     let z = 7;
