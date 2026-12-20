@@ -1078,6 +1078,293 @@
     check('mat binnen 50 zetten (' + (st.reason || 'niet') + ')', st.over && st.reason === 'mat' && st.result === 'b');
   });
 
+  /* ---------- 7.1: wat een zet kostte ---------- */
+
+  /* wat de zoektochten van Turbo, de opdrachten en de voorraad gaven voordat er een zoektocht naar de kosten van een
+     zet bij kwam; de voorraad en Turbo's spel hangen ervan af */
+  const VANDAAG = [
+    'zaad 11: eval 20, slagen 0 0, search3 10, think e2d2 10 3 15104 f2f3 20 4 15104, pickMove e2d2 f2f3 f2f3, rootScores f2f3:5 e2d2:0 e2e3:-20 d3f3:-495',
+    'zaad 23: eval 55, slagen 0 0, search3 80, think e1g1 80 3 15104 c1g5 65 3 15104, pickMove c1e3 e1g1 e1g1, rootScores e1g1:65 c1e3:55 c1g5:50 c1d2:45 d1d3:45 e1f1:45 d1d2:40 d4e5:35 a1b1:35 e1d2:35 h1g1:35 h1f1:35 a2a3:35 e2g3:35 h2h3:35 c4d3:35 c4b3:35 a2a4:30 h2h4:30 b2b4:25 f2f4:25 g2g4:25 b2b3:20 g2g3:20 d4d5:20 f2f3:15 c3a4:-5 e2g1:-10 c3b1:-15 e2f4:-130 c1f4:-135 c4f7:-175 c3b5:-190 c4d5:-190 c4b5:-200 c1h6:-260 c4e6:-275 c4a6:-280 c3d5:-285',
+    'zaad 37: eval -110, slagen 0 0, search3 -115, think f1g1 -115 3 15104 f1g1 -120 4 15104, pickMove b1c3 f1g1 c2c3, rootScores f1g1:-120 c2c3:-130 h4h5:-135 d1e1:-140 h1g1:-140 e2g3:-140 f2f4:-140 h1h2:-145 a3a4:-145 d3b5:-145 f1e1:-150 b2b4:-150 c2c4:-150 b2b3:-155 g2g3:-155 f2f3:-160 e2g1:-185 g2g4:-215 b1c3:-255 e2c3:-260 h1h3:-275 e2d4:-320 e2f4:-425 d3c4:-445 d3a6:-445 a1a2:-590',
+    'zaad 41: eval -50, slagen -10 0, search3 -35, think d2c4 -35 3 15104 d2c4 -35 4 15104, pickMove b1d1 d2c4 d2c4, rootScores d2c4:-40 b1d1:-45 d2f3:-45 b1c1:-50 b1a1:-50 e1d1:-50 a2a3:-50 d2b3:-50 e2d1:-50 e1c1:-55 a2a4:-55 b2b4:-60 g2g4:-60 h3g1:-60 b2b3:-65 g2g3:-65 e2d3:-70 f2f3:-70 f2f4:-110 h1g1:-135 c2c3:-145 c2c4:-145 e4e5:-170 h3g5:-335 h3f4:-340',
+    'super: eval -35, slagen -10 0, search3 60, think d4e5 60 3 15104 d1d3 -20 3 15104, pickMove c1e3 d4e5 c1d2, rootScores d4e5:60 c1e3:-35 c4e3:-35 d1d3:-45 a2a3:-45 h2h3:-45 a1b1:-55 a2a4:-60 c2c3:-60 h2h4:-60 g1h1:-65 f3e5:-70 b2b3:-70 g2g3:-70 c1d2:-110 c4a3:-135 c4e5:-155 d1e2:-155 f3g5:-165 f3d2:-170 c4d2:-170 d4d5:-185 f3h4:-200 f3e1:-200 c1g5:-240 f1e1:-325 c1f4:-345 c1h6:-350 c4a5:-355 c4b6:-360 c4d6:-380 d1e1:-440 d1d2:-440',
+    'stil: eval -415, slagen -330 -300, search3 -380, think a6b7 -290 4 9285 a6b7 -290 4 15104, pickMove f1g1 d2d4 d2d4, rootScores a6b5:-405 a6c4:-415 a6d3:-415 e2c4:-475 d2d4:-595 h3g5:-600 h3f2:-605 f1g1:-615 a6b7:-620 a1b1:-635 h1g1:-635 a2a3:-635 e2d3:-635 a2a4:-640 f1e1:-645 f1f2:-645 b2b4:-645 g2g4:-645 h3g1:-645 b2b3:-650 g2g3:-650 c2c3:-655 h3f4:-695 d2d3:-710 f3f4:-720 e2e3:-725 e2f2:-730 e2d1:-735 e2e1:-735 c2c4:-740 e2b5:-975',
+    'kale koning: eval 1105, slagen 950 900, search3 1144, think d1d7 1147 4 10996 d1d7 1147 4 15104, pickMove d1b3 d1d7 d1d7, rootScores d1d7:1126 e1e2:1115 d1d3:1113 d1d2:1108 d1d8:1103 e1d2:1103 e1f2:1103 d1c2:1101 d1b3:1101 d1f3:1101 e1f1:1101 d1a4:1096 d1e2:1096 d1g4:1096 d1h5:1091 d1c1:1086 d1b1:1086 d1a1:1076 d1d4:613 d1d5:613 d1d6:613',
+    'herhaald: eval 20, slagen 0 0, search3 0, think g8f6 0 3 15104 g8f6 -10 4 9842, pickMove c6e7 g8f6 g8f6, rootScores g8f6:-20 g8e7:-25 d7d6:-50 f8d6:-50 f8c5:-50 f8b4:-55 d8f6:-60 f8e7:-60 g8h6:-60 d8e7:-65 a7a6:-70 h7h6:-70 a8b8:-70 e8e7:-70 a7a5:-75 h7h5:-75 g7g5:-80 b7b6:-85 g7g6:-85 f7f6:-90 d7d5:-105 f7f5:-120 b7b5:-125 c6a5:-135 c6d4:-140 c6e7:-155 c6b4:-155 c6b8:-200 f8a3:-350 d8g5:-550 d8h4:-550',
+    'speurogen attacked: 1rbqkb1r/1pp1ppp1/p2p1nnp/3P4/2N1P3/2N1B3/PPP2PPP/1R1QKB1R w K - 0 11 attacked  52,67',
+    'speurogen capture: 1rbqkbr1/1ppp1pp1/p4n1p/4p3/3PPN2/3BnQ2/PPPN1PPP/1R2K2R w K e6 0 11 capture  36,80,68',
+    'speurogen mobility: r1bq1k1r/1pp1bpp1/pn1p1n1p/3P1N2/4p3/2N1B3/PPP1PPPP/1R1QKBR1 w - - 4 12 mobility  65,48,52',
+    'speurogen free: 1rbqkbr1/1ppp1pp1/p4n1p/4p3/3PPN2/3BnQ2/PPPN1PPP/1R2K2R w K e6 0 11 free  36,68',
+    'speurogen threat: 1rbqkbr1/1ppp1pp1/p4n1p/4p3/3PPN2/3BnQ2/PPPN1PPP/1R2K2R w K e6 0 11 threat  53,51',
+    'veilig: 3rkb1r/pppn1ppp/4pq2/3p1b2/3Pn3/P1N1PN2/1PP1BPPP/R1B1QRK1 w k - 3 10   e1d1',
+    'valstrik: 3rkb1r/pppn1ppp/4pq2/3p1b2/3Pn3/P1N1PN2/1PP1BPPP/R1B1QRK1 w k - 3 10   f3g5 e4g5',
+    'beste zet: r1b1kb1r/ppp1nppp/3qp3/3pn3/8/N2BPQ1N/PPPP1PPP/R1B2K1R w kq - 4 7   a3b5:-60:-65,g2g4:-1050:-1005,e3e4:-560:-710',
+    'vork: 3rkb1r/ppp1pppp/n2q3n/3p4/3N2bP/2NBP3/PPPPQPP1/R1B1K1R1 w Qk - 5 9 vork c3b5,d4b5',
+    'penning: 3rkb1r/ppp2ppp/2nq1n2/3ppb2/3P4/P1N1PN2/1PPB1PPP/2RQKB1R w Kk - 5 11 penning f1b5',
+    'spies: r1b1kb1r/ppp2ppp/3ppq2/2n5/2NN1n2/3PPQ2/PPP2PPP/2KR1B1R w kq - 0 10 spies f3f4',
+    'aftrek: r3k2r/pppbqppp/n4n2/2b3N1/3pp3/P7/1PPNQPPP/R1B1KB1R w KQkq - 0 10 aftrek e2d1',
+    'mat1: r4b1r/ppN1kppp/2nq4/2B1Pb2/8/7P/PPPQPPP1/R3KB1R w KQ - 3 13 mat1 d2d6',
+    'mat2: r4b1r/ppN1kppp/2n1q3/4Pb2/8/4B2P/PPPQPPP1/R3KB1R w KQ - 1 12 mat2 e3c5',
+    'red je stuk: r2qkb1r/pppb1p1p/n2p1p2/4p1B1/8/3P4/PPP1PPPP/R2QKBNR w KQkq - 0 7 stuk g5h4,g5e3,g5d2,g5c1',
+    'voorraadregel: r1b1kb1r/pppp1pp1/4pq1p/4N3/1n1P4/P1n1B3/1PPQPPPP/1R2KB1R w - - 0 1 stuk b2c3,d2c3, gekeurd true, lijn 5 b4c6 320 300 false'
+  ];
+  /* Koning ontsnapt staat er niet bij: saveHolds zoekt op tijd, dus wat hij geeft hangt af van hoe druk de machine is */
+  const vandaag = function () {
+    const uit = [];
+    const k = function (m) { return m ? E.moveKey(m) : '-'; };
+    const taak = function (t) {
+      if (!t) return 'niets';
+      return E.toFEN(t.S) + ' ' + (t.type || '') + ' ' + (t.answers ? t.answers.map(function (a) { return k(a.m); }).join(',') : '') +
+        (t.targets ? ' ' + t.targets.join(',') : '') + (t.move ? ' ' + k(t.move) : '') + (t.punish ? ' ' + k(t.punish) : '') +
+        (t.options ? ' ' + t.options.map(function (o) { return k(o.m) + ':' + o.score + ':' + o.deep; }).join(',') : '');
+    };
+    const stellingen = [];
+    for (const zaad of [11, 23, 37, 41]) stellingen.push(['zaad ' + zaad, E.randomPosition({}, vast(zaad))]);
+    stellingen.push(['super', E.parseFEN(SUPER_FEN)], ['stil', E.parseFEN(STIL_FEN)],
+      ['kale koning', E.parseFEN('8/8/8/4k3/8/8/8/3QK3 w - - 0 1')],
+      ['herhaald', speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f3g1', 'c6b8', 'g1f3', 'b8c6', 'f1c4'])]);
+    for (const [naam, S] of stellingen) {
+      E.clearTT();
+      const t1 = E.think(S, 600000, 30, { nodes: 15000 }), t2 = E.think(S, 600000, 30, { nodes: 15000 });
+      const kies = [1, 2, 3].map(function (n) { E.clearTT(); return k(E.pickMove(S, n, vast(7), 600000)); });
+      uit.push(naam + ': eval ' + E.evalWhite(S) + ', slagen ' + E.forcedMaterial(S) + ' ' + E.forcedPoints(S) +
+        ', search3 ' + E.search(S, 3, -Infinity, Infinity, 0) +
+        ', think ' + [k(t1.m), t1.score, t1.depth, t1.nodes, k(t2.m), t2.score, t2.depth, t2.nodes].join(' ') +
+        ', pickMove ' + kies.join(' ') +
+        ', rootScores ' + E.rootScores(S, 2).map(function (x) { return k(x.m) + ':' + x.score; }).join(' '));
+    }
+    for (const type of ['attacked', 'capture', 'mobility', 'free', 'threat']) uit.push('speurogen ' + type + ': ' + taak(E.genScanTask(type, vast(5))));
+    uit.push('veilig: ' + taak(E.genSafeTask(false, vast(3))), 'valstrik: ' + taak(E.genSafeTask(true, vast(3))));
+    uit.push('beste zet: ' + taak(E.genBest3(vast(9))));
+    for (const type of ['vork', 'penning', 'spies', 'aftrek', 'mat1', 'mat2']) uit.push(type + ': ' + taak(E.genPatternTask(type, vast(13))));
+    uit.push('red je stuk: ' + taak(E.genPieceTask(vast(17))));
+    E.clearTT();
+    const stuk = E.trucTask(STUK_GOED);
+    const lijn = E.lineAfter(stuk.S, stuk.answers[0].m, E.CHECK_NODES);
+    uit.push('voorraadregel: ' + taak(stuk) + ', gekeurd ' + !!E.checkPieceTask(stuk) +
+      ', lijn ' + [lijn.white, k(lijn.reply), lijn.material, lijn.punten, lijn.mateNext].join(' '));
+    return uit;
+  };
+
+  regel('[7.1.1] de zoektochten die er al waren geven wat ze gaven: think, pickMove, rootScores, search, de slagen, de waardering en de generatoren', function (check) {
+    const nu = vandaag();
+    check('evenveel regels (' + nu.length + ')', nu.length === VANDAAG.length);
+    for (let i = 0; i < VANDAAG.length; i++) check('was ' + VANDAAG[i] + ', is ' + nu[i], nu[i] === VANDAAG[i]);
+  });
+
+  const bestaat = function (check) { return check('moveCost bestaat', typeof E.moveCost === 'function' && typeof E.lessonCost === 'function'); };
+  const kosten = function (S, k, n) { return E.moveCost(S, zet(S, k), n); };
+  /* een zoektocht van vaste diepte zonder tabel: schaak verlengt met een halve zet, aan het eind de slagen
+     (search met diepte 0), mat en de vijftig zetten zoals in elke zoektocht van de engine; herhaling kan in een
+     stelling zonder voorgeschiedenis pas na acht halve zetten */
+  const vasteDiepte = function (S, diepte, alpha, beta, ply) {
+    if (E.inCheck(S)) diepte++;
+    if (diepte <= 0) return E.search(S, 0, alpha, beta, ply);
+    if (S.half >= 100) return 0;
+    const zetten = E.legalMoves(S).sort(function (a, b) { return (E.isCapture(S, b) ? 1 : 0) - (E.isCapture(S, a) ? 1 : 0); });
+    if (!zetten.length) return E.inCheck(S) ? -E.MATE + ply : 0;
+    let best = -Infinity;
+    for (const m of zetten) {
+      E.makeMove(S, m);
+      const sc = -vasteDiepte(S, diepte - 1, -beta, -alpha, ply + 1);
+      E.unmakeMove(S);
+      if (sc > best) best = sc;
+      if (sc > alpha) alpha = sc;
+      if (alpha >= beta) break;
+    }
+    return best;
+  };
+  const scoreOpDiepte = function (S, k, d) {
+    E.makeMove(S, zet(S, k));
+    const v = -vasteDiepte(S, d - 1, -Infinity, Infinity, 1);
+    E.unmakeMove(S);
+    return v;
+  };
+  /* de waarde van de stelling aan het eind van een lijn, gezien van wie voor de zet aan zet was */
+  const eindWaarde = function (S, k, lijn) {
+    const gezet = [k].concat(lijn);
+    for (const x of gezet) E.makeMove(S, zet(S, x));
+    const n = gezet.length, mat = E.inCheck(S) && E.legalMoves(S).length === 0;
+    const v = mat ? -E.MATE + n : E.search(S, 0, -Infinity, Infinity, n);
+    for (let i = 0; i < n; i++) E.unmakeMove(S);
+    return n % 2 === 0 ? v : -v;
+  };
+  /* de stand in punten van wie aan zet is aan het eind van een lijn, met de slagen uitgespeeld; null bij mat */
+  const standNa = function (S, k, lijn) {
+    const kant = S.turn === 'w' ? 1 : -1, gezet = [k].concat(lijn);
+    for (const x of gezet) E.makeMove(S, zet(S, x));
+    const st = E.gameEnd(S);
+    const v = st.over && st.reason === 'mat' ? null : (st.over ? E.pointsOf(S) : E.forcedPoints(S)) * kant / 100;
+    for (let i = 0; i < gezet.length; i++) E.unmakeMove(S);
+    return v;
+  };
+
+  regel('[7.1.2] dezelfde stelling en zet geven twee keer hetzelfde, ook als Turbo ertussen zocht, en het bord blijft zoals het was', function (check) {
+    if (!bestaat(check)) return;
+    const S = speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'b8c6']), voor = E.toFEN(S), n = S.hist.length;
+    const a = JSON.stringify(kosten(S, 'f1c4'));
+    check('het bord blijft zoals het was', E.toFEN(S) === voor && S.hist.length === n);
+    E.think(S, 600000, 8, { nodes: E.SUPER_NODES });
+    E.pickMove(E.parseFEN(SUPER_FEN), 3);
+    const b = JSON.stringify(kosten(S, 'f1c4'));
+    check('na Turbo\'s zoektochten hetzelfde (' + a + ', ' + b + ')', a === b);
+    const T = E.parseFEN(SUPER_FEN);
+    check('ook in een middenspel', JSON.stringify(kosten(T, 'c1d2')) === JSON.stringify(kosten(T, 'c1d2')));
+    check('een zet die niet kan geeft niets', E.moveCost(T, { from: E.sqFromAlg('a1'), to: E.sqFromAlg('a8') }) === null);
+  });
+
+  regel('[7.1.3] beide scores komen uit dezelfde ronde: ze zijn wat een losse zoektocht van die diepte geeft, en elke lijn eindigt in de stelling met die score', function (check) {
+    if (!bestaat(check)) return;
+    /* in de laatste geeft een score uit de tabel van een diepere zoektocht naar dezelfde stelling 1,45 in plaats van 1,40 */
+    for (const [fen, k] of [[STIL_FEN, STIL_ZET], [SUPER_FEN, 'c1d2'], ['6k1/8/8/4n3/8/8/1B6/5RK1 w - - 0 1', 'f1f3'],
+      ['1r4kr/1ppR1pp1/p6p/4P3/1b2P3/N7/b1P3PP/1N2KB1R w K - 5 23', 'e1f2']]) {
+      const S = E.parseFEN(fen), r = kosten(S, k);
+      check(k + ': een afgemaakte ronde (' + r.d + ')', r.d >= 3);
+      check(k + ': de score van de gespeelde zet is die van diepte ' + r.d + ' (' + r.e + ')', scoreOpDiepte(S, r.z, r.d) === r.e);
+      check(k + ': de score van de beste zet ' + r.b + ' is die van diepte ' + r.d + ' (' + r.s + ')', scoreOpDiepte(S, r.b, r.d) === r.s);
+      check(k + ': de lijn na de gespeelde zet eindigt in een stelling met die score', eindWaarde(S, r.z, r.lz) === r.e);
+      check(k + ': de lijn na de beste zet eindigt in een stelling met die score', eindWaarde(S, r.b, r.lb) === r.s);
+    }
+    /* met minder posities een ondiepere ronde, waarin elke zet los wordt nagerekend */
+    const S = E.parseFEN(SUPER_FEN), r = kosten(S, 'c1d2', 6000);
+    let beste = -Infinity;
+    for (const m of E.legalMoves(S)) beste = Math.max(beste, scoreOpDiepte(S, E.moveKey(m), r.d));
+    check('de beste zet is de beste van alle zetten op diepte ' + r.d + ' (' + beste + ', ' + r.s + ')', beste === r.s);
+    const T = E.parseFEN(STIL_FEN), u = kosten(T, STIL_ZET), t = kosten(T, u.b);
+    check('de beste zet ' + u.b + ' kost zelf niets, met dezelfde score en dezelfde lijn (' + JSON.stringify(t) + ')',
+      u.cost > 0 && t.b === t.z && t.cost === 0 && t.s === u.s && JSON.stringify(t.lz) === JSON.stringify(u.lb) &&
+      JSON.stringify(t.lb) === JSON.stringify(t.lz));
+  });
+
+  regel('[7.1.4] hoogstens 40.256 posities, en geen tijdgrens: een machine waarop de klok hard loopt geeft hetzelfde', function (check) {
+    if (!bestaat(check)) return;
+    check('de grens is 40.000', E.LES_NODES === 40000);
+    /* een verloren stelling met veel schaakjes: de grens houdt de zoektocht midden in een ronde tegen */
+    const S = E.parseFEN('r5k1/5ppp/2q5/8/8/8/5PPP/6K1 w - - 0 1');
+    const n0 = E.nodesSearched(), r = kosten(S, 'g1h1'), n = E.nodesSearched() - n0;
+    check('de grens hield hem tegen, binnen 40.256 (' + r.nodes + ')', r.nodes > 40000 && r.nodes <= 40256);
+    check('elke positie telt mee in de teller van alle zoektochten (' + n + ')', n >= r.nodes);
+    const echt = Date.now;
+    let keer = 0, klok = echt.call(Date), r2 = null, turbo = null;
+    Date.now = function () { keer++; klok += 3600000; return klok; };
+    try {
+      r2 = kosten(S, 'g1h1');
+      const n1 = keer;
+      E.clearTT();
+      turbo = E.think(E.parseFEN(SUPER_FEN), 1000, 8);
+      keer = n1;
+    } finally { Date.now = echt; }
+    check('moveCost vraagt de klok niet (' + keer + ' keer)', keer === 0);
+    check('en geeft op die machine hetzelfde', JSON.stringify(r2) === JSON.stringify(r));
+    check('Turbo\'s zoektocht op tijd komt daar maar een ronde ver (' + turbo.depth + ')', turbo.depth === 1);
+  });
+
+  regel('[7.1.5] de tabel van Turbo wordt niet gelezen en niet beschreven', function (check) {
+    if (!bestaat(check)) return;
+    const S = E.parseFEN(SUPER_FEN), m = zet(S, 'c1d2');
+    E.clearTT();
+    const leeg = JSON.stringify(E.moveCost(S, m));
+    E.think(S, 600000, 30, { nodes: 30000 });
+    E.makeMove(S, m);
+    E.think(S, 600000, 30, { nodes: 30000 });
+    E.unmakeMove(S);
+    check('met de tabel van Turbo vol hetzelfde, ook evenveel posities', JSON.stringify(E.moveCost(S, m)) === leeg);
+    const T = E.parseFEN(STIL_FEN);
+    E.clearTT();
+    E.think(T, 600000, 30, { nodes: 15000 });
+    const zonder = E.think(T, 600000, 30, { nodes: 15000 });
+    E.clearTT();
+    E.think(T, 600000, 30, { nodes: 15000 });
+    kosten(T, STIL_ZET);
+    kosten(T, 'a6b5');
+    E.moveCost(S, m);
+    const met = E.think(T, 600000, 30, { nodes: 15000 });
+    check('Turbo zoekt daarna met zijn tabel precies zoals zonder (' + JSON.stringify([E.moveKey(zonder.m), zonder.score, zonder.depth, zonder.nodes]) +
+      ', ' + JSON.stringify([E.moveKey(met.m), met.score, met.depth, met.nodes]) + ')',
+      E.moveKey(zonder.m) === E.moveKey(met.m) && zonder.score === met.score && zonder.depth === met.depth && zonder.nodes === met.nodes);
+  });
+
+  /* zwart aan zet en wit een dame voor: zo zet wit de derde keer neer, niet zwart */
+  const HERHAAL_FEN = 'rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1';
+  regel('[7.1.6] een stelling van eerder in het potje is pas de derde keer remise: een keer herhalen kost niets', function (check) {
+    if (!bestaat(check)) return;
+    const S = speel(E.parseFEN(HERHAAL_FEN), ['g8f6', 'g1f3', 'f6g8']);
+    E.makeMove(S, zet(S, 'f3g1'));
+    check('Pg1 zet de beginstand voor de tweede keer neer', E.repetitions(S) === 1);
+    E.unmakeMove(S);
+    const r = kosten(S, 'f3g1');
+    check('een keer herhalen kost minder dan 1,00 en wit staat nog ver voor (' + JSON.stringify(r) + ')', r.cost < 100 && r.e > 500);
+    const T = speel(E.parseFEN(HERHAAL_FEN), ['g8f6', 'g1f3', 'f6g8', 'f3g1', 'g8f6', 'g1f3', 'f6g8']);
+    E.makeMove(T, zet(T, 'f3g1'));
+    check('nog een rondje later is het de derde keer', E.repetitions(T) === 2);
+    E.unmakeMove(T);
+    const t = kosten(T, 'f3g1');
+    check('de derde keer is remise: de hele voorsprong kwijt (' + JSON.stringify(t) + ')', t.e === 0 && t.lz.length === 0 && t.cost >= 900);
+    const u = kosten(T, 'b1c3');
+    check('een andere zet daar houdt de voorsprong (' + JSON.stringify(u) + ')', u.cost < 100 && u.e > 500);
+  });
+
+  regel('[7.1.7] de kosten zijn afgekapt op 10,00, mat telt als 10,00, en open is boven min 9,00', function (check) {
+    if (!bestaat(check)) return;
+    check('mat in drie tegen 6,00: 4,00', E.lessonCost(E.MATE - 5, 600).cost === 400);
+    check('15,00 tegen 5,50: 4,50', E.lessonCost(1500, 550).cost === 450);
+    check('min 14,00 tegen mat: niets', E.lessonCost(-1400, -E.MATE + 2).cost === 0);
+    check('mat geven tegen mat krijgen: 20,00', E.lessonCost(E.MATE - 1, -E.MATE + 2).cost === 2000);
+    check('min 9,00 is niet open, min 8,99 wel', E.lessonCost(-900, -950).open === false && E.lessonCost(-899, -950).open === true);
+    /* wit staat een dame en een toren achter; Kh1 laat Dc1 mat toe, h3 niet */
+    const L = E.parseFEN('r5k1/5ppp/2q5/8/8/8/5PPP/6K1 w - - 0 1'), l = kosten(L, 'g1h1', 10000);
+    check('in een verloren stelling kost een zet die mat toelaat niets (' + JSON.stringify(l) + ')',
+      l.e <= -E.MATE + 100 && l.s < -1000 && l.cost === 0 && l.open === false);
+    /* wit staat elf punten voor; Dd4 geeft de dame aan het paard */
+    const V = E.parseFEN('7k/8/2n5/8/8/8/8/R2QQ1K1 w - - 0 1'), v = kosten(V, 'd1d4');
+    check('ver voor kost een weggegeven dame niets (' + JSON.stringify(v) + ')', v.lz[0] === 'c6d4' && v.e > 1000 && v.cost === 0 && v.open);
+    const M = E.parseFEN('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1'), mt = kosten(M, 'h2h3');
+    check('wie mat in een laat liggen, kost 10,00 min wat zijn zet scoort (' + JSON.stringify(mt) + ')',
+      mt.b === 'a1a8' && mt.s === E.MATE - 1 && mt.cost === 1000 - mt.e && mt.e > 0 && mt.e < 1000);
+    for (const r of [l, v, mt]) check('open is de beste score boven min 9,00 (' + r.s + ')', r.open === (r.s > -900));
+  });
+
+  regel('[7.1.8] de drie getallen in punten: verlies, winst en verschil, nooit onder nul, en geen getal als een lijn in mat eindigt', function (check) {
+    if (!bestaat(check)) return;
+    /* Tf3 geeft de toren aan het paard, Lxe5 had het paard gewonnen */
+    const S = E.parseFEN('6k1/8/8/4n3/8/8/1B6/5RK1 w - - 0 1'), r = kosten(S, 'f1f3');
+    check('Tf3 verliest 5, Lxe5 wint 3, en dat is 8 beter (' + JSON.stringify(r) + ')',
+      r.b === 'b2e5' && r.punten.verlies === 5 && r.punten.winst === 3 && r.punten.verschil === 8);
+    /* het paard op h8 gaat altijd verloren; de koning haalt hooguit de pion op a3 */
+    const T = E.parseFEN('7N/6k1/8/8/8/p7/P7/2K5 w - - 0 1'), t = kosten(T, 'c1d1');
+    check('ook de beste lijn verliest het paard: geen winst onder nul (' + JSON.stringify(t) + ')',
+      standNa(T, t.b, t.lb) < E.pointsOf(T) / 100 && t.punten.winst === 0 && t.punten.verlies === 2);
+    const W = speel(E.newGame(), ['f2f3', 'e7e5']), w = kosten(W, 'g2g4');
+    check('g4 laat Dh4 mat toe: geen verlies en geen verschil, wel een winst (' + JSON.stringify(w) + ')',
+      w.lz.join(' ') === 'd8h4' && w.punten.verlies === null && w.punten.verschil === null && w.punten.winst === 0);
+    const M = E.parseFEN('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1'), m = kosten(M, 'h2h3');
+    check('Ta8 was mat: geen winst en geen verschil, wel een verlies (' + JSON.stringify(m) + ')',
+      m.punten.winst === null && m.punten.verschil === null && m.punten.verlies === 0);
+    for (const [X, x] of [[S, r], [T, t], [W, w], [M, m]]) {
+      const voor = E.pointsOf(X) * (X.turn === 'w' ? 1 : -1) / 100, nz = standNa(X, x.z, x.lz), nb = standNa(X, x.b, x.lb);
+      const p = x.punten;
+      check(x.z + ': de getallen volgen uit de stand voor de zet en aan het eind van beide lijnen',
+        p.verlies === (nz === null ? null : Math.max(0, voor - nz)) && p.winst === (nb === null ? null : Math.max(0, nb - voor)) &&
+        p.verschil === (nz === null || nb === null ? null : Math.max(0, nb - nz)));
+    }
+  });
+
+  /* de vier lessen die met de hand zijn nagekeken: elke keer was de gespeelde zet niet fout */
+  regel('[7.1.9] de vier nagekeken stellingen: geen gespeelde zet is een les; drie kosten minder dan 1,00, de vierde vanaf diepte 5', function (check) {
+    if (!bestaat(check)) return;
+    for (const [fen, k] of [['8/3k4/4NP2/4P3/3P4/1NP5/8/3K4 w - - 0 1', 'f6f7'], ['1n1q1b2/r2knpp1/pp1pr3/2p5/6p1/PN1Q1b2/1PP4P/R1BK1B1R w - - 0 1', 'd1d2'],
+      ['r1b1k1r1/4qp1p/ppnp2p1/8/P3P3/1P1p1NP1/7P/6Kn w - - 0 1', 'a4a5']]) {
+      const r = kosten(E.parseFEN(fen), k);
+      check(k + ' kost minder dan 1,00 (' + JSON.stringify(r) + ')', r.cost < 100);
+    }
+    /* Dd8+ wint de toren op h4 en geeft de loper op c6; op diepte 4 lijkt Dxg6 nog 1,35 beter */
+    const S = E.parseFEN('6k1/5p2/1pB3q1/2n3Qp/p5pr/P3B3/1P3PPP/4R1K1 w - - 0 1');
+    const r = kosten(S, 'g5d8');
+    check('g5d8 is geen les: minder dan 2,00 (' + JSON.stringify(r) + ')', r.cost < 200);
+    const diep = kosten(S, 'g5d8', 160000);
+    check('vanaf diepte 5 kost g5d8 minder dan 1,00 (' + diep.d + ', ' + diep.cost + ')', diep.d >= 5 && diep.cost < 100);
+  });
+
   console.log('\nengine-orakel: ' + nogNietN + ' nog niet gebouwd, ' + gebouwdN + ' gebouwd');
   if (fouten) { console.log(fouten + ' ENGINE ORACLE FAILURES'); throw new Error('engine-orakel: ' + fouten + ' fouten'); }
   console.log('ALL ENGINE ORACLE TESTS PASSED');
