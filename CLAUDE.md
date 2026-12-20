@@ -132,7 +132,22 @@ README.md voor de spelvormen en de opbouw.
   een potje dat niet te lezen is, valt weg, nooit de lijst, en een andere
   versie telt als leeg. De
   kosten kijkt pas het openen van een potje na, met `leesKosten`), de
-  rondjes in uitvoering
+  stellingen van de gemarkeerde zetten uit potjes tegen Turbo, om later
+  opnieuw te proberen (`schaakheld-herkansing`: `{v: 1, stellingen}`, wat
+  het laatst erbij kwam eerst; per stelling `fen` (bord, wie aan zet is,
+  rokade en en-passantveld, zoals `positionKey` ze geeft, en zo ook de
+  identiteit), `zet`, `best`, `punten` (het verschil van de meting, of
+  `null`), `fase` (1 tot en met 3) en `dag` (`JJJJ-MM-DD`, wanneer ze aan
+  de beurt is). Hetzelfde einde dat het potje bewaart, zet de stellingen
+  van zijn gemarkeerde zetten vooraan, de duurste eerst: de eerste drie van
+  `rankLessons` over de kosten van het potje, op fase 1 en vandaag aan de
+  beurt, ook een stelling die er al stond. Er loopt daarbij geen zoektocht.
+  Hoogstens dertig; wat te veel is of niet past bij het schrijven, gaat
+  eraf: eerst de hoogste fase, en daarvan wat het langst geleden erbij
+  kwam. `leesHerkansing()` geeft ze zoals ze bewaard zijn, één per `fen`:
+  een stelling die niet te lezen is, valt weg, nooit de voorraad, en een
+  andere versie telt als leeg; `schrijfHerkansing(lijst)` schrijft ze
+  terug), de rondjes in uitvoering
   (`schaakheld-rondjes`), de potjes in een kamer met een ander kind
   (`schaakheld-samen`; wat zo'n potje over een herlading houdt, staat in
   één lijst, `SAMEN_VELDEN`, die bewaren en hervatten allebei aflopen), per
@@ -150,6 +165,13 @@ README.md voor de spelvormen en de opbouw.
   (`schaakheld-inv`), het koppelaccount (`schaakheld-acc`), de id van het
   apparaat (`schaakheld-dev`) en een ander serveradres
   (`schaakheld-server`).
+- De les op de eindkaart van een potje tegen Turbo komt alleen uit de kosten
+  die het potje bewaarde; bij het einde wordt niets opnieuw gemeten. De les is
+  de duurste zet van het kind van minstens 2,00 (`rankLessons`), benoemd door
+  `lessonKind`. Zonder les is er "Dit was een topzet" voor de beste zet van het
+  kind (`topMove`), alleen als die hoogstens 0,50 kostte of mat zette; zonder
+  beide, en alleen als elke zet van het kind kosten heeft, zegt de kaart dat er
+  geen grote fout was. Een post telt alleen bij de zet die er staat.
 - Wat een kind nog moet zien (een zin in de strook, een venster, wat een
   potje verdiende) staat bij het bewaarde potje of bij het paar, nooit
   alleen in een variabele in het geheugen: een herlading of een app die
@@ -160,16 +182,27 @@ README.md voor de spelvormen en de opbouw.
   staat door al zijn gebeurtenissen" in `test/orakel-twee-6.js` lezen elke
   sleutel van `MP` en falen op een veld zonder plek.
 - Na het einde van een potje tegen Turbo staat het potje niet meer bewaard.
-  Zolang de eindkaart er ligt, staat Zet terug naast Bekijk het bord (niet
-  als de kaart opzij ligt, niet in de stappen van de les, nooit na een potje
-  met een ander kind). Het neemt terug tot het kind weer aan zet is: twee
-  halve zetten als Turbo de laatste deed, anders een. Het potje loopt dan
-  verder en staat weer bewaard met zijn merk, dus een volgend einde telt
-  niet nog eens. Een herlading terwijl de kaart er ligt, sluit de kaart en
-  neemt Zet terug mee; dat is gewild. Zet terug tijdens en na het potje
-  delen `neemTerug`, en alleen `eindActies` bouwt de rij onder het bord na
-  het einde, behalve bij het terugkijken: dat heeft een eigen rij, zonder
-  Zet terug.
+  Zolang de eindkaart er ligt, staat Zet terug naast Bekijk het bord, op de
+  plek van Zet terug tijdens het potje: Bekijk het bord vult de eerste twee
+  kolommen van de hulpjes, Zet terug de derde, zodat een tweede snelle tik
+  weer Zet terug raakt en nooit de Speurbril (niet als de kaart opzij ligt,
+  niet in de stappen van de les, nooit na een potje met een ander kind).
+  Zet terug na het einde doet pas iets als zijn rij een halve seconde onder
+  het bord staat (`TERUG_RUST_MS`), zodat een tweede snelle tik die voor
+  Uitslag bedoeld was, of voor een andere rij die in de rij met de kaart
+  verandert, de kaart nooit kost. Het neemt terug tot het kind weer aan zet
+  is: twee halve zetten als Turbo de laatste deed, anders een. Het potje
+  loopt dan verder en staat weer bewaard, met zijn merk als het einde
+  telde; een einde dat niets telde, liet geen merk, en het volgende einde
+  telt dan wel. Na Zet terug, tijdens en na het potje, zegt de strook de
+  regel over een stelling die er al eens stond als de stelling die nu op
+  het bord staat er al eens stond, anders de zin van Zet terug (na het
+  einde met de woorden over de XP als het potje telde); over een oudere
+  tweede keer zegt Zet terug niets. Een herlading terwijl de kaart er ligt,
+  sluit de kaart en neemt Zet terug mee; dat is gewild. Zet terug tijdens
+  en na het potje delen `neemTerug`, dat ook de zin kiest, en alleen
+  `eindActies` bouwt de rij onder het bord na het einde, behalve bij het
+  terugkijken: dat heeft een eigen rij, zonder Zet terug.
 - Na een potje tegen Turbo is Bekijk het bord terugkijken
   (`terugkijken(potje, laatste)`): het bord zoals het eindigde, met ◀ en ▶
   een halve zet terug of verder, ⏭ Stip naar de volgende stip en Uitslag.
@@ -263,8 +296,9 @@ README.md voor de spelvormen en de opbouw.
 - Engine-wijzigingen: perft-counts in `test/test-engine.js` zijn heilig.
   Nooit een verwachte count aanpassen om een test groen te krijgen. De
   regels over schaken die in de engine wonen (de voorraden, het
-  blunder-alarm, herhaling, de knopenbudgetten, het belangrijkste moment)
-  staan in `test/orakel-engine.js`.
+  blunder-alarm, herhaling, de knopenbudgetten, wat een zet kostte, de
+  rangorde en de soorten van de les, en de topzet) staan in
+  `test/orakel-engine.js`.
 - Alles wat pas misgaat als beide kanten echt draaien (samen spelen,
   vrienden, uitnodigen, potjes over dagen, koppelen en sync) hoort in de
   tests met twee apparaten: twee (of meer) volledige app-instanties met

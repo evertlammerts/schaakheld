@@ -3712,6 +3712,517 @@ async function orakelFlow() {
     check('daarna de melding van Pauze', !a.open() && /Bewaard/.test(toastTekst(a)));
   });
 
+  /* ================= [7.15.x] de stellingen van de gemarkeerde zetten, in een voorraad op het apparaat ================= */
+
+  const VOORRAAD = 'schaakheld-herkansing', VOORRAAD_DAG = '2026-12-20';
+  const voorraadGelezen = function (a) { return JSON.parse(a.get('JSON.stringify(leesHerkansing())')); };
+  const voorraadLijst = function (a) { const d = opgeslagen(a, VOORRAAD); return d && Array.isArray(d.stellingen) ? d.stellingen : []; };
+  const metVoorraad = function (o, stellingen) { o.setItem(VOORRAAD, JSON.stringify({ v: 1, stellingen: stellingen })); return o; };
+  /* Turbo zet een stuk waar het kind het kan slaan, en het kind laat het liggen: een paard (halve zet 4), een loper (10), de
+     dame (14) en nog eens de dame (20). Naar de kosten zijn dat de lessen 3, 4, 2 en 1; de andere zetten zijn geen les. */
+  const LIGGEN = ['d2d4', 'b8c6', 'a2a3', 'c6e5', 'h2h3', 'e5c6', 'g2g3', 'e7e6', 'f1g2', 'f8c5', 'g1f3', 'c5f8',
+    'b2b3', 'd8g5', 'a3a4', 'g5d8', 'b1c3', 'h7h5', 'c3b5', 'd8g5', 'a4a5', 'g5d8'];
+  /* na 1.e4 a6 2.e5 d5 kan de pion op e5 en passant slaan op d6, en de dame naar g4 laat zich slaan (halve zet 4) */
+  const EP_ZETTEN = ['e2e4', 'a7a6', 'e4e5', 'd7d5', 'd1g4', 'a6a5', 'g4d1', 'h7h6', 'g1f3', 'a8a6', 'b1c3', 'a6a8', 'f1e2', 'h6h5',
+    'e1g1', 'a8a6', 'd2d3', 'a6a8', 'c1d2', 'a8a6'];
+  const EP_STELLING = 'rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6';
+  const kostGemeten = {};
+  const kostIn = function (zetten, p) {
+    const k = zetten.slice(0, p + 1).join(' ');
+    return kostGemeten[k] || (kostGemeten[k] = verwachteKost(zetten.slice(0, p), zetten[p]));
+  };
+  const lesKost = function (zetten, p) { const k = kostIn(zetten, p); return lessonCost(k.s, k.e).cost; };
+  /* een bewaard potje op stap 14 met de eerste n halve zetten, en de kosten van deze zetten van het kind */
+  const voorraadOpslag = function (p, o) {
+    const kosten = {};
+    p.plies.forEach(function (x) { kosten[x] = kostIn(p.zetten, x); });
+    return opslagOpStap(14, p.zetten.slice(0, p.n), { maat: 1, kosten: kosten }, o);
+  };
+  /* merk: de gemarkeerde zetten, de duurste eerst */
+  const DRIE = { zetten: LIGGEN, n: 20, plies: [2, 4, 10, 14], merk: [14, 4, 10] };
+  const VIER = { zetten: LIGGEN, n: 22, plies: [2, 4, 10, 14, 20], lessen: [20, 14, 4, 10], merk: [20, 14, 4] };
+  const EEN = { zetten: EP_ZETTEN, n: 20, plies: [2, 4], merk: [4] };
+  const GEEN = { zetten: LIGGEN, n: 20, plies: [2], merk: [] };
+  /* het kind opent het bewaarde potje en geeft op */
+  const voorraadEinde = async function (o) {
+    const a = await opentPotje(o), geladen = a.get('!!session && session.kind === "game" && !session.over');
+    await geefOp(a);
+    await wacht(2000);
+    return { a: a, geladen: geladen, over: a.get('!!(session && session.over)'), kaart: zichtbaar(a, 'eindkaart'), d: opgeslagen(a, VOORRAAD) };
+  };
+  const potjeEinde = function (p, o) { return voorraadEinde(voorraadOpslag(p, o)); };
+  /* de stelling die halve zet x van dit potje in de voorraad zet */
+  const verwachtePost = function (zetten, x, extra) {
+    const k = kostIn(zetten, x);
+    return Object.assign({ fen: positionKey(naSpelen(zetten.slice(0, x))), zet: zetten[x], best: k.b, punten: k.punten.verschil, fase: 1, dag: VOORRAAD_DAG },
+      extra || {});
+  };
+  const verwachtVan = function (p) { return p.merk.map(function (x) { return verwachtePost(p.zetten, x); }); };
+  /* de zetten die een les zijn, zijn precies die van lessen (anders merk), en hun kosten lopen af */
+  const lessenKloppen = function (p) {
+    const lessen = p.lessen || p.merk;
+    return p.plies.every(function (x) { return (lesKost(p.zetten, x) >= LES_MIN) === lessen.includes(x); }) &&
+      lessen.every(function (x, i) { return i === 0 || lesKost(p.zetten, lessen[i - 1]) > lesKost(p.zetten, x); });
+  };
+  const kostenTekst = function (p) { return p.plies.map(function (x) { return x + ':' + lesKost(p.zetten, x); }).join(' '); };
+  /* stellingen die te lezen zijn en in geen potje hierboven staan: die voor de zetten van wit in een rustig potje, met die
+     zet als gespeelde zet en de eerste andere zet als beste; fase en dag per plek in de lijst */
+  let rustig = null;
+  const rustigeVoorraad = function (n, fase, dag) {
+    rustig = rustig || rustigePartij(64);
+    const S = newGame(), uit = [];
+    for (let i = 0; uit.length < n; i++) {
+      if (i % 2 === 0) {
+        const best = legalMoves(S).map(moveKey).filter(function (k) { return k !== rustig[i]; })[0];
+        const j = uit.length;
+        uit.push({ fen: positionKey(S), zet: rustig[i], best: best, punten: j % 4 === 3 ? null : j % 5, fase: fase ? fase(j) : 1, dag: dag ? dag(j) : VOORRAAD_DAG });
+      }
+      makeMove(S, zetIn(S, rustig[i]));
+    }
+    return uit;
+  };
+  const fens = function (lijst) { return lijst.map(function (p) { return p && p.fen; }); };
+  /* het bord dat een fen opzet, is het bord na deze zetten: dezelfde stukken, wie aan zet is, de rokade en dezelfde zetten
+     (zo telt ook het en-passantveld) */
+  const bordVanZetten = function (fen, zetten) {
+    const S = parseFEN(fen), T = naSpelen(zetten);
+    let zelfde = S.turn === T.turn && JSON.stringify(S.castle) === JSON.stringify(T.castle);
+    for (let sq = 0; sq < 128; sq++) if (!(sq & 0x88) && (S.board[sq] || null) !== (T.board[sq] || null)) zelfde = false;
+    return zelfde && legalMoves(S).map(moveKey).sort().join(' ') === legalMoves(T).map(moveKey).sort().join(' ');
+  };
+
+  for (const [wat, p] of [['drie gemarkeerde zetten', DRIE], ['één gemarkeerde zet', EEN]]) {
+    await regel('[7.15.1] een potje dat bewaard wordt, met ' + wat + ': de stellingen staan onder ' + VOORRAAD + ', de duurste eerst', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      check('testopzet: de gemarkeerde zetten zijn de lessen, de duurste eerst (' + kostenTekst(p) + ')', lessenKloppen(p));
+      const r = await potjeEinde(p);
+      check('testopzet: het potje laadde en is uit, met de eindkaart, en staat bij de afgelopen potjes', r.geladen && r.over && r.kaart && klaarLijst(r.a).length === 1);
+      check('in de vorm {v: 1, stellingen} (' + JSON.stringify(r.d) + ')', !!r.d && JSON.stringify(Object.keys(r.d).sort()) === '["stellingen","v"]' && r.d.v === 1);
+      check('de stellingen van de gemarkeerde zetten, de duurste eerst (' + JSON.stringify(fens(voorraadLijst(r.a))) + ')',
+        vastJSON(voorraadLijst(r.a)) === vastJSON(verwachtVan(p)));
+      check('zo gelezen', vastJSON(voorraadGelezen(r.a)) === vastJSON(verwachtVan(p)));
+    });
+  }
+  await regel('[7.15.1] Turbo zet mat: de laatste zet van het kind kreeg zijn kosten in de beurt van Turbo, is gemarkeerd, en staat in de voorraad zonder punten', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const e = KLAAR_EINDES[1], zetten = e.zetten.concat(['g2g4']);
+    check('testopzet: het einde van Turbo', e.soort === 'Turbo zet mat');
+    check('testopzet: g2g4 is een les (' + lesKost(zetten, 2) + '), f2f3 niet (' + lesKost(zetten, 0) + ')', lesKost(zetten, 2) >= LES_MIN && lesKost(zetten, 0) < LES_MIN);
+    const r = await klaarEinde(klaarOpslag(e), e), lijst = voorraadLijst(r.a);
+    check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+    check('één stelling, die van g2g4 (' + JSON.stringify(lijst) + ')', vastJSON(lijst) === vastJSON([verwachtePost(zetten, 2)]));
+    check('zonder punten: de lijn eindigt in mat', lijst.length === 1 && lijst[0].punten === null && Object.prototype.hasOwnProperty.call(lijst[0], 'punten'));
+  });
+  for (const met of [false, true]) {
+    await regel('[7.15.1] een potje dat bewaard wordt zonder gemarkeerde zet, ' + (met ? 'met' : 'zonder') + ' een voorraad: niets geschreven', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      check('testopzet: geen les (' + kostenTekst(GEEN) + ')', lessenKloppen(GEEN));
+      const oud = met ? rustigeVoorraad(3) : [], o = voorraadOpslag(GEEN);
+      /* met een stelling die niet te lezen is erbij: een einde dat schrijft, zou haar weghalen */
+      if (met) metVoorraad(o, oud.concat([{ fen: 'kapot', zet: 'e2e4', best: 'd2d4', punten: 1, fase: 1, dag: VOORRAAD_DAG }]));
+      const ruw = o.getItem(VOORRAAD), r = await voorraadEinde(o);
+      check('testopzet: uit, met de eindkaart, en bij de afgelopen potjes', r.over && r.kaart && klaarLijst(r.a).length === 1);
+      check('de voorraad letter voor letter', r.a.opslag.getItem(VOORRAAD) === ruw);
+      check('gelezen wordt wat er stond', vastJSON(voorraadGelezen(r.a)) === vastJSON(oud));
+    });
+  }
+  await regel('[7.15.1] een stelling gaat in de voorraad zonder zoektocht: alleen met wat de kosten van het potje al hebben', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const a = await opentPotje(voorraadOpslag(DRIE));
+    a.ev('bewaarHerkansing = (function (echt) { return function (st) { var n = nodesSearched(); echt(st); document.__voorraadKnopen = nodesSearched() - n; }; })(bewaarHerkansing)');
+    await geefOp(a);
+    await wacht(2000);
+    check('testopzet: uit, met drie stellingen in de voorraad', a.get('!!(session && session.over)') && voorraadLijst(a).length === 3);
+    check('geen positie gezocht (' + a.doc.__voorraadKnopen + ')', a.doc.__voorraadKnopen === 0);
+  });
+  await regel('[7.15.1] twee gemarkeerde zetten in dezelfde stelling geven één stelling in de voorraad', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    /* Turbo zet zijn paard twee keer naar e5, waar het kind het kan slaan, en het kind laat het twee keer liggen */
+    const zetten = ['d2d4', 'b8c6', 'a2a3', 'c6e5', 'g1h3', 'e5c6', 'h3g1', 'c6e5', 'g1h3', 'e5c6', 'b1c3', 'a7a6', 'e2e3', 'h7h6',
+      'f1d3', 'a8a7', 'e1g1', 'a7a8', 'c1d2', 'a8a7'];
+    const p = { zetten: zetten, n: 20, plies: [2, 4, 6, 8], merk: [4] };
+    check('testopzet: halve zet 4 en 8 zijn even dure lessen in dezelfde stelling, 2 en 6 geen les (' + kostenTekst(p) + ')',
+      lesKost(zetten, 4) >= LES_MIN && lesKost(zetten, 4) === lesKost(zetten, 8) && lesKost(zetten, 2) < LES_MIN && lesKost(zetten, 6) < LES_MIN &&
+      verwachtePost(zetten, 4).fen === verwachtePost(zetten, 8).fen);
+    const r = await potjeEinde(p);
+    check('testopzet: uit', r.over && r.kaart);
+    check('één stelling, die van de eerste van de rangorde (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON(verwachtVan(p)));
+  });
+  await regel('[7.15.1] twee verschillende gemarkeerde zetten in dezelfde stelling: de duurste telt', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    /* Turbo zet zijn paard twee keer naar e5; het kind laat het liggen, eerst met Ph3, dan met h3 */
+    const zetten = ['d2d4', 'b8c6', 'a2a3', 'c6e5', 'g1h3', 'e5c6', 'h3g1', 'c6e5', 'h2h3', 'e5c6', 'b1c3', 'a7a6', 'e2e3', 'h7h6',
+      'f1d3', 'a8a7', 'g1f3', 'a7a8', 'c1d2', 'a8a7'];
+    const p = { zetten: zetten, n: 20, plies: [2, 4, 6, 8], merk: [8] };
+    check('testopzet: halve zet 4 en 8 zijn lessen in dezelfde stelling met een andere zet, 8 de duurste, 2 en 6 geen les (' + kostenTekst(p) + ')',
+      lesKost(zetten, 4) >= LES_MIN && lesKost(zetten, 8) > lesKost(zetten, 4) && lesKost(zetten, 2) < LES_MIN && lesKost(zetten, 6) < LES_MIN &&
+      verwachtePost(zetten, 4).fen === verwachtePost(zetten, 8).fen && vastJSON(verwachtePost(zetten, 4)) !== vastJSON(verwachtePost(zetten, 8)));
+    const r = await potjeEinde(p);
+    check('testopzet: uit', r.over && r.kaart);
+    check('één stelling, die van halve zet 8 (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON(verwachtVan(p)));
+  });
+  await regel('[7.15.1] met vier gemarkeerde zetten alleen de eerste drie van de rangorde: de duurste, niet de eerste', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    check('testopzet: vier lessen, op volgorde van de kosten 20, 14, 4 en 10 (' + kostenTekst(VIER) + ')', lessenKloppen(VIER));
+    const r = await potjeEinde(VIER), lijst = voorraadLijst(r.a);
+    check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+    check('de stellingen van halve zet 20, 14 en 4, niet die van 10 (' + JSON.stringify(lijst.map(function (x) { return x.zet; })) + ')',
+      vastJSON(lijst) === vastJSON(verwachtVan(VIER)));
+  });
+
+  for (const [wat, p] of [['drie', DRIE], ['één', EEN]]) {
+    await regel('[7.15.2] elke stelling van een potje met ' + wat + ' heeft precies de afgesproken velden, het bord van het potje voor de zet, en twee zetten die daar kunnen', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const r = await potjeEinde(p), lijst = voorraadLijst(r.a);
+      check('testopzet: uit, met ' + p.merk.length + ' stelling(en)', r.over && lijst.length === p.merk.length);
+      lijst.forEach(function (s, i) {
+        const x = p.merk[i], k = kostIn(p.zetten, x), S = parseFEN(s.fen), zetten = legalMoves(S).map(moveKey);
+        check('halve zet ' + x + ': precies fen, zet, best, punten, fase en dag (' + JSON.stringify(Object.keys(s)) + ')',
+          JSON.stringify(Object.keys(s).sort()) === '["best","dag","fase","fen","punten","zet"]');
+        check('halve zet ' + x + ': de fen heeft bord, wie aan zet is, rokade en en-passantveld (' + s.fen + ')', typeof s.fen === 'string' && s.fen.split(' ').length === 4);
+        check('halve zet ' + x + ': het bord is dat van het potje voor de zet', bordVanZetten(s.fen, p.zetten.slice(0, x)));
+        check('halve zet ' + x + ': de gespeelde zet (' + s.zet + ') kan, en is die van het potje', zetten.includes(s.zet) && s.zet === p.zetten[x]);
+        check('halve zet ' + x + ': de beste zet (' + s.best + ') kan, en is die van de meting', zetten.includes(s.best) && s.best === k.b && s.best !== s.zet);
+        check('halve zet ' + x + ': de punten (' + s.punten + ') zijn het verschil van de meting', s.punten === k.punten.verschil && typeof s.punten === 'number');
+        check('halve zet ' + x + ': fase 1, vandaag aan de beurt (' + s.fase + ', ' + s.dag + ')', s.fase === 1 && s.dag === VOORRAAD_DAG);
+      });
+      if (p === EEN) check('het en-passantveld staat erin (' + (lijst[0] && lijst[0].fen) + ')', !!lijst[0] && lijst[0].fen === EP_STELLING);
+    });
+  }
+
+  await regel('[7.15.3] een stelling die al in de voorraad staat, begint opnieuw: fase 1, vandaag, met de zet en de punten van het nieuwe potje, vooraan en één keer', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nieuw = verwachtVan(DRIE), oud = rustigeVoorraad(5, function (j) { return [1, 2, 3, 2, 1][j]; }, function (j) { return '2026-12-2' + (j + 1); });
+    /* de stelling van de dame (halve zet 14) stond er al: op fase 3, later aan de beurt, met een andere zet en andere punten */
+    const eerder = Object.assign({}, nieuw[0], { zet: 'h3h4', best: 'c1g5', punten: 1, fase: 3, dag: '2026-12-23' });
+    const o = metVoorraad(voorraadOpslag(DRIE), [oud[0], oud[1], eerder, oud[2], oud[3], oud[4]]);
+    const a0 = nieuwKind({ opslag: o });
+    check('testopzet: de zes stellingen zijn te lezen', voorraadGelezen(a0).length === 6);
+    stopApparaat(a0);
+    const r = await voorraadEinde(o), lijst = voorraadLijst(r.a);
+    check('testopzet: uit', r.over && r.kaart);
+    check('de drie nieuwe vooraan, dan de andere vijf op volgorde (' + JSON.stringify(fens(lijst)) + ')', vastJSON(lijst) === vastJSON(nieuw.concat(oud)));
+    check('de stelling van de dame één keer', fens(lijst).filter(function (f) { return f === nieuw[0].fen; }).length === 1);
+    check('met fase 1, vandaag, de zet a3a4 en de beste zet en punten van het nieuwe potje', !!lijst[0] && lijst[0].fase === 1 && lijst[0].dag === VOORRAAD_DAG &&
+      lijst[0].zet === 'a3a4' && lijst[0].best === nieuw[0].best && lijst[0].punten === nieuw[0].punten);
+  });
+  await regel('[7.15.3] met dertig in de voorraad en de ene stelling van het potje daartussen, gaat er niets af', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nieuw = verwachtVan(EEN)[0], oud = rustigeVoorraad(29, function (j) { return 1 + j % 3; });
+    const stock = oud.slice(0, 10).concat([Object.assign({}, nieuw, { zet: 'd2d4', best: 'b1c3', punten: 0, fase: 2, dag: '2026-12-21' })], oud.slice(10));
+    const r = await potjeEinde(EEN, metVoorraad(maakOpslag(), stock)), lijst = voorraadLijst(r.a);
+    check('testopzet: uit, met dertig stellingen ervoor', r.over && stock.length === 30);
+    check('dertig: de stelling van het potje vooraan als nieuw, de andere negenentwintig op volgorde (' + lijst.length + ')',
+      vastJSON(lijst) === vastJSON([nieuw].concat(oud)));
+  });
+
+  await regel('[7.15.4] met negenentwintig in de voorraad komt er een bij en gaat er niets af', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const oud = rustigeVoorraad(29, function (j) { return 1 + j % 3; });
+    const r = await potjeEinde(EEN, metVoorraad(maakOpslag(), oud)), lijst = voorraadLijst(r.a);
+    check('testopzet: uit', r.over);
+    check('dertig: de nieuwe vooraan, dan de andere op volgorde (' + lijst.length + ')', vastJSON(lijst) === vastJSON(verwachtVan(EEN).concat(oud)));
+  });
+  for (const [wat, fase, weg] of [
+    ['op fase 3 staan er twee: die het langst geleden erbij kwam, gaat eraf', function (j) { return j === 5 || j === 20 ? 3 : j === 10 || j === 27 ? 2 : 1; }, 20],
+    ['alles staat op fase 1: de oudste gaat eraf', function () { return 1; }, 29],
+    ['de oudste staat op fase 1, een nieuwere op fase 2: die gaat eraf', function (j) { return j === 3 ? 2 : 1; }, 3]]) {
+    await regel('[7.15.4] met dertig in de voorraad en een nieuwe stelling, gaat er een af: ' + wat, async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const oud = rustigeVoorraad(30, fase);
+      const r = await potjeEinde(EEN, metVoorraad(maakOpslag(), oud)), lijst = voorraadLijst(r.a);
+      check('testopzet: uit', r.over);
+      check('dertig: de nieuwe vooraan, zonder plek ' + weg + ' (' + lijst.length + ')',
+        vastJSON(lijst) === vastJSON(verwachtVan(EEN).concat(oud.filter(function (x, j) { return j !== weg; }))));
+    });
+  }
+  await regel('[7.15.4] met dertig en drie nieuwe gaan er drie af: eerst fase 3 van oud naar nieuw, dan de oudste op fase 2', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const oud = rustigeVoorraad(30, function (j) { return j === 3 || j === 17 ? 3 : j === 8 || j === 25 ? 2 : 1; });
+    const r = await potjeEinde(DRIE, metVoorraad(maakOpslag(), oud)), lijst = voorraadLijst(r.a);
+    check('testopzet: uit', r.over);
+    check('dertig: de drie nieuwe vooraan, zonder plek 3, 17 en 25 (' + lijst.length + ')',
+      vastJSON(lijst) === vastJSON(verwachtVan(DRIE).concat(oud.filter(function (x, j) { return [3, 17, 25].indexOf(j) < 0; }))));
+  });
+
+  for (const met of [false, true]) {
+    await regel('[7.15.5] een potje dat niet bewaard wordt (opgeven na zestien halve zetten, met drie lessen), ' + (met ? 'met' : 'zonder') + ' een voorraad: niets erbij', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const p = { zetten: LIGGEN, n: 16, plies: [4, 10, 14], merk: [14, 4, 10] }, oud = met ? rustigeVoorraad(2) : [], o = voorraadOpslag(p);
+      if (met) metVoorraad(o, oud);
+      check('testopzet: drie lessen', lessenKloppen(p));
+      const ruw = o.getItem(VOORRAAD), r = await voorraadEinde(o);
+      check('testopzet: uit na zestien halve zetten, met de eindkaart, en niet bij de afgelopen potjes', r.over && r.kaart && r.a.get('session.S.hist.length') === 16 &&
+        klaarLijst(r.a).length === 0);
+      check('de voorraad letter voor letter', r.a.opslag.getItem(VOORRAAD) === ruw);
+      check('gelezen wordt wat er stond', vastJSON(voorraadGelezen(r.a)) === vastJSON(oud));
+    });
+  }
+
+  await regel('[7.15.6] na een herlading staat de voorraad er letter voor letter', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const r = await potjeEinde(DRIE, metVoorraad(maakOpslag(), rustigeVoorraad(2)));
+    const ruw = r.a.opslag.getItem(VOORRAAD), gelezen = vastJSON(voorraadGelezen(r.a));
+    check('testopzet: vijf stellingen', voorraadLijst(r.a).length === 5);
+    const b = herlaad(r.a);
+    await wacht();
+    check('na de herlading letter voor letter in de opslag', b.opslag.getItem(VOORRAAD) === ruw);
+    check('en zo gelezen', vastJSON(voorraadGelezen(b)) === gelezen);
+  });
+
+  await regel('[7.15.7] Alles wissen haalt de voorraad weg', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const r = await potjeEinde(DRIE);
+    check('testopzet: drie stellingen', voorraadLijst(r.a).length === 3);
+    await naarHuis(r.a);
+    r.a.tik('setBtn');
+    await wacht();
+    r.a.tik('setReset');
+    await wacht();
+    r.a.tik('rstGo');
+    await wacht();
+    check('geen voorraad meer', r.a.opslag.getItem(VOORRAAD) === null && voorraadGelezen(r.a).length === 0);
+  });
+
+  await regel('[7.15.8] het profiel en wat een sync naar de server stuurt, bevatten niets van de voorraad', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const r = await potjeEinde(DRIE), bord = verwachtVan(DRIE)[0].fen.split(' ')[0];
+    check('testopzet: de voorraad staat er', voorraadLijst(r.a).length === 3);
+    await r.a.ev('ensureAccount()');
+    check('testopzet: het profiel gaat naar de server', await r.a.ev('syncNow()') === true);
+    const id = r.a.get('ACC.id'), geheim = r.a.get('ACC.secret');
+    const gestuurd = JSON.stringify(await openJSON(geheim, 'profiel', __server.profiles[id].blob));
+    for (const [waar, tekst] of [['het profiel in de app', r.a.get('JSON.stringify(DOC)')], ['het profiel in de opslag', r.a.opslag.getItem('schaakheld1')],
+      ['wat de sync stuurde', gestuurd]]) {
+      const gevonden = ['"stellingen"', '"fase"', 'herkansing', bord].filter(function (w) { return tekst.indexOf(w) >= 0; });
+      check(waar + ': niets van de voorraad (' + gevonden.join(' ') + ')', !!tekst && gevonden.length === 0);
+    }
+  });
+
+  /* een stelling die te lezen is, voor de schade hieronder: na 1.e4 e5 2.Pf3 Pc6 */
+  const KAPOT_BASIS = { fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -', zet: 'f1c4', best: 'f1b5', punten: 0, fase: 2, dag: '2026-12-21' };
+  const KAPOT_EP = { fen: EP_STELLING, zet: 'd1g4', best: 'e5d6', punten: 9, fase: 3, dag: '2026-12-22' };
+  const metFen = function (fen) { return function (p) { p.fen = fen; }; };
+  const KAPOTTE_STELLINGEN = [
+    ['tekst', function () { return 'stelling'; }],
+    ['een getal', function () { return 7; }],
+    ['null', function () { return null; }],
+    ['een lijst', function (p) { return [p.fen, p.zet, p.best]; }],
+    ['zonder fen', function (p) { delete p.fen; }],
+    ['een fen die geen tekst is', function (p) { p.fen = 5; }],
+    ['een fen zonder en-passantveld', function (p) { p.fen = p.fen.split(' ').slice(0, 3).join(' '); }],
+    ['een fen met de tellers erbij', function (p) { p.fen += ' 0 3'; }],
+    ['geen koningen', metFen('r1bq1bnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQ1B1R w KQkq -')],
+    ['geen zwarte koning', metFen('r1bq1bnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['twee witte koningen', metFen('r1bqkbnr/pppp1ppp/2n5/K3p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['een kant aan zet die niet bestaat', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R x KQkq -')],
+    ['een rij van negen velden', metFen('r1bqkbnr/pppp1ppp/2n6/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['zeven rijen', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['een stuk dat niet bestaat', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1X w KQkq -')],
+    ['een pion op de achterste rij', metFen('rPbqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['een zwarte pion op de eerste rij', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKBpR w KQkq -')],
+    ['zwart aan zet, met twee zetten die zwart daar kan', function (p) { Object.assign(p, { fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -', zet: 'g8f6', best: 'f8c5' }); }],
+    ['de koning van wie niet aan zet is, staat schaak', metFen('r1bqkbnr/ppppQppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNB1KB1R w KQkq -')],
+    ['een rokade die niet bestaat', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w X -')],
+    ['de rokade in een andere volgorde', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w qkQK -')],
+    ['een en-passantveld waar geen pion kan slaan', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq e6')],
+    ['een en-passantveld zonder pion die net twee stappen zette', function (p) { Object.assign(p, KAPOT_EP, { fen: EP_STELLING.replace(' d6', ' f6'), best: 'e5f6' }); }],
+    ['een en-passantveld op de verkeerde rij', metFen('rnbqkbnr/ppp1pppp/8/8/3pP3/8/PPPP1PPP/RNBQKBNR w KQkq d5')],
+    ['een en-passantveld dat geen veld is', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq z9')],
+    ['zonder zet', function (p) { delete p.zet; }],
+    ['een zet die niet kan', function (p) { p.zet = 'e1e8'; }],
+    ['een zet die geen tekst is', function (p) { p.zet = 12; }],
+    ['zonder beste zet', function (p) { delete p.best; }],
+    ['een beste zet die niet kan', function (p) { p.best = 'a1h8'; }],
+    ['een beste zet als lijst', function (p) { p.best = [p.best]; }],
+    ['de beste zet is de gespeelde zet', function (p) { p.best = p.zet; }],
+    ['zonder punten', function (p) { delete p.punten; }],
+    ['punten als tekst', function (p) { p.punten = '3'; }],
+    ['punten onder nul', function (p) { p.punten = -1; }],
+    ['punten 2,5', function (p) { p.punten = 2.5; }],
+    ['zonder fase', function (p) { delete p.fase; }],
+    ['fase 0', function (p) { p.fase = 0; }],
+    ['fase 4', function (p) { p.fase = 4; }],
+    ['fase 1,5', function (p) { p.fase = 1.5; }],
+    ['fase als tekst', function (p) { p.fase = '1'; }],
+    ['zonder dag', function (p) { delete p.dag; }],
+    ['een dag als getal', function (p) { p.dag = 1797760800000; }],
+    ['een dag die niet bestaat', function (p) { p.dag = '2026-02-30'; }],
+    ['een maand die niet bestaat', function (p) { p.dag = '2026-13-01'; }],
+    ['een dag in een andere vorm', function (p) { p.dag = '20-12-2026'; }],
+    ['een dag met een tijd erbij', function (p) { p.dag = '2026-12-20T10:00'; }]
+  ];
+  /* het kind geeft het bewaarde potje met één les op, met deze tekst onder de voorraad; wat er gelezen werd en daarna bewaard */
+  const kapotteVoorraad = async function (tekst) {
+    const o = voorraadOpslag(EEN);
+    o.setItem(VOORRAAD, tekst);
+    const a0 = nieuwKind({ opslag: o }), gelezen = voorraadGelezen(a0);
+    stopApparaat(a0);
+    return Object.assign(await voorraadEinde(o), { gelezen: gelezen });
+  };
+  const goedeVoorraad = function () { return [rustigeVoorraad(1, function () { return 3; }, function () { return '2026-12-19'; })[0], kopie(KAPOT_BASIS)]; };
+  await regel('[7.15.9] testopzet: de stellingen voor de schade zijn te lezen, ook die met een en-passantveld', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const goed = goedeVoorraad(), a = nieuwKind({ opslag: metVoorraad(maakOpslag(), goed.concat([kopie(KAPOT_EP)])) });
+    check('alle drie gelezen', vastJSON(voorraadGelezen(a)) === vastJSON(goed.concat([KAPOT_EP])));
+  });
+  for (const [wat, schade] of KAPOTTE_STELLINGEN) {
+    await regel('[7.15.9] een stelling die niet te lezen is (' + wat + ') valt weg, de andere blijven, niets gooit, en het volgende einde schrijft een goede voorraad met de andere', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const goed = goedeVoorraad(), p = kopie(KAPOT_BASIS), kapot = schade(p);
+      const r = await kapotteVoorraad(JSON.stringify({ v: 1, stellingen: [goed[0], kapot === undefined ? p : kapot, goed[1]] }));
+      check('gelezen: de andere twee, op volgorde (' + JSON.stringify(fens(r.gelezen)) + ')', vastJSON(r.gelezen) === vastJSON(goed));
+      check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+      check('bewaard: de nieuwe en de andere twee, onveranderd (' + JSON.stringify(r.d) + ')', !!r.d && r.d.v === 1 &&
+        vastJSON(r.d.stellingen) === vastJSON(verwachtVan(EEN).concat(goed)));
+    });
+  }
+  await regel('[7.15.9] twee stellingen met dezelfde fen worden gelezen als één: de eerste', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const goed = goedeVoorraad(), dubbel = Object.assign(kopie(goed[1]), { zet: 'f1b5', best: 'f1c4', fase: 1, dag: '2026-12-25' });
+    const a = nieuwKind({ opslag: metVoorraad(maakOpslag(), [goed[1], goed[0], dubbel]) });
+    check('de eerste en de andere', vastJSON(voorraadGelezen(a)) === vastJSON([goed[1], goed[0]]));
+  });
+  const KAPOTTE_VOORRADEN = [
+    ['geen JSON', function (goed) { return JSON.stringify({ v: 1, stellingen: goed }).slice(0, -2); }],
+    ['een getal', function () { return '5'; }],
+    ['tekst', function () { return '"herkansing"'; }],
+    ['true', function () { return 'true'; }],
+    ['null', function () { return 'null'; }],
+    ['een lijst met goede stellingen', function (goed) { return JSON.stringify(goed); }],
+    ['een andere versie', function (goed) { return JSON.stringify({ v: 2, stellingen: goed }); }],
+    ['zonder versie', function (goed) { return JSON.stringify({ stellingen: goed }); }],
+    ['stellingen geen lijst', function (goed) { return JSON.stringify({ v: 1, stellingen: { 0: goed[0], 1: goed[1] } }); }],
+    ['zonder stellingen', function () { return JSON.stringify({ v: 1 }); }]
+  ];
+  for (const [wat, tekst] of KAPOTTE_VOORRADEN) {
+    await regel('[7.15.9] een voorraad die niet te lezen is (' + wat + ') telt als leeg, niets gooit, en het volgende einde vervangt hem door een goede', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const r = await kapotteVoorraad(tekst(goedeVoorraad()));
+      check('gelezen: niets', Array.isArray(r.gelezen) && r.gelezen.length === 0);
+      check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+      check('bewaard: alleen de nieuwe (' + JSON.stringify(r.d) + ')', !!r.d && JSON.stringify(Object.keys(r.d).sort()) === '["stellingen","v"]' && r.d.v === 1 &&
+        vastJSON(r.d.stellingen) === vastJSON(verwachtVan(EEN)));
+    });
+  }
+
+  /* een opslag die het schrijven van de voorraad weigert als die meer dan grens stellingen heeft, en elke poging onthoudt */
+  const krappeVoorraad = function (o, grens) {
+    const schrijf = o.setItem, pogingen = [];
+    o.setItem = function (k, v) {
+      if (k === VOORRAAD) {
+        const f = fens(JSON.parse(v).stellingen);
+        pogingen.push(f);
+        if (f.length > grens) throw new Error('vol');
+      }
+      return schrijf.call(this, k, v);
+    };
+    return pogingen;
+  };
+  await regel('[7.15.10] lukt schrijven niet, dan gaat telkens de stelling eraf die als eerste gaat, tot het past; de eindkaart komt er', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const oud = rustigeVoorraad(5, function (j) { return [1, 3, 2, 3, 1][j]; }), nieuw = verwachtVan(EEN)[0];
+    const o = metVoorraad(voorraadOpslag(EEN), oud), pogingen = krappeVoorraad(o, 3);
+    const r = await voorraadEinde(o), alle = [nieuw].concat(oud);
+    const zonder = function (weg) { return fens(alle.filter(function (x, j) { return weg.indexOf(j) < 0; })); };
+    check('testopzet: uit', r.over);
+    check('de eindkaart', r.kaart);
+    check('vier pogingen: eerst alles, dan zonder de oudste op fase 3, de andere op fase 3 en die op fase 2 (' + JSON.stringify(pogingen.map(function (x) { return x.length; })) + ')',
+      JSON.stringify(pogingen) === JSON.stringify([zonder([]), zonder([4]), zonder([4, 2]), zonder([4, 2, 3])]));
+    check('bewaard: de nieuwe en de twee op fase 1', vastJSON(voorraadLijst(r.a)) === vastJSON([nieuw, oud[0], oud[4]]));
+  });
+  await regel('[7.15.10] past zelfs de nieuwe stelling alleen niet, dan staat er geen voorraad meer; de eindkaart komt er, en het einde telde', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const o = metVoorraad(voorraadOpslag(EEN), rustigeVoorraad(5)), pogingen = krappeVoorraad(o, 0);
+    const r = await voorraadEinde(o);
+    check('testopzet: uit', r.over);
+    check('zes pogingen, elke keer een stelling minder (' + JSON.stringify(pogingen.map(function (x) { return x.length; })) + ')',
+      JSON.stringify(pogingen.map(function (x) { return x.length; })) === '[6,5,4,3,2,1]');
+    check('geen voorraad meer', o.getItem(VOORRAAD) === null && voorraadGelezen(r.a).length === 0);
+    check('de eindkaart met de XP van het potje', r.kaart && tekstVan(r.a, 'eindkaart').indexOf('+15 XP') >= 0);
+  });
+
+  await regel('[7.15.11] compat: een apparaat van vandaag heeft geen voorraad; het speelt een potje uit en vult hem, en verder verandert er niets in de opslag', async function (check) {
+    /* alles wat een app van vandaag bewaart: een profiel, de id van het apparaat, een rondje, afgelopen potjes en twee bewaarde
+       potjes, een met kosten */
+    const vandaag = function () {
+      zetDatum(KLAAR_DATUM);
+      const o = voorraadOpslag(EEN);
+      opslagOpStap(1, ['d2d4', 'd7d5'], { stap: undefined, updated: 1794600000000 }, o);
+      metKlaar(o, eerdere(2, Date.now()));
+      o.setItem('schaakheld1', JSON.stringify({ v: 2, epoch: 0,
+        cnt: { xp: { d1: 900, d2: 40 }, wins: { d1: 7 }, 'c.winsL2': { d1: 3 }, 'c.gamesPlayed': { d1: 12 } },
+        set: { badges: { potje: true, winst: true, turbo2: true } },
+        lww: { name: { v: 'Mees', t: 1 }, guard: { v: false, t: 1 }, predict: { v: false, t: 1 } },
+        max: { best: 0, goal: {} }, friends: {},
+        loc: { streak: 0, lastLevel: 2, shownBadges: ['potje', 'winst', 'turbo2'], day: { date: '2026-12-20', winsByLvl: { 1: 1 }, vriend: {} } } }));
+      o.setItem('schaakheld-dev', 'apparaatvan1');
+      o.setItem(RONDJES, JSON.stringify({ scan: { round: 2, earned: 5 } }));
+      return o;
+    };
+    /* het kind opent zijn potje met kosten en geeft op, met een vaste datum en vaste toevalsgetallen */
+    const speel = async function (o, zonderVoorraad) {
+      zetDatum(KLAAR_DATUM);
+      Math.random = function () { return 0.5; };
+      const a = nieuwKind({ opslag: o });
+      if (zonderVoorraad) a.ev('bewaarHerkansing = function () {}');
+      const gelezen = zonderVoorraad ? null : voorraadGelezen(a);
+      await wacht();
+      a.tik('verderKaart');
+      await wacht();
+      const geladen = a.get('!!session && session.sterkte === 14 && session.S.hist.length === 20');
+      await geefOp(a);
+      await wacht(2000);
+      const uit = { gelezen: gelezen, geladen: geladen, over: a.get('!!(session && session.over)') };
+      stopApparaat(a);
+      return uit;
+    };
+    const oA = vandaag(), oB = vandaag();
+    check('testopzet: geen voorraad in de opslag van vandaag', oA.getItem(VOORRAAD) === null);
+    const rA = await speel(oA, false), rB = await speel(oB, true);
+    check('lezen geeft niets op een apparaat van vandaag', JSON.stringify(rA.gelezen) === '[]');
+    check('testopzet: beide potjes laadden en zijn uit', rA.geladen && rA.over && rB.geladen && rB.over);
+    const d = JSON.parse(oA.getItem(VOORRAAD) || 'null');
+    check('de voorraad: de stelling van de dame naar g4 (' + JSON.stringify(d) + ')', vastJSON(d) === vastJSON({ v: 1, stellingen: verwachtVan(EEN) }));
+    const sleutels = function (o) { return Object.keys(o._m).sort(); };
+    check('dezelfde sleutels als na hetzelfde potje zonder voorraad, met ' + VOORRAAD + ' erbij (' + sleutels(oA).join(' ') + ')',
+      JSON.stringify(sleutels(oA)) === JSON.stringify(sleutels(oB).concat([VOORRAAD]).sort()) && oB.getItem(VOORRAAD) === null);
+    const anders = sleutels(oB).filter(function (k) { return oA.getItem(k) !== oB.getItem(k); });
+    check('elke andere sleutel letter voor letter gelijk (' + anders.join(' ') + ')', anders.length === 0);
+  });
+
+  await regel('[7.15.12] lezen geeft elke stelling die te lezen is met haar velden, op volgorde, hoogstens dertig, zonder zoektocht', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const zes = rustigeVoorraad(6, function (j) { return [2, 1, 3, 1, 2, 3][j]; }, function (j) { return ['2026-12-18', '2026-12-20', '2026-12-31', '2027-01-02', '2026-12-21', '2026-11-30'][j]; });
+    /* een veld dat de oefening later meegeeft, blijft bij lezen staan */
+    zes[1].keer = 2;
+    const a = nieuwKind({ opslag: metVoorraad(maakOpslag(), zes) }), knopen = nodesSearched(), gelezen = voorraadGelezen(a);
+    check('zoals ze staan, ook met een veld erbij (' + JSON.stringify(gelezen) + ')', vastJSON(gelezen) === vastJSON(zes));
+    check('ook punten null', zes.some(function (p) { return p.punten === null; }) && gelezen.some(function (p) { return p.punten === null; }));
+    check('geen zoektocht (' + (nodesSearched() - knopen) + ' posities)', nodesSearched() === knopen);
+    const veel = rustigeVoorraad(32, function (j) { return j === 4 || j === 9 ? 3 : 1; });
+    const b = nieuwKind({ opslag: metVoorraad(maakOpslag(), veel) });
+    check('tweeëndertig worden er dertig: zonder de twee op fase 3', vastJSON(voorraadGelezen(b)) === vastJSON(veel.filter(function (x, j) { return j !== 4 && j !== 9; })));
+  });
+  await regel('[7.15.12] terugschrijven: een gelezen voorraad komt er zo weer uit, een veranderde stelling ook, met meer dan dertig gaat eraf wat als eerste gaat, en leeg haalt de voorraad weg', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const zes = rustigeVoorraad(6, function (j) { return [2, 1, 3, 1, 2, 3][j]; });
+    const a = nieuwKind({ opslag: metVoorraad(maakOpslag(), zes) });
+    a.ev('schrijfHerkansing(leesHerkansing())');
+    check('dezelfde voorraad', vastJSON(opgeslagen(a, VOORRAAD)) === vastJSON({ v: 1, stellingen: zes }));
+    a.ev('(function () { var l = leesHerkansing(); l[2].fase = 1; l[2].dag = "2026-12-21"; schrijfHerkansing(l); })()');
+    const anders = kopie(zes);
+    anders[2].fase = 1;
+    anders[2].dag = '2026-12-21';
+    check('de veranderde stelling gelezen', vastJSON(voorraadGelezen(a)) === vastJSON(anders));
+    const veel = rustigeVoorraad(31, function (j) { return j === 12 ? 2 : 1; });
+    const geschreven = JSON.parse(a.get('JSON.stringify(schrijfHerkansing(' + JSON.stringify(veel) + '))'));
+    const zonder = veel.filter(function (x, j) { return j !== 12; });
+    check('eenendertig: dertig geschreven, zonder die op fase 2', vastJSON(voorraadLijst(a)) === vastJSON(zonder) && vastJSON(geschreven) === vastJSON(zonder));
+    a.ev('schrijfHerkansing([])');
+    check('leeg: geen voorraad meer', a.opslag.getItem(VOORRAAD) === null);
+  });
+
   /* ================= [2.x] het speelscherm: bord, strook en uitleg ================= */
 
   await regel('[2.3] ⋯ houdt Remise aanbieden, Opgeven en de Puntenwijzer; de hulpjes staan onder het bord', async function (check) {
@@ -4081,16 +4592,23 @@ async function orakelFlow() {
     check('niets twee keer geteld', a.get('JSON.stringify(DOC.cnt)') === voor);
   });
 
-  /* Het leermoment bekijken: vaste potjes waarvan de engine het moment kent. Zet 2 is 2.Lf1-a6, een loper die onbeschermd
-     staat; Turbo pakt hem met de pion, of laat hem staan. De kaart zegt het moment niet meer; de eerste stap zegt het. */
+  /* Het leermoment bekijken: vaste potjes waarvan de engine het moment kent, bewaard met de kosten van elke zet van het
+     kind. Zet 2 is 2.Lf1-a6, een loper die onbeschermd staat; Turbo pakt hem met de pion, of laat hem staan. De kaart
+     zegt het moment niet; de eerste stap noemt de zet van het kind. */
   const LOPER_GEPAKT = ['e2e4', 'f7f6', 'f1a6', 'b7a6', 'd2d4', 'g7g5'], LOPER_BLEEF = ['e2e4', 'f7f6', 'f1a6', 'b8c6', 'd2d4', 'g7g5'];
   const VOOR_ZET2 = ['e2e4', 'f7f6'];
   const geenPotjeBewaard = function (a) { return a.get('!!(potjesRauw() || {})[1]') === false; };
   /* op de kaart alleen de knop: geen kop, geen zin en geen regel voor de volgende keer */
-  const kaartZonderMoment = function (a) { return !/Het belangrijkste moment|Jouw beste zet|Zet \d+:|Volgende keer/.test(tekstVan(a, 'eindkaart')); };
+  const kaartZonderMoment = function (a) { return !/Het belangrijkste moment|Jouw beste zet|Zet \d+|Volgende keer/.test(tekstVan(a, 'eindkaart')); };
+  /* een bewaard potje van nu met de kosten van elke zet van het kind, zoals de app ze tijdens het spelen hield */
+  const metAlleKosten = function (niveau, zetten) {
+    const k = {};
+    for (let p = 0; p < zetten.length; p += 2) k[p] = verwachteKost(zetten.slice(0, p), zetten[p]);
+    return opslagMetRecord(niveau, zetten, { maat: 1, kosten: k });
+  };
 
-  await regel('[2.10] een stuk dat Turbo pakte: Leermoment zet het bord terug naar vlak voor de zet, de strook zegt eerst wat er gebeurde, en Verder laat stap voor stap jouw zet en wat Turbo deed zien', async function (check) {
-    const a = nieuwKind({ opslag: opslagMetPotje(1, LOPER_GEPAKT) });
+  await regel('[2.10] een stuk dat Turbo pakte: Leermoment zet het bord terug naar vlak voor de zet, de strook noemt eerst jouw zet, en Verder laat stap voor stap wat Turbo deed, de betere zet en de regel zien', async function (check) {
+    const a = nieuwKind({ opslag: metAlleKosten(1, LOPER_GEPAKT) });
     a.tik('verderKaart');
     await wacht();
     await zetEnWacht(a, 'd1h5');
@@ -4102,7 +4620,7 @@ async function orakelFlow() {
     await wacht();
     check('de kaart ligt opzij', !zichtbaar(a, 'eindkaart') && !kanTikken(a, 'Revanche!'));
     check('stap 1: het bord vlak voor zet 2, met jouw zet als gele pijl', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'f1a6:a-sun');
-    check('stap 1: de strook vat samen wat er gebeurde', strookZin(a) === 'Zet 2: je loper ging naar a6. Daar stond hij onbeschermd, en ik pakte hem (3 punten).');
+    check('stap 1: de strook noemt jouw zet', strookZin(a) === 'Zet 2, jouw zet: Loper f1 → a6.');
     tikVeld(a, 52);
     check('het bord staat op slot: een tik op de pion op e4 kiest niets', a.get('BD.sel') === null && a.get('BD.dots.size') === 0 &&
       bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'f1a6:a-sun');
@@ -4110,15 +4628,19 @@ async function orakelFlow() {
     tikTekst(a, 'Verder');
     await wacht();
     check('stap 2: jouw zet staat, en wat Turbo toen deed als rode pijl', bordOpScherm(a) === bordVan(VOOR_ZET2.concat('f1a6')) && pijlen(a) === 'b7a6:a-coral');
-    check('stap 2: de strook', strookZin(a) === 'Toen speelde ik Pion b7 → a6, slaat loper.');
+    check('stap 2: de strook zegt wat er gebeurde', strookZin(a) === 'Je loper ging naar a6. Daar stond hij onbeschermd, en ik pakte hem (3 punten).');
     tikTekst(a, 'Verder');
     await wacht();
-    check('stap 3: de zet van Turbo staat, zonder pijl', bordOpScherm(a) === bordVan(VOOR_ZET2.concat('f1a6', 'b7a6')) && pijlen(a) === '');
-    check('stap 3: de regel voor de volgende keer', strookZin(a) === 'Volgende keer: kijk of je stuk daar gedekt is.');
-    check('stap 3: Nog eens en Uitslag, geen Verder', kanTikken(a, 'Nog eens') && kanTikken(a, 'Uitslag') && !kanTikken(a, 'Verder'));
+    check('stap 3: weer het bord vlak voor zet 2, met de betere zet als groene pijl', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'b1c3:a-leaf');
+    check('stap 3: de strook', strookZin(a) === 'Beter was: Paard b1 → c3.');
+    tikTekst(a, 'Verder');
+    await wacht();
+    check('stap 4: hetzelfde bord, zonder pijl', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === '');
+    check('stap 4: de regel voor de volgende keer', strookZin(a) === 'Volgende keer: kijk of je stuk daar gedekt is.');
+    check('stap 4: Nog eens en Uitslag, geen Verder', kanTikken(a, 'Nog eens') && kanTikken(a, 'Uitslag') && !kanTikken(a, 'Verder'));
     tikTekst(a, 'Nog eens');
     await wacht();
-    check('Nog eens begint weer bij stap 1', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'f1a6:a-sun' && /^Zet 2: je loper ging naar a6/.test(strookZin(a)));
+    check('Nog eens begint weer bij stap 1', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'f1a6:a-sun' && strookZin(a) === 'Zet 2, jouw zet: Loper f1 → a6.');
     tikTekst(a, 'Uitslag');
     await wacht();
     check('Uitslag: de kaart is terug, op het bord zoals het eindigde', zichtbaar(a, 'eindkaart') && bordOpScherm(a) === eind && pijlen(a) === '');
@@ -4132,27 +4654,30 @@ async function orakelFlow() {
   });
 
   await regel('[2.10] een stuk dat Turbo liet staan: stap 2 laat zien wat Turbo had kunnen doen, zonder het te spelen', async function (check) {
-    const a = nieuwKind({ opslag: opslagMetPotje(1, LOPER_BLEEF) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, LOPER_BLEEF) });
     a.tik('verderKaart');
     await wacht();
     await zetEnWacht(a, 'd1h5');
     check('testopzet: de kaart met Leermoment', zichtbaar(a, 'eindkaart') && kaartZonderMoment(a) && kanTikken(a, 'Leermoment'));
     tikTekst(a, 'Leermoment');
     await wacht();
-    check('stap 1: de samenvatting', strookZin(a) === 'Zet 2: je loper ging naar a6. Daar stond hij onbeschermd. Ik had hem kunnen pakken (3 punten).');
+    check('stap 1: jouw zet', strookZin(a) === 'Zet 2, jouw zet: Loper f1 → a6.' && pijlen(a) === 'f1a6:a-sun');
     tikTekst(a, 'Verder');
     await wacht();
     check('stap 2: jouw zet staat, en de zet die Turbo had kunnen doen als rode pijl', bordOpScherm(a) === bordVan(VOOR_ZET2.concat('f1a6')) && pijlen(a) === 'b8a6:a-coral');
-    check('stap 2: de strook', strookZin(a) === 'Dit had ik kunnen spelen: Paard b8 → a6, slaat loper.');
+    check('stap 2: de strook', strookZin(a) === 'Je loper ging naar a6. Daar stond hij onbeschermd. Ik had hem kunnen pakken (3 punten).');
     tikTekst(a, 'Verder');
     await wacht();
-    check('stap 3: Turbo speelde die zet niet, en de pijl blijft staan', bordOpScherm(a) === bordVan(VOOR_ZET2.concat('f1a6')) && pijlen(a) === 'b8a6:a-coral');
-    check('stap 3: de regel voor de volgende keer', strookZin(a) === 'Volgende keer: kijk of je stuk daar gedekt is.' && kanTikken(a, 'Nog eens'));
+    check('stap 3: Turbo speelde die zet niet; weer het bord vlak voor de zet, met de betere zet', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'b1c3:a-leaf' &&
+      strookZin(a) === 'Beter was: Paard b1 → c3.');
+    tikTekst(a, 'Verder');
+    await wacht();
+    check('stap 4: de regel voor de volgende keer, zonder pijl', strookZin(a) === 'Volgende keer: kijk of je stuk daar gedekt is.' && pijlen(a) === '' && kanTikken(a, 'Nog eens'));
   });
 
   await regel('[2.10] een gemiste kans: het bord blijft vlak voor de zet, en stap 2 laat zien wat je had kunnen spelen', async function (check) {
     const zetten = ['e2e4', 'e7e5', 'g1f3', 'd8h4', 'a2a3', 'h4h5'], voorZet3 = zetten.slice(0, 4);
-    const a = nieuwKind({ opslag: opslagMetPotje(1, zetten) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, zetten) });
     a.tik('verderKaart');
     await wacht();
     await geefOp(a);
@@ -4160,35 +4685,35 @@ async function orakelFlow() {
     tikTekst(a, 'Leermoment');
     await wacht();
     check('stap 1: het bord vlak voor zet 3, met jouw zet als gele pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === 'a2a3:a-sun');
-    check('stap 1: de samenvatting', strookZin(a) === 'Zet 3: je kon mijn dame op h4 pakken. Dat had je 9 punten opgeleverd.');
+    check('stap 1: de strook noemt jouw zet', strookZin(a) === 'Zet 3, jouw zet: Pion a2 → a3.');
     tikTekst(a, 'Verder');
     await wacht();
     check('stap 2: hetzelfde bord, met de zet die je had kunnen doen als groene pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === 'f3h4:a-leaf');
-    check('stap 2: de strook noemt de zet, de punten stonden al in de samenvatting', strookZin(a) === 'Dit kon ook: Paard f3 → h4, slaat dame.');
+    check('stap 2: de strook zegt wat je kon', strookZin(a) === 'Je kon mijn dame op h4 pakken. Dat had je 9 punten opgeleverd.');
     tikTekst(a, 'Verder');
     await wacht();
-    check('stap 3: de regel voor de volgende keer, met de groene pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === 'f3h4:a-leaf' &&
+    check('stap 3: de regel voor de volgende keer, zonder pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === '' &&
       strookZin(a) === 'Volgende keer: kijk eerst wat jij kunt pakken.' && kanTikken(a, 'Nog eens'));
   });
 
   await regel('[2.10] een gemiste mat: stap 2 laat de matzet zien', async function (check) {
     const zetten = ['e2e4', 'f7f6', 'd2d4', 'g7g5', 'a2a3', 'a7a6'], voorZet3 = zetten.slice(0, 4);
-    const a = nieuwKind({ opslag: opslagMetPotje(1, zetten) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, zetten) });
     a.tik('verderKaart');
     await wacht();
     await geefOp(a);
     tikTekst(a, 'Leermoment');
     await wacht();
-    check('stap 1: de samenvatting', strookZin(a) === 'Zet 3: je kon mij schaakmat zetten met Dame d1 → h5.');
+    check('stap 1: jouw zet', strookZin(a) === 'Zet 3, jouw zet: Pion a2 → a3.' && pijlen(a) === 'a2a3:a-sun');
     tikTekst(a, 'Verder');
     await wacht();
     check('stap 2: de matzet als groene pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === 'd1h5:a-leaf');
-    check('stap 2: de strook', strookZin(a) === 'Dit kon ook: Dame d1 → h5.');
+    check('stap 2: de strook', strookZin(a) === 'Je kon mij schaakmat zetten met Dame d1 → h5.');
   });
 
   await regel('[2.10] je beste zet: Dit was een topzet, stap 1 laat hem als groene pijl zien met de samenvatting, stap 2 op het bord', async function (check) {
     const zetten = ['e2e4', 'e7e5', 'g1f3', 'd8h4', 'f3h4', 'b8c6'], voorZet3 = zetten.slice(0, 4);
-    const a = nieuwKind({ opslag: opslagMetPotje(1, zetten) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, zetten) });
     a.tik('verderKaart');
     await wacht();
     await geefOp(a);
@@ -4205,7 +4730,7 @@ async function orakelFlow() {
   });
 
   await regel('[2.10] wie tijdens het bekijken naar huis gaat, begint het volgende potje gewoon: geen pijl, geen knoppen van het moment, het bord open', async function (check) {
-    const a = nieuwKind({ opslag: opslagMetPotje(1, LOPER_GEPAKT) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, LOPER_GEPAKT) });
     a.tik('verderKaart');
     await wacht();
     await zetEnWacht(a, 'd1h5');
@@ -4222,12 +4747,12 @@ async function orakelFlow() {
     check('geen Verder, Nog eens of Uitslag, en het kind kan zetten', !kanTikken(a, 'Verder') && !kanTikken(a, 'Nog eens') && !kanTikken(a, 'Uitslag') && a.get('BD.mode') === 'move');
   });
 
-  await regel('[2.10] een potje zonder moment heeft geen knop voor een moment, en de kaart zegt dat het kind geen stuk weggaf', async function (check) {
-    const a = nieuwKind({ opslag: opslagMetPotje(1, ['e2e4', 'f7f6', 'd2d4', 'g7g5']) });
+  await regel('[2.10] een potje zonder moment heeft geen knop voor een moment, en de kaart zegt dat Turbo geen grote fout zag', async function (check) {
+    const a = nieuwKind({ opslag: metAlleKosten(1, ['e2e4', 'f7f6', 'd2d4', 'g7g5']) });
     a.tik('verderKaart');
     await wacht();
     await zetEnWacht(a, 'd1h5');
-    check('de kaart zegt Netjes gespeeld', zichtbaar(a, 'eindkaart') && /Netjes gespeeld: je gaf geen stuk weg\./.test(tekstVan(a, 'eindkaart')));
+    check('de kaart zegt Netjes gespeeld', zichtbaar(a, 'eindkaart') && /Netjes gespeeld: ik zag geen grote fout\./.test(tekstVan(a, 'eindkaart')));
     check('geen Leermoment of topzet, wel Bekijk het bord', !kanTikken(a, 'Leermoment') && !kanTikken(a, 'topzet') && kanTikken(a, 'Bekijk het bord'));
   });
 
@@ -4240,7 +4765,7 @@ async function orakelFlow() {
     check('testopzet: de eindkaart staat er', zichtbaar(a, 'eindkaart'));
     check('geen ✔ bewaard meer', !zichtbaar(a, 'bewaard'));
     check('geen hulpjes meer: geen Speurbril en geen Denkwolk, en Zet terug alleen naast Bekijk het bord', !kanTikken(a, 'Speurbril') && !kanTikken(a, 'Denkwolk') &&
-      JSON.stringify(a.el('actionRow').children.map(function (b) { return knopTekst(a, b).trim(); })) === JSON.stringify(['👀 Bekijk het bord', '↩ Zet terug']));
+      JSON.stringify(a.el('actionRow').children.map(function (b) { return knopTekst(a, b).replace(/\s+/g, ' ').trim(); })) === JSON.stringify(['👀 Bekijk het bord', '↩ Zet terug']));
     check('de strook zegt het einde', /Gewonnen!/.test(tekstVan(a, 'strook')));
   });
 
@@ -4250,10 +4775,29 @@ async function orakelFlow() {
   const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢';
   const HERHAAL_NU = 'Deze stelling stond er al eens. Bij de derde keer is het remise. Wil je dat niet? Kies een andere zet.';
   const RIJ_NA_EINDE = ['👀 Bekijk het bord', '↩ Zet terug'];
-  /* de knoppen onder het bord zoals een kind ze leest */
+  /* de knoppen onder het bord zoals een kind ze leest; een plaatje boven het woord leest als een regel */
   const rijOnder = function (a) {
-    return a.el('actionRow').children.filter(function (b) { return !tikbaar(a, b); }).map(function (b) { return knopTekst(a, b).trim(); });
+    return a.el('actionRow').children.filter(function (b) { return !tikbaar(a, b); }).map(function (b) { return knopTekst(a, b).replace(/\s+/g, ' ').trim(); });
   };
+  /* De shim roept requestAnimationFrame nooit terug, dus de denkmeter loopt in een test nooit vol. Zo loopt hij op de klok
+     van de harnas, tot terug(). */
+  const echteMeter = function () {
+    const r = requestAnimationFrame, c = cancelAnimationFrame;
+    requestAnimationFrame = function (f) { return setTimeout(function () { f(); }, 100); };
+    cancelAnimationFrame = function (id) { clearTimeout(id); };
+    return { terug: function () { requestAnimationFrame = r; cancelAnimationFrame = c; } };
+  };
+  const meterVol = function (a) { return a.get('patFull') === true && a.el('patTrack').classList.contains('full'); };
+  /* telt hoe vaak het schaakgeluid klinkt */
+  const telSchaak = function (a) {
+    a.ev('snd.check = (function (echt) { var f = function () { f.keer++; return echt(); }; f.keer = 0; return f; })(snd.check)');
+    return function () { return a.get('snd.check.keer'); };
+  };
+  /* Zet terug na het einde doet pas iets als zijn rij een halve seconde onder het bord staat. De klok van de harnas loopt
+     alleen tot de laatste timer die afliep, dus een timer laat hem die halve seconde lopen. */
+  const halveSeconde = async function () { setTimeout(function () {}, 600); await wacht(600); };
+  /* de balk zegt wat er nu op het bord staat: opnieuw rekenen verandert niets */
+  const balkKlopt = function (a) { const nu = tekstVan(a, 'verschil'); a.ev('updateTrays()'); return tekstVan(a, 'verschil') === nu; };
   /* opgeven met de zet van het kind nog op het bord, voordat de beurt van Turbo begint */
   const geefMeteenOp = function (a) {
     if (!kanTikken(a, 'Opgeven')) a.tik('meerBtn');
@@ -4297,7 +4841,10 @@ async function orakelFlow() {
       kostenVoor: ['0', '2', '4', '6', '8'], kostenNa: ['0', '2', '4', '6'], hoeNa: 4 },
     { soort: 'drie keer dezelfde stelling na de zet van Turbo', niveau: 2, kind: ['g1f3', 'f3g1', 'g1f3'], turbo: { 1: 'g8f6', 3: 'f6g8', 5: 'g8f6', 7: 'f6g8' },
       doe: async function (a) { await zetEnWacht(a, 'f3g1'); }, reden: 'herhaling', terug: 2, merk: null, zin: HERHAAL_NU,
-      kostenVoor: ['0', '2', '4', '6'], kostenNa: ['0', '2', '4'], hoeNa: 3 }
+      kostenVoor: ['0', '2', '4', '6'], kostenNa: ['0', '2', '4'], hoeNa: 3 },
+    { soort: 'het kind zet mat in een potje met een merk dat niet te lezen is', opslag: function () { return opslagMetRecord(2, MAT_DOOR_KIND, { geteld: 'kapot' }); },
+      kind: [], doe: async function (a) { await zetEnWacht(a, 'd1h5'); }, reden: 'mat', terug: 1, merk: { xp: 0 }, zin: TERUG_GETELD,
+      kostenVoor: [], kostenNa: [], hoeNa: 2 }
   ];
   const zetTerugNa = async function (check, e) {
     Math.random = function () { return 0.5; };
@@ -4319,20 +4866,33 @@ async function orakelFlow() {
       check('testopzet: het potje is uit en de eindkaart staat er', a.get('!!session.over') && zichtbaar(a, 'eindkaart'));
       if (e.reden) check('testopzet: het einde is ' + e.reden + ' (' + a.get('gameEnd(session.S).reason') + ')', a.get('gameEnd(session.S).reason') === e.reden);
       const voor = { zetten: a.get('session.S.hist.map(function (u) { return moveKey(u.m); })'), kosten: kostenInPotje(a) || {}, hoe: a.get('hoeInPotje(session.S)'),
-        tips: a.get('session.tips'), momenten: a.get('JSON.parse(JSON.stringify(session.momenten || {}))'), stap: a.get('session.sterkte') };
+        tips: a.get('session.tips'), momenten: a.get('JSON.parse(JSON.stringify(session.momenten || {}))'), stap: a.get('session.sterkte'),
+        inhoud: a.get('JSON.parse(JSON.stringify(potjeInhoud()))') };
       check('testopzet: de kosten bij het einde (' + JSON.stringify(Object.keys(voor.kosten)) + ')', JSON.stringify(Object.keys(voor.kosten)) === JSON.stringify(e.kostenVoor));
       check('onder het bord: Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+      await halveSeconde();
+      /* een meter die bij het einde vol was, begint na Zet terug opnieuw */
+      a.ev('patFull = true; $("patTrack").classList.add("full")');
+      const schaak = telSchaak(a);
       tikTekst(a, 'Zet terug');
       await wacht();
       const nu = voor.zetten.slice(0, voor.zetten.length - e.terug);
       check(e.terug + (e.terug === 1 ? ' halve zet' : ' halve zetten') + ' terug, en het kind is aan zet (' + a.get('session.S.hist.length') + ')',
         JSON.stringify(a.get('session.S.hist.map(function (u) { return moveKey(u.m); })')) === JSON.stringify(nu) && a.get('session.S.turn') === 'w');
+      check('het bord op het scherm is de stelling van nu', bordOpScherm(a) === bordVan(nu));
       check('de kaart is dicht en het potje loopt: het bord wacht op het kind', !zichtbaar(a, 'eindkaart') && !a.get('session.over') && a.get('BD.mode') === 'move');
-      check('de hulpjes: Denkwolk, Speurbril ' + voor.tips + ' en Zet terug (' + JSON.stringify(knopTeksten(a)) + ')', kanTikken(a, 'Denkwolk') && kanTikken(a, 'Zet terug') &&
-        knopTeksten(a).some(function (t) { return new RegExp('Speurbril\\D*' + voor.tips).test(t); }) && !kanTikken(a, 'Bekijk het bord') && !kanTikken(a, 'Uitslag') && !kanTikken(a, 'Revanche'));
-      check('de denkmeter en ✔ bewaard', zichtbaar(a, 'patience') && zichtbaar(a, 'bewaard') && tekstVan(a, 'bewaard') === '✔ bewaard');
+      check('de hulpjes: Denkwolk, Speurbril ' + voor.tips + ' en Zet terug, alle drie te tikken (' + JSON.stringify(knopTeksten(a)) + ')', kanTikken(a, 'Denkwolk') &&
+        kanTikken(a, 'Speurbril') && kanTikken(a, 'Zet terug') && knopTeksten(a).some(function (t) { return new RegExp('Speurbril\\D*' + voor.tips).test(t); }) &&
+        !kanTikken(a, 'Bekijk het bord') && !kanTikken(a, 'Uitslag') && !kanTikken(a, 'Revanche'));
+      check('de denkmeter staat er en begint opnieuw, en ✔ bewaard', zichtbaar(a, 'patience') && a.get('patFull') === false && !a.el('patTrack').classList.contains('full') &&
+        zichtbaar(a, 'bewaard') && tekstVan(a, 'bewaard') === '✔ bewaard');
+      check('schaak klinkt alleen als het kind nu schaak staat (' + schaak() + ')', schaak() === (a.get('inCheck(session.S)') ? 1 : 0));
+      check('de balk zegt het verschil van nu (' + tekstVan(a, 'verschil') + ')', balkKlopt(a));
       check('de strook: "' + e.zin + '" (' + strookZin(a) + ')', strookZin(a) === e.zin);
       const r = turboPotje(a, sleutelVan(voor.stap)), kosten = {};
+      const rest = function (o) { const x = Object.assign({}, o); ['moves', 'kosten', 'hoe', 'updated'].forEach(function (k) { delete x[k]; }); return vastJSON(x); };
+      check('verder staat het potje bewaard zoals bij het einde: begin, stap, Speurbril, remise, trucs, herhaling en merk (' + (r && rest(r)) + ')',
+        !!r && rest(r) === rest(voor.inhoud));
       for (const k of e.kostenNa) kosten[k] = voor.kosten[k];
       check('bewaard met de zetten van nu', !!r && JSON.stringify(r.moves) === JSON.stringify(nu));
       check(e.merk ? 'met het merk ' + JSON.stringify(e.merk) + ' (' + JSON.stringify(r && r.geteld) + ')' : 'zonder merk', !!r && (e.merk ? JSON.stringify(r.geteld) === JSON.stringify(e.merk) : !('geteld' in r)));
@@ -4378,15 +4938,19 @@ async function orakelFlow() {
   });
   await regel('[7.9.1] in de stappen van de les staat geen Zet terug; Uitslag brengt hem terug', async function (check) {
     Math.random = function () { return 0.5; };
-    const a = await opentPotje(opslagMetRecord(1, LOPER_GEPAKT));
+    const a = await opentPotje(metAlleKosten(1, LOPER_GEPAKT));
     await zetEnWacht(a, 'd1h5');
     check('testopzet: de kaart met Leermoment, en Zet terug onder het bord', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Leermoment') && kanTikken(a, 'Zet terug'));
     tikTekst(a, 'Leermoment');
     await wacht();
-    check('de eerste stap: Verder en Uitslag, geen Zet terug', kanTikken(a, 'Verder') && kanTikken(a, 'Uitslag') && !kanTikken(a, 'Zet terug'));
-    tikTekst(a, 'Verder');
-    await wacht();
-    check('de volgende stap: geen Zet terug', kanTikken(a, 'Uitslag') && !kanTikken(a, 'Zet terug'));
+    let stap = 1;
+    for (; stap < 10; stap++) {
+      check('stap ' + stap + ': Uitslag, geen Zet terug (' + JSON.stringify(rijOnder(a)) + ')', kanTikken(a, 'Uitslag') && !kanTikken(a, 'Zet terug'));
+      if (!kanTikken(a, 'Verder')) break;
+      tikTekst(a, 'Verder');
+      await wacht();
+    }
+    check('testopzet: de laatste stap, met Nog eens (stap ' + stap + ')', kanTikken(a, 'Nog eens') && stap > 1);
     tikTekst(a, 'Uitslag');
     await wacht();
     check('Uitslag: de kaart, en weer Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', zichtbaar(a, 'eindkaart') && JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
@@ -4400,22 +4964,29 @@ async function orakelFlow() {
     check('onder het bord alleen Bekijk het bord (' + JSON.stringify(rijOnder(a)) + ')', JSON.stringify(rijOnder(a)) === '["👀 Bekijk het bord"]');
   });
 
-  /* de beurt van Turbo na een truc wacht 1,1 s en de kaart komt na 0,9 s: Zet terug kan ertussen vallen */
+  /* de beurt van Turbo na een truc wacht 1,1 s en de kaart komt na 0,9 s; een tik op Zet terug ertussen doet niets, want zijn
+     rij staat er dan nog geen halve seconde */
   await regel('[7.9.2] een truc vlak voor het opgeven: de beurt van Turbo die nog wachtte, zet na Zet terug niets op de beurt van het kind', async function (check) {
     Math.random = function () { return 0.5; };
     const turbo = vasteTurbo({ 4: 'a2a3', 5: 'a7a6' });
     try {
       const a = await opentPotje(opslagMetRecord(2, ['b1c3', 'e7e6', 'c3b5', 'd8e7']));
-      zet(a, 'b5c7');
-      check('testopzet: de vork telt als truc, en Turbo begon nog niet', a.get('P.c.pat.vork') === 1 && turbo.keuzes.length === 0);
-      geefMeteenOp(a);
-      await wacht(950);
-      check('testopzet: de eindkaart staat er, met Zet terug, en Turbo begon nog niet', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug') && turbo.keuzes.length === 0);
-      tikTekst(a, 'Zet terug');
-      await wacht();
-      check('Turbo koos niets (' + JSON.stringify(turbo.keuzes) + ')', turbo.keuzes.length === 0);
-      check('het kind is aan zet, in de stand van voor de vork', a.get('session.S.hist.length') === 4 && a.get('session.S.turn') === 'w' && a.get('BD.mode') === 'move');
-      check('de trucbonus van het potje blijft geteld', (turboPotje(a, '2') || {}).patXP === 1);
+      /* twee keer in een potje: de tweede keer moet een timer van voor het tweede einde ook niets meer doen */
+      for (const keer of [1, 2]) {
+        zet(a, 'b5c7');
+        check(keer + 'e keer, testopzet: de vork telt als truc, en Turbo begon nog niet', a.get('P.c.pat.vork') === keer && turbo.keuzes.length === 0);
+        geefMeteenOp(a);
+        await wacht(950);
+        check(keer + 'e keer, testopzet: de eindkaart staat er, met Zet terug, en Turbo begon nog niet', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug') && turbo.keuzes.length === 0);
+        tikTekst(a, 'Zet terug');
+        check(keer + 'e keer: een tik meteen als de kaart er is, doet niets', a.get('!!session.over') && zichtbaar(a, 'eindkaart') && a.get('session.S.hist.length') === 5);
+        await halveSeconde();
+        tikTekst(a, 'Zet terug');
+        await wacht();
+        check(keer + 'e keer: Turbo koos niets (' + JSON.stringify(turbo.keuzes) + ')', turbo.keuzes.length === 0);
+        check(keer + 'e keer: het kind is aan zet, in de stand van voor de vork', a.get('session.S.hist.length') === 4 && a.get('session.S.turn') === 'w' && a.get('BD.mode') === 'move');
+        check(keer + 'e keer: de trucbonus van het potje blijft geteld', (turboPotje(a, '2') || {}).patXP === keer);
+      }
     } finally { turbo.terug(); }
   });
   /* zonder schrijfactie die lukte, staat er na het einde niets meer bewaard; Zet terug schrijft het potje toch */
@@ -4433,6 +5004,7 @@ async function orakelFlow() {
       o.weiger = false;
       await wacht();
       check('testopzet: opgegeven, de kaart met Zet terug, en er staat geen potje meer', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug') && !turboPotje(a, '2'));
+      await halveSeconde();
       tikTekst(a, 'Zet terug');
       await wacht();
       const r = turboPotje(a, '2');
@@ -4443,6 +5015,237 @@ async function orakelFlow() {
     } finally { turbo.terug(); }
   });
 
+  await regel('[7.9.2] na Zet terug na het einde begint de denkmeter opnieuw: een zet drie tellen later geeft geen denk-bonus, een zet na twaalf tellen wel', async function (check) {
+    Math.random = function () { return 0.5; };
+    let meter = null;
+    try {
+      meter = echteMeter();
+      const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+      await wacht(13000);
+      check('testopzet: de meter loopt vol', meterVol(a));
+      await zetEnWacht(a, 'd1h5');
+      check('testopzet: mat, met de kaart', a.get('!!session.over') && zichtbaar(a, 'eindkaart'));
+      await halveSeconde();
+      tikTekst(a, 'Zet terug');
+      await wacht(3000);
+      check('drie tellen na Zet terug loopt de meter, maar is hij nog niet vol', !meterVol(a) && a.get('session.S.hist.length') === 4);
+      const voor = verdiendNu(a);
+      await zetEnWacht(a, 'd1h5');
+      check('een zet drie tellen na Zet terug: geen denk-bonus (' + alsTekst(verschilVerdiend(voor, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(a))) === '[]');
+      await halveSeconde();
+      tikTekst(a, 'Zet terug');
+      await wacht(13000);
+      check('twaalf tellen na Zet terug is de meter weer vol', meterVol(a));
+      const voor2 = verdiendNu(a);
+      await zetEnWacht(a, 'd1h5');
+      check('dan geeft de zet de denk-bonus (' + alsTekst(verschilVerdiend(voor2, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(voor2, verdiendNu(a))) === alsTekst({ xp: 5, 'c.patienceBonus': 1 }));
+    } finally { if (meter) meter.terug(); }
+  });
+  await regel('[7.9.2] Zet terug tijdens het potje begint de denkmeter ook opnieuw: een zet drie tellen later geeft geen denk-bonus', async function (check) {
+    Math.random = function () { return 0.5; };
+    let meter = null, turbo = null;
+    try {
+      meter = echteMeter();
+      turbo = vasteTurbo({ 3: 'b8c6' });
+      const a = await opentPotje(opslagMetRecord(2, ['e2e4', 'e7e5']));
+      await zetEnWacht(a, 'g1f3');
+      check('testopzet: Turbo zette', a.get('session.S.hist.length') === 4);
+      await wacht(13000);
+      check('testopzet: de meter loopt vol', meterVol(a));
+      tikTekst(a, 'Zet terug');
+      await wacht(3000);
+      check('drie tellen na Zet terug loopt de meter, maar is hij nog niet vol', !meterVol(a) && a.get('session.S.hist.length') === 2);
+      const voor = verdiendNu(a);
+      zet(a, 'g1f3');
+      check('een zet drie tellen na Zet terug: geen denk-bonus (' + alsTekst(verschilVerdiend(voor, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(a))) === '[]');
+      await wacht();
+    } finally { if (turbo) turbo.terug(); if (meter) meter.terug(); }
+  });
+  await regel('[7.9.2] in een potje dat van zijn einde terugkwam, werkt Zet terug zoals in elk potje: twee halve zetten, de zin van Zet terug, het merk blijft', async function (check) {
+    Math.random = function () { return 0.5; };
+    const turbo = vasteTurbo({ 5: 'a7a6' });
+    try {
+      const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+      await zetEnWacht(a, 'd1h5');
+      await halveSeconde();
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      await zetEnWacht(a, 'a2a3');
+      check('testopzet: het potje liep verder en Turbo zette', a.get('session.S.hist.length') === 6 && !a.get('session.over'));
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      const r = turboPotje(a, '2');
+      check('twee halve zetten terug', JSON.stringify(a.get('session.S.hist.map(function (u) { return moveKey(u.m); })')) === JSON.stringify(MAT_DOOR_KIND));
+      check('de strook: "' + TERUG_ZIN + '" (' + strookZin(a) + ')', strookZin(a) === TERUG_ZIN);
+      check('bewaard met de zetten van nu en het merk (' + JSON.stringify(r && r.geteld) + ')', !!r && JSON.stringify(r.moves) === JSON.stringify(MAT_DOOR_KIND) &&
+        JSON.stringify(r.geteld) === JSON.stringify({ xp: 100 }));
+      check('de Speurbril houdt er drie', a.get('session.tips') === 3 && kanTikken(a, 'Speurbril'));
+    } finally { turbo.terug(); }
+  });
+  await regel('[7.9.2] Zet terug terwijl Turbo nadenkt doet niets: Turbo zet, en het potje staat met beide zetten bewaard', async function (check) {
+    Math.random = function () { return 0.5; };
+    const turbo = vasteTurbo({ 1: 'e7e5', 3: 'b8c6' });
+    try {
+      const a = await opentPotje(opslagMetRecord(2, ['e2e4', 'e7e5']));
+      zet(a, 'g1f3');
+      check('testopzet: Turbo is aan de beurt en Zet terug staat aan', a.get('session.S.turn') === 'b' && a.get('BD.mode') === 'off' && kanTikken(a, 'Zet terug'));
+      tikTekst(a, 'Zet terug');
+      check('de tik neemt niets terug', a.get('session.S.hist.length') === 3);
+      await wacht();
+      const zetten = ['e2e4', 'e7e5', 'g1f3', 'b8c6'];
+      check('Turbo zette, en het kind is aan zet', JSON.stringify(a.get('session.S.hist.map(function (u) { return moveKey(u.m); })')) === JSON.stringify(zetten) && a.get('session.S.turn') === 'w');
+      check('het potje staat met beide zetten bewaard', JSON.stringify((turboPotje(a, '2') || {}).moves) === JSON.stringify(zetten));
+    } finally { turbo.terug(); }
+  });
+  await regel('[7.9.2] Zet terug tijdens het potje neemt een slag terug, en de balk zegt het verschil van nu', async function (check) {
+    Math.random = function () { return 0.5; };
+    const turbo = vasteTurbo({ 3: 'd5e4' });
+    try {
+      const a = await opentPotje(opslagMetRecord(2, ['e2e4', 'd7d5']));
+      await zetEnWacht(a, 'b1c3');
+      check('testopzet: Turbo sloeg op e4, en de balk zegt Turbo +1 (' + tekstVan(a, 'verschil') + ')', a.get('session.S.hist.length') === 4 && /Turbo\s*\+1/.test(tekstVan(a, 'verschil')));
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      check('na Zet terug staat er weer evenveel, en de balk zegt niets (' + tekstVan(a, 'verschil') + ')', a.get('session.S.hist.length') === 2 && tekstVan(a, 'verschil').trim() === '');
+    } finally { turbo.terug(); }
+  });
+  await regel('[7.9.2] een potje met één zet van het kind, opgegeven terwijl Turbo nadenkt: Zet terug staat er, en daarna is het bord leeg, het kind aan zet en er staat geen potje bewaard', async function (check) {
+    Math.random = function () { return 0.5; };
+    const turbo = vasteTurbo({ 1: 'e7e5' });
+    try {
+      const a = nieuwKind();
+      await startPotje(a, 2);
+      zet(a, 'e2e4');
+      geefMeteenOp(a);
+      await wacht();
+      check('testopzet: opgegeven na één halve zet, met de kaart', a.get('!!session.over && session.S.hist.length === 1') && zichtbaar(a, 'eindkaart'));
+      check('onder het bord: Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+      await halveSeconde();
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      check('het bord is leeg van zetten en het kind is aan zet', a.get('session.S.hist.length') === 0 && a.get('session.S.turn') === 'w' && a.get('BD.mode') === 'move' &&
+        bordOpScherm(a) === bordVan([]));
+      check('er staat geen potje bewaard', !turboPotje(a, '2') && !zichtbaar(a, 'bewaard'));
+      check('de strook: "' + TERUG_ZIN + '" (' + strookZin(a) + ')', strookZin(a) === TERUG_ZIN);
+      check('Turbo koos niets', turbo.keuzes.length === 0);
+    } finally { turbo.terug(); }
+  });
+
+  await regel('[7.9.6] twee tikken op Zet terug na het einde: de tweede neemt nog eens terug, zoals twee tikken in een potje, en de Speurbril blijft', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    await zetEnWacht(a, 'd1h5');
+    check('testopzet: mat, met Zet terug', a.get('!!session.over') && kanTikken(a, 'Zet terug'));
+    await halveSeconde();
+    const label = a.get('actionBtns.terugNaEinde.textContent');
+    tikTekst(a, 'Zet terug');
+    check('Zet terug na het einde droeg het label van het hulpje, de pijl boven de woorden (' + JSON.stringify(label) + ')', label === '↩\nZet terug' && label === a.get('actionBtns.undo.textContent'));
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('eerst een halve zet terug, dan nog twee', JSON.stringify(a.get('session.S.hist.map(function (u) { return moveKey(u.m); })')) === JSON.stringify(MAT_DOOR_KIND.slice(0, 2)));
+    check('de Speurbril houdt er drie', a.get('session.tips') === 3 && (turboPotje(a, '2') || {}).tips === 3);
+    check('de strook: "' + TERUG_ZIN + '" (' + strookZin(a) + ')', strookZin(a) === TERUG_ZIN);
+  });
+
+  await regel('[7.9.7] Zet terug tijdens het potje naar een stelling die er al eens stond: de strook zegt dat, zoals na het einde', async function (check) {
+    Math.random = function () { return 0.5; };
+    const turbo = vasteTurbo({ 1: 'g8f6', 3: 'f6g8', 5: 'g8f6' });
+    try {
+      const a = nieuwKind();
+      await startPotje(a, 2);
+      for (const z of ['g1f3', 'f3g1', 'g1f3']) await zetEnWacht(a, z);
+      check('testopzet: zes halve zetten, het kind is aan zet', a.get('session.S.hist.length') === 6 && a.get('session.S.turn') === 'w');
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      check('testopzet: twee halve zetten terug, naar de beginstelling voor de tweede keer', a.get('session.S.hist.length') === 4 && bordOpScherm(a) === bordVan([]));
+      check('de strook: "' + HERHAAL_NU + '" (' + strookZin(a) + ')', strookZin(a) === HERHAAL_NU);
+      check('en het potje onthoudt dat de regel er stond', (turboPotje(a, '2') || {}).herhaalGezegd === 4);
+    } finally { turbo.terug(); }
+  });
+
+  /* 1.Pf3 Pf6 2.Pg1 Pg8: de beginstelling voor de tweede keer, met de regel. 3.Pc3 Pc6 4.Pf3 Pf6 5.Pg1 Pg8: de stelling na
+     3...Pc6 voor de tweede keer, weer met de regel. Twee halve zetten terug staat een stelling die er nog niet stond. */
+  const TWEEDE_KEER_TWEE = { kind: ['g1f3', 'f3g1', 'b1c3', 'g1f3', 'f3g1'], turbo: { 1: 'g8f6', 3: 'f6g8', 5: 'b8c6', 7: 'g8f6', 9: 'f6g8' } };
+  for (const naEinde of [false, true]) {
+    await regel('[7.9.7] Zet terug ' + (naEinde ? 'na het einde' : 'tijdens het potje') + ' naar een stelling die er nog niet stond: de strook zegt niets over een oudere tweede keer', async function (check) {
+      Math.random = function () { return 0.5; };
+      const turbo = vasteTurbo(TWEEDE_KEER_TWEE.turbo);
+      try {
+        const a = nieuwKind();
+        await startPotje(a, 2);
+        for (const z of TWEEDE_KEER_TWEE.kind) await zetEnWacht(a, z);
+        check('testopzet: tien halve zetten, de regel staat er, en het potje onthoudt dat (' + strookZin(a) + ')', a.get('session.S.hist.length') === 10 &&
+          strookZin(a) === HERHAAL_NU && (turboPotje(a, '2') || {}).herhaalGezegd === 10);
+        if (naEinde) {
+          await geefOp(a);
+          check('testopzet: opgegeven, met de kaart', a.get('!!session.over') && zichtbaar(a, 'eindkaart'));
+          await halveSeconde();
+        }
+        tikTekst(a, 'Zet terug');
+        await wacht();
+        check('testopzet: acht halve zetten, en de stelling van nu stond er nog niet', a.get('session.S.hist.length') === 8 && a.get('repetitions(session.S)') === 0);
+        check('de strook: "' + TERUG_ZIN + '" (' + strookZin(a) + ')', strookZin(a) === TERUG_ZIN);
+        const r = turboPotje(a, '2');
+        check('het bewaarde getal ligt niet voorbij het potje (' + JSON.stringify(r && r.herhaalGezegd) + ')', !!r && r.herhaalGezegd <= r.moves.length);
+      } finally { turbo.terug(); }
+    });
+  }
+
+  await regel('[7.9.8] een tik op Zet terug meteen als de eindkaart verschijnt of 0,4 seconde later, doet niets; na 0,6 seconde neemt hij terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    zet(a, 'd1h5');
+    await wacht(900);
+    check('testopzet: de kaart is net verschenen, met Zet terug', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug'));
+    tikTekst(a, 'Zet terug');
+    check('de tik doet niets: de kaart ligt er en het potje is uit', zichtbaar(a, 'eindkaart') && a.get('!!session.over && session.S.hist.length === 5'));
+    setTimeout(function () {}, 400);
+    await wacht(400);
+    tikTekst(a, 'Zet terug');
+    check('na 0,4 seconde doet een tik ook niets', zichtbaar(a, 'eindkaart') && a.get('!!session.over && session.S.hist.length === 5'));
+    setTimeout(function () {}, 200);
+    await wacht(200);
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('na 0,6 seconde neemt hij terug', !zichtbaar(a, 'eindkaart') && a.get('!session.over && session.S.hist.length === 4'));
+  });
+  await regel('[7.9.8] Uitslag na het bord bekijken, en meteen een tik op Zet terug: die doet niets; een halve seconde later neemt hij terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    await zetEnWacht(a, 'd1h5');
+    await halveSeconde();
+    tikTekst(a, 'Bekijk het bord');
+    await wacht();
+    tikTekst(a, 'Uitslag');
+    tikTekst(a, 'Zet terug');
+    await wacht(100);
+    check('de tweede tik doet niets: de kaart ligt er, met Bekijk het bord en Zet terug, en het potje is uit', zichtbaar(a, 'eindkaart') &&
+      JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE) && a.get('!!session.over && session.S.hist.length === 5'));
+    await halveSeconde();
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('een halve seconde later neemt hij terug', !zichtbaar(a, 'eindkaart') && a.get('!session.over && session.S.hist.length === 4'));
+  });
+  await regel('[7.9.8] Uitslag in de laatste stap van de les, en meteen een tik op Zet terug: die doet niets; een halve seconde later neemt hij terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(metAlleKosten(1, LOPER_GEPAKT));
+    await zetEnWacht(a, 'd1h5');
+    tikTekst(a, 'Leermoment');
+    await wacht();
+    for (let i = 0; i < 10 && kanTikken(a, 'Verder'); i++) { tikTekst(a, 'Verder'); await wacht(); }
+    check('testopzet: de laatste stap, met Nog eens en Uitslag', kanTikken(a, 'Nog eens') && kanTikken(a, 'Uitslag'));
+    await halveSeconde();
+    tikTekst(a, 'Uitslag');
+    tikTekst(a, 'Zet terug');
+    await wacht(100);
+    check('de tweede tik doet niets: de kaart ligt er en het potje is uit', zichtbaar(a, 'eindkaart') && a.get('!!session.over') &&
+      a.get('session.S.hist.length') === LOPER_GEPAKT.length + 1);
+    await halveSeconde();
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('een halve seconde later neemt hij terug', !zichtbaar(a, 'eindkaart') && a.get('!session.over') && a.get('session.S.hist.length') === LOPER_GEPAKT.length);
+  });
+
   await regel('[7.9.3] Zet terug na een mat, en weer mat: het tweede einde telt niets, alleen de denk-bonus komt erbij, de kaart zegt dat het potje al telde, en Zet terug staat er weer', async function (check) {
     Math.random = function () { return 0.5; };
     const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
@@ -4450,6 +5253,7 @@ async function orakelFlow() {
     await zetEnWacht(a, 'd1h5');
     const einde = verdiendNu(a), eerst = verschilVerdiend(begin, einde);
     check('testopzet: het eerste einde telde (' + alsTekst(eerst) + ')', eerst.xp === 100 && eerst.wins === 1);
+    await halveSeconde();
     tikTekst(a, 'Zet terug');
     await wacht();
     const terug = verdiendNu(a);
@@ -4465,6 +5269,7 @@ async function orakelFlow() {
     Math.random = function () { return 0.5; };
     const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
     await zetEnWacht(a, 'd1h5');
+    await halveSeconde();
     tikTekst(a, 'Zet terug');
     await wacht();
     check('testopzet: bewaard met het merk', JSON.stringify((turboPotje(a, '2') || {}).geteld) === JSON.stringify({ xp: 100 }));
@@ -4487,6 +5292,7 @@ async function orakelFlow() {
         const a = await opentPotje(opslagMetRecord(2, ['b1c3', 'e7e6', 'c3b5', 'd8e7'], { patXP: patXP }));
         await geefOp(a);
         check('testopzet: opgegeven, met Zet terug', a.get('!!session.over') && kanTikken(a, 'Zet terug'));
+        await halveSeconde();
         tikTekst(a, 'Zet terug');
         await wacht();
         check('testopzet: twee halve zetten terug', a.get('session.S.hist.length') === 2);
@@ -4521,6 +5327,21 @@ async function orakelFlow() {
      12.Pxg8+ Ke6: eerst staat Turbo voor, dan het kind, tot boven de tien; twee keer schaak, en geen stelling twee keer */
   const MET_SLAGEN = ['e2e4', 'd7d5', 'a2a3', 'd5e4', 'b1c3', 'g8f6', 'd2d3', 'e4d3', 'f1d3', 'd8d3', 'c2d3', 'e7e5',
     'c1g5', 'f8a3', 'a1a3', 'b8c6', 'g5f6', 'g7f6', 'c3d5', 'h8g8', 'd5f6', 'e8e7', 'f6g8', 'e7e6'];
+  /* 54 halve zetten: 3.exf6 en passant, rokade aan beide kanten (7.O-O O-O-O), 8.gxf8=P (een paard, geen dame), 11...axb3 en
+     passant door Turbo, 26...b1=D, vier keer schaak, en het kind tot boven de tien voor */
+  const BIJZONDER = ('e2e4 d7d5 e4e5 f7f5 e5f6 b8c6 f6g7 g8f6 g1f3 c8f5 f1b5 d8d7 e1g1 e8c8 g7f8n h8f8 d2d4 a7a5 c2c4 a5a4 b2b4 a4b3 a2b3 f8g8 ' +
+    'b5c6 d7c6 b1c3 g8g2 g1g2 f5h3 g2h3 d5c4 b3c4 c6c4 c1g5 c4c3 g5f6 e7f6 d1e2 c3f3 e2f3 b7b5 d4d5 b5b4 d5d6 c7d6 h3g3 b4b3 h2h4 b3b2 ' +
+    'h4h5 b2b1q f3c3 c8d7').split(' ');
+  /* wat een potje bijzonder maakt: rokades, en passant en promoties, met de kleur die ze speelde */
+  const soortenIn = function (zetten) {
+    const S = newGame(), uit = [];
+    for (const k of zetten) {
+      const m = legalMoves(S).find(function (x) { return moveKey(x) === k; }), wie = S.turn === 'w' ? 'wit' : 'zwart';
+      if (m.flags === 'K' || m.flags === 'Q' || m.flags === 'e' || m.promo) uit.push((m.flags === 'K' ? 'O-O' : m.flags === 'Q' ? 'O-O-O' : m.flags === 'e' ? 'e.p.' : 'promotie ' + m.promo) + ' ' + wie);
+      makeMove(S, m);
+    }
+    return uit.join(', ');
+  };
   const PUNT = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
   /* het verschil in punten van de stukken op het bord na k halve zetten: die van het kind (wit) min die van Turbo */
   const verschilNa = function (zetten, k) {
@@ -4606,46 +5427,81 @@ async function orakelFlow() {
     check('de grafiek is alleen om te kijken: een tik op de balk opent niets', !a.open() && zichtbaar(a, 'grafiek'));
   });
 
-  await regel('[7.11.2] ◀ en ▶ stappen een halve zet: elke stelling is die van het potje na die halve zet, met die zet als laatste zet; ' +
-    'bij de eerste halve zet staat ◀ uit en bij de laatste ▶, en het bord neemt geen tik aan', async function (check) {
-    const a = await geefOpIn(MET_SLAGEN);
+  /* de potjes waarop de regels door een potje stappen: wat er bijzonder aan is, en de halve zetten waarna er schaak staat */
+  const DOORSTAPPEN = [
+    { naam: 'een potje met slagen van beide kanten', zetten: MET_SLAGEN, soorten: '', schaak: [21, 23] },
+    { naam: 'een potje met rokades, en passant en twee promoties', zetten: BIJZONDER,
+      soorten: 'e.p. wit, O-O wit, O-O-O zwart, promotie n wit, e.p. zwart, promotie q zwart', schaak: [28, 30, 40, 53] }
+  ];
+  for (const p of DOORSTAPPEN) {
+    await regel('[7.11.2] ' + p.naam + ': ◀ en ▶ stappen een halve zet, elke stelling is die van het potje na die halve zet, met die zet als laatste zet; ' +
+      'bij de eerste halve zet staat ◀ uit en bij de laatste ▶, en het bord neemt geen tik aan', async function (check) {
+      const zetten = p.zetten, n = zetten.length, fout = [];
+      const schaak = []; for (let k = 1; k <= n; k++) if (inCheck(naSpelen(zetten.slice(0, k)))) schaak.push(k);
+      check('testopzet: ' + (p.soorten || 'geen rokade, en passant of promotie') + ', schaak na ' + JSON.stringify(p.schaak) + ' (' + soortenIn(zetten) + ', ' + JSON.stringify(schaak) + ')',
+        soortenIn(zetten) === p.soorten && JSON.stringify(schaak) === JSON.stringify(p.schaak));
+      const a = await geefOpIn(zetten);
+      tikTekst(a, 'Bekijk het bord');
+      await wacht();
+      const klopt = function (k) {
+        const S = naSpelen(zetten.slice(0, k));
+        return bordOpScherm(a) === bordVan(zetten.slice(0, k)) && laatsteZet(a) === zetten[k - 1].slice(0, 4) &&
+          a.get('BD.check') === (inCheck(S) ? S.kings[S.turn] : null);
+      };
+      check('het bord zoals het eindigde', klopt(n));
+      for (let k = n - 1; k >= 1; k--) { tikTekst(a, '◀'); if (!klopt(k)) fout.push('◀ naar ' + k); }
+      check('elke ◀ toont de stelling na die halve zet, met de laatste zet en schaak (' + fout.join(', ') + ')', !fout.length);
+      check('bij de eerste halve zet: ◀ uit, ▶ aan (' + JSON.stringify(rijKijk(a)) + ')', rijKijk(a)[0] === '◀ (uit)' && rijKijk(a)[1] === '▶');
+      tikEl(a, a.el('actionRow').children[0], '◀ die uit staat');
+      check('◀ die uit staat, doet niets', klopt(1));
+      tikVeld(a, 1);
+      check('het bord neemt geen tik aan: het paard op b1 kiest niets', a.get('BD.sel') === null && a.get('BD.dots.size') === 0 && klopt(1));
+      for (let k = 2; k <= n; k++) { tikTekst(a, '▶'); if (!klopt(k)) fout.push('▶ naar ' + k); }
+      check('elke ▶ toont de stelling na die halve zet (' + fout.join(', ') + ')', !fout.length);
+      check('bij de laatste halve zet: ◀ aan, ▶ uit', rijKijk(a)[0] === '◀' && rijKijk(a)[1] === '▶ (uit)');
+    });
+  }
+
+  await regel('[7.11.2] opgeven voor de eerste zet: het terugkijken toont de beginstand, ◀ en ▶ uit, en een lege grafiek', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = nieuwKind();
+    await startPotje(a, 2);
+    await geefOp(a);
+    check('testopzet: de kaart met alleen Bekijk het bord', zichtbaar(a, 'eindkaart') && JSON.stringify(rijOnder(a)) === '["👀 Bekijk het bord"]');
     tikTekst(a, 'Bekijk het bord');
     await wacht();
-    const n = MET_SLAGEN.length, fout = [];
-    const klopt = function (k) {
-      const S = naSpelen(MET_SLAGEN.slice(0, k));
-      return bordOpScherm(a) === bordVan(MET_SLAGEN.slice(0, k)) && laatsteZet(a) === MET_SLAGEN[k - 1] &&
-        a.get('BD.check') === (inCheck(S) ? S.kings[S.turn] : null);
-    };
-    for (let k = n - 1; k >= 1; k--) { tikTekst(a, '◀'); if (!klopt(k)) fout.push('◀ naar ' + k); }
-    check('elke ◀ toont de stelling na die halve zet, met de laatste zet en schaak (' + fout.join(', ') + ')', !fout.length);
-    check('bij de eerste halve zet: ◀ uit, ▶ aan (' + JSON.stringify(rijKijk(a)) + ')', rijKijk(a)[0] === '◀ (uit)' && rijKijk(a)[1] === '▶');
-    tikEl(a, a.el('actionRow').children[0], '◀ die uit staat');
-    check('◀ die uit staat, doet niets', klopt(1));
-    tikVeld(a, 1);
-    check('het bord neemt geen tik aan: het paard op b1 kiest niets', a.get('BD.sel') === null && a.get('BD.dots.size') === 0 && klopt(1));
-    for (let k = 2; k <= n; k++) { tikTekst(a, '▶'); if (!klopt(k)) fout.push('▶ naar ' + k); }
-    check('elke ▶ toont de stelling na die halve zet (' + fout.join(', ') + ')', !fout.length);
-    check('bij de laatste halve zet: ◀ aan, ▶ uit', rijKijk(a)[0] === '◀' && rijKijk(a)[1] === '▶ (uit)');
-    check('testopzet: twee keer schaak onderweg', [21, 23].every(function (k) { return inCheck(naSpelen(MET_SLAGEN.slice(0, k))); }));
+    check('de beginstand, met ◀ (uit) ▶ (uit) Uitslag (' + JSON.stringify(rijKijk(a)) + ')', bordOpScherm(a) === bordVan([]) &&
+      JSON.stringify(rijKijk(a)) === JSON.stringify(['◀ (uit)', '▶ (uit)', 'Uitslag']));
+    check('een lege grafiek, zonder lijn (' + a.get('$("grafiek").innerHTML') + ')', zichtbaar(a, 'grafiek') && a.get('$("grafiek").innerHTML') === '');
+    tikTekst(a, 'Uitslag');
+    await wacht();
+    check('Uitslag brengt de kaart terug', zichtbaar(a, 'eindkaart'));
   });
 
-  await regel('[7.11.3] de strook bij elke halve zet: "Zet 14, jouw zet: …" bij een zet van het kind en "Zet 14, mijn zet: …" bij een zet van Turbo, ' +
-    'met de zet zoals de app hem overal noemt', async function (check) {
-    const a = await geefOpIn(MET_SLAGEN, metKosten(MET_SLAGEN, [[2, 100, 0]]));
-    tikTekst(a, 'Bekijk het bord');
-    await wacht();
-    const borden = bordenVan(MET_SLAGEN), fout = [];
-    for (let k = MET_SLAGEN.length - 1; k >= 1; k--) { stapNaar(a, borden, k); if (strookHtml(a) !== zetZin(MET_SLAGEN, k)) fout.push(k + ': ' + strookHtml(a)); }
-    stapNaar(a, borden, MET_SLAGEN.length);
-    if (strookHtml(a) !== zetZin(MET_SLAGEN, MET_SLAGEN.length)) fout.push('laatste: ' + strookHtml(a));
-    check('bij elke halve zet de zin van die zet (' + fout.join(' | ') + ')', !fout.length);
-    const zinBij = function (k) { stapNaar(a, borden, k); return strookHtml(a); };
-    check('zet 1 van het kind', zinBij(1) === 'Zet 1, jouw zet: <b>Pion e2 → e4</b>.');
-    check('zet 2 van Turbo, die slaat', zinBij(4) === 'Zet 2, mijn zet: <b>Pion d5 → e4, slaat pion</b>.');
-    check('zet 6 van het kind, dat de dame slaat', zinBij(11) === 'Zet 6, jouw zet: <b>Pion c2 → d3, slaat dame</b>.');
-    check('de laatste zet, van Turbo', zinBij(24) === 'Zet 12, mijn zet: <b>Koning e7 → e6</b>.');
-  });
+  /* per potje een paar zinnen letter voor letter: na hoeveel halve zetten, en de zin */
+  const ZINNEN = [
+    [[1, 'Zet 1, jouw zet: <b>Pion e2 → e4</b>.'], [4, 'Zet 2, mijn zet: <b>Pion d5 → e4, slaat pion</b>.'],
+      [11, 'Zet 6, jouw zet: <b>Pion c2 → d3, slaat dame</b>.'], [24, 'Zet 12, mijn zet: <b>Koning e7 → e6</b>.']],
+    [[5, 'Zet 3, jouw zet: <b>Pion e5 → f6, slaat pion</b>.'], [13, 'Zet 7, jouw zet: <b>korte rokade (O-O)</b>.'],
+      [14, 'Zet 7, mijn zet: <b>lange rokade (O-O-O)</b>.'], [15, 'Zet 8, jouw zet: <b>Pion g7 → f8, slaat loper, promotie</b>.'],
+      [22, 'Zet 11, mijn zet: <b>Pion a4 → b3, slaat pion</b>.'], [52, 'Zet 26, mijn zet: <b>Pion b2 → b1, promotie</b>.']]
+  ];
+  for (let i = 0; i < DOORSTAPPEN.length; i++) {
+    const p = DOORSTAPPEN[i];
+    await regel('[7.11.3] ' + p.naam + ': de strook bij elke halve zet, "Zet 14, jouw zet: …" bij een zet van het kind en "Zet 14, mijn zet: …" bij een zet van Turbo, ' +
+      'met de zet zoals de app hem overal noemt', async function (check) {
+      const zetten = p.zetten, n = zetten.length;
+      const a = await geefOpIn(zetten, metKosten(zetten, [[2, 100, 0]]));
+      tikTekst(a, 'Bekijk het bord');
+      await wacht();
+      const borden = bordenVan(zetten), fout = [];
+      for (let k = n - 1; k >= 1; k--) { stapNaar(a, borden, k); if (strookHtml(a) !== zetZin(zetten, k)) fout.push(k + ': ' + strookHtml(a)); }
+      stapNaar(a, borden, n);
+      if (strookHtml(a) !== zetZin(zetten, n)) fout.push('laatste: ' + strookHtml(a));
+      check('bij elke halve zet de zin van die zet (' + fout.join(' | ') + ')', !fout.length);
+      for (const [k, zin] of ZINNEN[i]) { stapNaar(a, borden, k); check('na ' + k + ' halve zetten: ' + zin + ' (' + strookHtml(a) + ')', strookHtml(a) === zin); }
+    });
+  }
 
   /* per spel de posten (halve zet, kosten, verschil in punten) en waar de stippen horen: de eerste drie van de duurste, bij
      gelijke kosten de vroegste; onder 2,00 is een zet geen les */
@@ -4812,6 +5668,24 @@ async function orakelFlow() {
       a.get('session.S.hist.length') === 18 && !a.get('session.over'));
   });
 
+  /* een kind tikt een stuk aan en geeft dan op: de kaart komt met dat stuk gekozen en zijn velden als stip */
+  await regel('[7.11.8] een gekozen stuk met zijn stip bij de kaart ligt er na Uitslag weer', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, TWINTIG));
+    tikVeld(a, 32);
+    await geefOp(a);
+    const bd = function () { return a.get('JSON.stringify([BD.sel, Array.from(BD.dots)])'); };
+    const voor = bd();
+    check('testopzet: de kaart, met pion a3 gekozen en zijn stip op a4 (' + voor + ')', zichtbaar(a, 'eindkaart') && voor === '[32,[48]]');
+    tikTekst(a, 'Bekijk het bord');
+    await wacht();
+    tikTekst(a, '◀');
+    check('testopzet: bij het terugkijken is niets gekozen', a.get('BD.sel') === null && a.get('BD.dots.size') === 0);
+    tikTekst(a, 'Uitslag');
+    await wacht();
+    check('Uitslag: het gekozen stuk en zijn stip (' + bd() + ')', zichtbaar(a, 'eindkaart') && bd() === voor);
+  });
+
   await regel('[7.11.8] wie tijdens het terugkijken naar huis gaat, krijgt in een volgend potje het puntenverschil terug, zonder grafiek, en een bord dat zetten aanneemt', async function (check) {
     const a = await geefOpIn(MET_SLAGEN);
     tikTekst(a, 'Bekijk het bord');
@@ -4843,30 +5717,41 @@ async function orakelFlow() {
     check('geen grafiek, en het bord bleef zoals het was', !zichtbaar(a, 'grafiek') && bordOpScherm(a) === bord);
   });
 
-  await regel('[7.11.10] de grafiek: een kolom per halve zet, groen boven het midden als het kind voor staat en koraal eronder, zo hoog als het verschil ' +
-    'in punten tot tien, met de lijn bij de zet in beeld en de stippen bij hun kolom', async function (check) {
-    const a = await geefOpIn(MET_SLAGEN, metKosten(MET_SLAGEN, [[8, 300, 3], [16, 250, 1]]));
-    tikTekst(a, 'Bekijk het bord');
-    await wacht();
-    const n = MET_SLAGEN.length, w = 100 / n, verschil = [];
-    for (let k = 1; k <= n; k++) verschil.push(verschilNa(MET_SLAGEN, k));
-    check('testopzet: Turbo staat voor, gelijk, en het kind boven de tien', verschil.some(function (v) { return v < 0; }) && verschil.indexOf(0) >= 0 && verschil.some(function (v) { return v > 10; }));
-    const g = grafiekVan(a), fout = [];
-    check('een kolom per halve zet (' + g.kolommen.length + ')', g.kolommen.length === n);
-    g.kolommen.forEach(function (c, i) {
-      const v = verschil[i], h = Math.min(Math.abs(v), 10) * 5;
-      if (c.kleur !== (v > 0 ? 'groen' : v < 0 ? 'koraal' : '') || !bijna(c.links, i * w) || !bijna(c.breed, w) || !bijna(c.hoog, h) || !bijna(c.top, v > 0 ? 50 - h : 50)) {
-        fout.push(i + ': ' + JSON.stringify(c) + ' bij ' + v);
-      }
+  /* per potje van DOORSTAPPEN de posten, en wat de grafiek van dat potje moet laten zien */
+  const GRAFIEKEN = [
+    { posten: [[8, 300, 3], [16, 250, 1]], opzet: 'Turbo staat voor, gelijk, en het kind boven de tien',
+      klopt: function (v) { return v.some(function (x) { return x < 0; }) && v.indexOf(0) >= 0 && v.some(function (x) { return x > 10; }); } },
+    { posten: [[14, 300, 3], [30, 250, 1]], opzet: 'na 8.gxf8=P zeven voor (met een dame was het dertien), na 26...b1=D vier, en het kind boven de tien',
+      klopt: function (v) { return v[14] === 7 && v[51] === 4 && v.some(function (x) { return x > 10; }); } }
+  ];
+  for (let i = 0; i < DOORSTAPPEN.length; i++) {
+    const p = DOORSTAPPEN[i], gr = GRAFIEKEN[i];
+    await regel('[7.11.10] ' + p.naam + ': de grafiek, een kolom per halve zet, groen boven het midden als het kind voor staat en koraal eronder, zo hoog als het ' +
+      'verschil in punten van de stukken op het bord tot tien, met de lijn bij de zet in beeld en de stippen bij hun kolom', async function (check) {
+      const zetten = p.zetten, n = zetten.length, w = 100 / n, verschil = [];
+      for (let k = 1; k <= n; k++) verschil.push(verschilNa(zetten, k));
+      check('testopzet: ' + gr.opzet, gr.klopt(verschil));
+      const a = await geefOpIn(zetten, metKosten(zetten, gr.posten));
+      tikTekst(a, 'Bekijk het bord');
+      await wacht();
+      const g = grafiekVan(a), fout = [];
+      check('een kolom per halve zet (' + g.kolommen.length + ')', g.kolommen.length === n);
+      g.kolommen.forEach(function (c, j) {
+        const v = verschil[j], h = Math.min(Math.abs(v), 10) * 5;
+        if (c.kleur !== (v > 0 ? 'groen' : v < 0 ? 'koraal' : '') || !bijna(c.links, j * w) || !bijna(c.breed, w) || !bijna(c.hoog, h) || !bijna(c.top, v > 0 ? 50 - h : 50)) {
+          fout.push(j + ': ' + JSON.stringify(c) + ' bij ' + v);
+        }
+      });
+      check('kleur, plek en hoogte volgen het verschil na elke halve zet, afgekapt op tien (' + fout.join(' | ') + ')', !fout.length);
+      check('de lijn bij de laatste halve zet', g.lijn.length === 1 && bijna(g.lijn[0], (n - 0.5) * w));
+      check('de stippen bij hun kolom (' + JSON.stringify(g.stippen) + ')', g.stippen.length === 2 &&
+        gr.posten.every(function (x, j) { return bijna(g.stippen[j], (x[0] + 0.5) * w); }));
+      const borden = bordenVan(zetten), lijn = [];
+      for (const k of [1, 9, 17, 12]) { stapNaar(a, borden, k); lijn.push(grafiekVan(a).lijn); }
+      check('de lijn gaat mee met de zet in beeld (' + JSON.stringify(lijn) + ')', [1, 9, 17, 12].every(function (k, j) { return lijn[j].length === 1 && bijna(lijn[j][0], (k - 0.5) * w); }));
+      check('en de kolommen blijven', grafiekVan(a).kolommen.length === n);
     });
-    check('kleur, plek en hoogte volgen het verschil na elke halve zet, afgekapt op tien (' + fout.join(' | ') + ')', !fout.length);
-    check('de lijn bij de laatste halve zet', g.lijn.length === 1 && bijna(g.lijn[0], (n - 0.5) * w));
-    check('de stippen bij hun kolom', g.stippen.length === 2 && bijna(g.stippen[0], 8.5 * w) && bijna(g.stippen[1], 16.5 * w));
-    const borden = bordenVan(MET_SLAGEN), lijn = [];
-    for (const k of [1, 9, 17, 12]) { stapNaar(a, borden, k); lijn.push(grafiekVan(a).lijn); }
-    check('de lijn gaat mee met de zet in beeld (' + JSON.stringify(lijn) + ')', [1, 9, 17, 12].every(function (k, i) { return lijn[i].length === 1 && bijna(lijn[i][0], (k - 0.5) * w); }));
-    check('en de kolommen blijven', grafiekVan(a).kolommen.length === n);
-  });
+  }
 
   await regel('[7.11.11] het terugkijken toont ook een bewaard afgelopen potje zonder sessie, met de laatste knop die het krijgt', async function (check) {
     const a = await geefOpIn(MET_SLAGEN, metKosten(MET_SLAGEN, [[8, 300, 3], [16, 250, 1]]));
@@ -4885,7 +5770,7 @@ async function orakelFlow() {
     check('◀ toont de zet van Turbo ervoor', bordOpScherm(a) === bordVan(MET_SLAGEN.slice(0, 8)) && strookHtml(a) === zetZin(MET_SLAGEN, 8));
     tikTekst(a, 'Klaar');
     await wacht();
-    check('Klaar doet wat het meekreeg: thuis, en de grafiek is weg', opThuis(a) && !zichtbaar(a, 'grafiek'));
+    check('Klaar doet wat het meekreeg: het kind is thuis, en het terugkijken is dicht', opThuis(a) && a.get('kijk === null'));
   });
 
   /* ================= [7.14.x] de kaart "Je laatste potjes" op Ik ================= */

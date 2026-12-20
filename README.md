@@ -81,9 +81,10 @@ het terug, ook na het sluiten van de app.
   wat je deed, wat Turbo deed of had kunnen doen, of wat jij had kunnen
   spelen, met aan het eind een tip voor de volgende keer. Met "Bekijk
   het bord" kijk je terug op het potje: met ◀ en ▶ stap je door de zetten,
-  een grafiek in de balk laat zien wie er voor stond, en de drie zetten die
-  het meest kostten hebben een stip (⏭ Stip springt erheen). Na een potje
-  met een ander kind zie je het bord zoals het potje eindigde.
+  een grafiek in de balk laat zien wie er voor stond, en tot drie zetten
+  hebben een stip: de lessen van het potje, de zetten die je het meest
+  kostten (⏭ Stip springt erheen). Een potje zonder les heeft geen stip.
+  Na een potje met een ander kind zie je het bord zoals het potje eindigde.
 - **Met een ander kind**, via een speel-QR of vier woorden. Wie pauzeert,
   herlaadt of even geen netwerk heeft, gaat verder waar het was. Geen
   blunder-alarm en geen hulp: het is een eerlijk potje.
