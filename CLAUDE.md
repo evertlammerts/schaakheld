@@ -35,6 +35,24 @@ README.md voor de spelvormen en de opbouw.
     voorraad leeg of onleesbaar is.
   - App-iconen uit `tools/make-icons.py` (pure stdlib, reproduceerbaar); de
     PNG's staan in de repo-root en worden meegecommit.
+- De waarden van Turbo's stappen ertussen (`TURBO_STAPPEN` in
+  `src/engine.js`) zijn gemeten met
+  `node tools/turbo-ladder.js <paren> <potjes> <zaad>`, met als paren
+  `buren`, `twee` of een lijst als `5-6,12-13`, en daarna eventueel het
+  aantal processen en `stap=waarden`. De tool laat stappen tegen elkaar
+  spelen, elke speler met een eigen engine, elke opening vier halve zetten
+  zomaar en met beide kleuren, en drukt per paar winst, remise en verlies
+  van de sterkere stap af en zijn score. Hetzelfde zaad geeft dezelfde
+  tabel; `stap=waarden` meet een kandidaat zonder `src/engine.js` te
+  veranderen. Wie een stap ertussen verandert, meet opnieuw: elke stap
+  scoort over 240 potjes tussen 60 en 75 procent tegen de stap eronder. De
+  engine-suite legt de vorm van de groepen vast (`[7.6.2]`) en vraagt ook
+  iets van de getallen: stap 15 zoekt minder posities dan de eerste ronde in
+  de stellingen van `[7.6.6]` (2125), en een grens tussen 12.000 en
+  ongeveer 20.000 posities faalt de opzet van `[7.6.9]`. Alle buren met 240
+  potjes en alle paren van twee uit elkaar met 120 kosten op acht processen
+  een uur of langer; de paren met stap 19, 20 en 21 zijn verreweg het
+  duurst.
 - `src/qr.js` is de eigen QR-encoder (geverifieerd via round-trip-decoderen
   met OpenCV). `src/jsqr.js` is jsQR, de QR-lezer, meegeleverd en
   geminificeerd; bij een update het hele bestand vervangen.
