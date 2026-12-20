@@ -4830,6 +4830,9 @@ function wisPotje(stap) {
   schrijfPotjes(rauw);
 }
 const HOE = ['boek', 'toeval', 'zoek'];
+/* de maat waarin de kosten van de zetten bewaard staan; een potje zonder maat is van voor de kosten en zijn zetten
+   blijven zonder */
+const MAAT = 1;
 function leesRecord(r, k) {
   try {
     /* het niveau van een record is het merk van de stap die zijn sleutel noemt */
@@ -4860,6 +4863,57 @@ function leesRecord(r, k) {
     return { r, S, stap };
   } catch (e) { return { kapot: true }; }
 }
+/* De kosten van de zetten van het kind, per halve zet: wat moveCost gaf, zonder cost en open (die volgen met lessonCost
+   uit s en e) en zonder nodes. */
+function kostVan(r) {
+  return { z: r.z, b: r.b, s: r.s, e: r.e, lz: r.lz.slice(), lb: r.lb.slice(), einde: { z: r.einde.z, b: r.einde.b }, d: r.d,
+    punten: { verlies: r.punten.verlies, winst: r.punten.winst, verschil: r.punten.verschil } };
+}
+/* Alleen de posten die te lezen zijn; een post die dat niet is, valt weg, nooit het potje of een andere post. Pas een potje
+   dat opengaat, kijkt zijn kosten na: thuis en de kiezer hebben ze niet nodig, en een potje dat niet opengaat, blijft staan
+   zoals het bewaard is. */
+function leesKosten(k, zetten) {
+  const uit = {};
+  if (!k || typeof k !== 'object' || Array.isArray(k)) return uit;
+  const T = newGame();
+  zetten.forEach((z, p) => {
+    const m = legalMoves(T).find(x => moveKey(x) === z);
+    /* het kind speelt wit */
+    if (p % 2 === 0 && Object.prototype.hasOwnProperty.call(k, p)) {
+      const x = kostLeesbaar(T, k[p], m);
+      if (x) uit[p] = x;
+    }
+    makeMove(T, m);
+  });
+  return uit;
+}
+/* Te lezen is een post die past op het bord T voor zijn zet m: de functies die een les noemen, spelen de beste zet en
+   beide lijnen na en mogen nooit een zet tegenkomen die niet kan. Elke lijn eindigt zoals einde zegt, en een lijn die in
+   mat eindigt, heeft geen punten. Controleren kost geen zoektocht. */
+function kostLeesbaar(T, x, m) {
+  if (!x || typeof x !== 'object' || x.z !== moveKey(m) || !Array.isArray(x.lz) || !Array.isArray(x.lb)) return null;
+  const score = v => Number.isInteger(v) && Math.abs(v) <= MATE;
+  if (!score(x.s) || !score(x.e) || !Number.isInteger(x.d) || x.d < 1 || x.d > 30) return null;
+  if (!x.einde || typeof x.einde !== 'object' || !x.punten || typeof x.punten !== 'object') return null;
+  const ez = eindeVanLijn(T, [x.z].concat(x.lz)), eb = eindeVanLijn(T, [x.b].concat(x.lb));
+  if (ez === undefined || eb === undefined || x.einde.z !== ez || x.einde.b !== eb) return null;
+  const punt = (v, mat) => mat ? v === null : Number.isInteger(v) && v >= 0;
+  if (!punt(x.punten.verlies, ez === 'mat') || !punt(x.punten.winst, eb === 'mat') || !punt(x.punten.verschil, ez === 'mat' || eb === 'mat')) return null;
+  return kostVan(x);
+}
+/* hoe deze zetten vanaf T het potje beëindigen (de reden van gameEnd, of null), of undefined als er een niet kan */
+function eindeVanLijn(T, zetten) {
+  let n = 0, uit;
+  for (const k of zetten) {
+    const m = typeof k === 'string' ? legalMoves(T).find(x => moveKey(x) === k) : null;
+    if (!m) break;
+    makeMove(T, m);
+    n++;
+  }
+  if (n === zetten.length) { const st = gameEnd(T); uit = st.over ? st.reason : null; }
+  for (let i = 0; i < n; i++) unmakeMove(T);
+  return uit;
+}
 /* per zet van Turbo die op het bord staat hoe hij hem koos, null als dat niet bekend is; Turbo speelt zwart, dus zijn
    zetten zijn de oneven halve zetten, en een teruggenomen zet valt er zo ook af */
 function hoeInPotje(S) {
@@ -4874,6 +4928,7 @@ function potjeInhoud() {
     drawAsked: session.drawAsked == null ? null : session.drawAsked, started: session.started, patXP: session.patXP || 0,
     herhaalGezegd: session.herhaalGezegd == null ? null : session.herhaalGezegd, hoe: hoeInPotje(S) };
   if (session.geteld) inhoud.geteld = { xp: session.geteld.xp };
+  if (session.maat) { inhoud.maat = session.maat; inhoud.kosten = session.kosten; }
   return inhoud;
 }
 function bewaarPotje() {
@@ -6870,7 +6925,10 @@ function startGame(stap, bewaard) {
   session = { kind: 'game', S: bewaard ? bewaard.S : newGame(), sterkte: stap, level: merkVan(stap), tips: bewaard ? bewaard.r.tips : 3, over: false,
     pending: null, drawAsked: bewaard ? bewaard.r.drawAsked : null, started: bewaard ? bewaard.r.started : Date.now(),
     patXP: bewaard ? bewaard.r.patXP || 0 : 0, herhaalGezegd: bewaard ? bewaard.r.herhaalGezegd : null,
-    geteld: bewaard ? bewaard.r.geteld || null : null, hoe: bewaard && bewaard.r.hoe ? bewaard.r.hoe.slice() : [] };
+    geteld: bewaard ? bewaard.r.geteld || null : null, hoe: bewaard && bewaard.r.hoe ? bewaard.r.hoe.slice() : [],
+    /* kosten van een andere maat, of zonder maat, zijn niet te lezen */
+    maat: !bewaard ? MAAT : bewaard.r.maat === MAAT ? MAAT : null,
+    kosten: bewaard && bewaard.r.maat === MAAT ? leesKosten(bewaard.r.kosten, bewaard.r.moves) : {} };
   showScreen('play');
   /* in de balk de naam zonder het plaatje van de niveaukeuze: zo past de naam */
   $('modeTitle').textContent = stapNaam(stap);
@@ -7416,6 +7474,8 @@ function commitKid(m) {
   const co = session.online ? null : patternCallout(S, m);
   /* een remise-aanbod dat het kind op zijn eigen beurt deed, gaat mee met deze zet */
   const bodMee = !!(session.online && MP && bodMetZetWacht());
+  /* vanaf deze zet krijgen de zetten van het kind kosten, ook in een potje dat van voor de kosten bewaard is */
+  if (!session.online) session.maat = MAAT;
   playMove(m, () => {
     if (!session || session.kind !== 'game') return;
     if (bodMee) MP.offer = { by: MP.myColor, ply: S.hist.length, answer: null, t: Date.now() };
@@ -7475,6 +7535,21 @@ function bewaarMoment(S) {
   (session.momenten = session.momenten || {})[S.hist.length] = { zet: moveKey(u.m), moment: momentVan(S, u.m) };
   makeMove(S, u.m);
 }
+/* De laatste zet van het kind krijgt zijn kosten, gemeten in de stelling ervoor, als hij ze nog niet heeft; altijd op het
+   echte bord, nooit op de kopie van de Denkwolk. Zegt of er gemeten is. */
+function meetZet() {
+  if (!session || session.kind !== 'game' || session.online || !session.maat) return false;
+  const S = session.cloud ? session.cloud.realS : session.S, n = S.hist.length - 1;
+  if (n < 0 || S.turn !== 'b') return false;
+  const m = S.hist[n].m;
+  /* gemeten is een zet alleen als de post voor de zet is die er staat, zoals het lezen ook kijkt */
+  if (session.kosten[n] && session.kosten[n].z === moveKey(m)) return false;
+  unmakeMove(S);
+  const r = moveCost(S, m);
+  makeMove(S, m);
+  if (r) session.kosten[n] = kostVan(r);
+  return !!r;
+}
 /* De voorspelvraag alleen als Turbo's zet ertoe doet: hij slaat, geeft schaak of maakt een nieuwe
    dreiging; nooit voor zijn vijfde zet, en hoogstens eens in vier zetten */
 function voorspelVraag(S, m) { return P.predict && vraagBij(S, m, laatsteVraag(S)); }
@@ -7502,6 +7577,8 @@ function turboTurn() {
   const S = session.S;
   later(() => {
     if (!session || session.kind !== 'game' || session.over) return;
+    /* eerst de kosten van de zet van het kind, meteen bewaard: een herlading verliest ze dan nooit */
+    if (meetZet()) bewaarPotje();
     bewaarMoment(S);
     const keuze = {}, m = turboZet(S, session.sterkte, undefined, undefined, keuze);
     if (!m) { const st = gameStatus(S); if (st.over) endGame(st); return; }
@@ -7659,8 +7736,9 @@ function undoMove() {
   if (S.hist.length < 2) return;
   unmakeMove(S); unmakeMove(S);
   session.laatsteVraag = null;
-  /* een moment hoort bij een zet in de geschiedenis: een teruggenomen zet neemt zijn moment mee */
+  /* een moment en kosten horen bij een zet in de geschiedenis: een teruggenomen zet neemt ze mee */
   for (const k in session.momenten || {}) if (+k >= S.hist.length) delete session.momenten[k];
+  for (const k in session.kosten || {}) if (+k >= S.hist.length) delete session.kosten[k];
   if (session.herhaalGezegd != null) session.herhaalGezegd = Math.min(session.herhaalGezegd, S.hist.length) || null;
   bewaarPotje();
   nieuweStand(S);
@@ -8108,6 +8186,8 @@ function endGame(st, stil) {
     endGameOnline(st, drawTxt, nieuw, xp, eindTelRegel(xp, !doelVoor && goalDoneWeek(curWeek()), nieuw));
     return;
   }
+  /* een zet van het kind die het potje beëindigt zonder mat te zetten, krijgt zijn kosten nu, voor de eindkaart */
+  if (st.reason !== 'mat') meetZet();
   const eerder = session.geteld, tel = turboEindeTelt(st) ? telTurboEinde(st) : null;
   let h, p;
   if (st.result === 'w') {
