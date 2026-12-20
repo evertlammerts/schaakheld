@@ -175,6 +175,23 @@ async function orakelTwee() {
     }
   });
 
+  await regel('[7.10.18] een potje met een ander kind dat eindigt, ook met mat of na twintig halve zetten opgegeven, schrijft aan geen van beide kanten iets onder schaakheld-klaar', async function (check) {
+    const MAT = ['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'];
+    const TWINTIG_ZETTEN = ['e2e4', 'e7e5', 'g1f3', 'g8f6', 'f1c4', 'f8c5', 'b1c3', 'b8c6', 'd2d3', 'd7d6',
+      'c1g5', 'c8g4', 'h2h3', 'h7h6', 'g5h4', 'g4h5', 'a2a3', 'a7a6', 'b2b4', 'b7b5'];
+    for (const [wat, zetten, opgeven] of [['mat', MAT, false], ['opgeven na twintig halve zetten', TWINTIG_ZETTEN, true]]) {
+      const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+      await samenSpelen(a, b);
+      for (const z of zetten) await speel(a, b, z);
+      if (opgeven) await geefOp(aanZet(a, b));
+      await wacht(3000);
+      check(wat + ': testopzet, het potje is aan beide kanten uit na ' + zetten.length + ' halve zetten', a.get('!!(session && session.over)') &&
+        b.get('!!(session && session.over)') && a.get('MP.S.hist.length') === zetten.length && b.get('MP.S.hist.length') === zetten.length);
+      check(wat + ': niets onder schaakheld-klaar, aan beide kanten', a.opslag.getItem('schaakheld-klaar') === null && b.opslag.getItem('schaakheld-klaar') === null &&
+        a.get('leesKlaar().length') === 0 && b.get('leesKlaar().length') === 0);
+    }
+  });
+
   /* ================= [4.x] samen spelen en vrienden ================= */
 
   /* niets anders haalt het bewaarde potje tegen Turbo weg, ook niet

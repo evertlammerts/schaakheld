@@ -116,7 +116,22 @@ README.md voor de spelvormen en de opbouw.
   kosten worden pas nagekeken als het potje opengaat: een post die dan niet
   te lezen is, valt weg, nooit het potje, en een bewaard potje dat niet
   opengaat, blijft staan zoals het bewaard is; een potje zonder `maat` is
-  van voor de kosten, en zijn oude zetten blijven zonder), de
+  van voor de kosten, en zijn oude zetten blijven zonder), de laatste
+  afgelopen potjes tegen Turbo (`schaakheld-klaar`: `{v: 1, potjes}`, in de
+  volgorde waarin ze op dit apparaat eindigden, het laatste eerst, wat de
+  klok ook zegt; per potje de `started` van het potje als identiteit,
+  `stap`, `moves`, `uitslag` (`gewonnen`, `remise` of `verloren`, zoals het
+  kind het ziet), `reden`, `eind` en `hoe`, en met `maat` de `kosten` zoals
+  het potje ze bij het einde had. Elk einde waarvoor `eindeTelt` ja zegt,
+  zet het potje na het tellen vooraan, ook als het de eerste keer al
+  telde; een eerder einde van hetzelfde potje gaat dan weg. Hoogstens tien,
+  de eerste tien van die volgorde; de eindtijd beslist alleen de dertig
+  dagen (een eindtijd na nu blijft staan) en moet een datum kunnen zijn,
+  van 0 tot en met 8,64e15. Lukt schrijven niet, dan gaat het achterste
+  eraf tot het past. `leesKlaar()` geeft ze in de volgorde van de opslag:
+  een potje dat niet te lezen is, valt weg, nooit de lijst, en een andere
+  versie telt als leeg. De
+  kosten kijkt pas het openen van een potje na, met `leesKosten`), de
   rondjes in uitvoering
   (`schaakheld-rondjes`), de potjes in een kamer met een ander kind
   (`schaakheld-samen`; wat zo'n potje over een herlading houdt, staat in
@@ -219,7 +234,8 @@ README.md voor de spelvormen en de opbouw.
   fout in een async-blok komt als `ASYNC EXCEPTION` in de uitvoer): de
   engine-tests, de flowtests en de tests met twee apparaten onder jsc, de
   PWA-checks, de woordlijst, de compatibiliteitspoort (node), de
-  layoutcontroles (`playwright-cli`; met `LAYOUT_POORT` als twee bomen
+  layoutcontroles (`playwright-cli`, verdeeld over vier browsers op de
+  poort en de poort plus 100, 200 en 300; met `LAYOUT_POORT` als twee bomen
   tegelijk draaien) en de Go-tests (met een go-toolchain, anders op de
   devbox). Alle suites moeten groen zijn voor een wijziging telt als af.
   Welk bestand wat test en hoe je een test schrijft: `test/README.md`.
