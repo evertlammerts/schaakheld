@@ -5045,6 +5045,84 @@ function ditApparaat() {
   if (/Macintosh|Windows|X11|CrOS/.test(ua) && !/Android/.test(ua)) return 'deze laptop';
   return 'dit apparaat';
 }
+/* De stellingen van de gemarkeerde zetten uit potjes tegen Turbo, om later opnieuw te proberen: {v: 1, stellingen: [...]},
+   wat het laatst erbij kwam eerst. Per stelling fen (bord, wie aan zet is, rokade en en-passantveld, zoals positionKey ze
+   geeft), zet, best, punten (een getal of null), fase (1 tot en met 3) en dag (JJJJ-MM-DD, wanneer ze aan de beurt is).
+   Alleen op dit apparaat en nooit gesynct. */
+const HERKANSING_KEY = 'schaakheld-herkansing', HERKANSING_MAX = 30, HERKANSING_FASEN = 3;
+/* Te lezen is een stelling met wit aan zet, want tegen Turbo speelt het kind wit, op een bord dat op te zetten is, met twee
+   verschillende zetten die daar kunnen. Haar fen is wat positionKey van haar bord geeft, zodat dezelfde stelling altijd
+   dezelfde tekst is. Kijken kost geen zoektocht. */
+function herkansingLeesbaar(p) {
+  if (!p || typeof p.fen !== 'string') return false;
+  const f = p.fen.split(' ');
+  if (!boardOk(f[0] + ' ' + f[1])) return false;
+  const rijen = f[0].split('/');
+  if (/[pP]/.test(rijen[0] + rijen[7])) return false;
+  const S = parseFEN(p.fen);
+  if (S.turn !== 'w') return false;
+  /* en passant slaat alleen de pion die net twee stappen zette */
+  if (S.ep >= 0 && ((S.ep >> 4) !== 5 || S.board[S.ep - 16] !== 'p')) return false;
+  if (attacked(S, S.kings[other(S.turn)], S.turn) || positionKey(S) !== p.fen) return false;
+  const zetten = legalMoves(S).map(moveKey);
+  if (!zetten.includes(p.zet) || !zetten.includes(p.best) || p.zet === p.best) return false;
+  if (p.punten !== null && !(Number.isInteger(p.punten) && p.punten >= 0)) return false;
+  return Number.isInteger(p.fase) && p.fase >= 1 && p.fase <= HERKANSING_FASEN && echteDag(p.dag);
+}
+function echteDag(d) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d);
+  return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === d;
+}
+/* wat als eerste gaat: de stelling op de hoogste fase, en daarvan die het langst geleden erbij kwam */
+function herkansingEraf(lijst) {
+  let i = 0;
+  lijst.forEach((p, j) => { if (p.fase >= lijst[i].fase) i = j; });
+  return i;
+}
+function herkansingBinnenGrens(lijst) {
+  while (lijst.length > HERKANSING_MAX) lijst.splice(herkansingEraf(lijst), 1);
+  return lijst;
+}
+/* De voorraad: elke stelling die te lezen is, zoals ze bewaard is, op volgorde, één per fen, hoogstens dertig. Een stelling
+   die niet te lezen is, valt weg, nooit de voorraad; een andere versie telt als leeg. parseFEN zet elk bord op. */
+function leesHerkansing() {
+  let d;
+  try { d = JSON.parse(opslag(HERKANSING_KEY)); } catch (e) { return []; }
+  if (!d || d.v !== 1 || !Array.isArray(d.stellingen)) return [];
+  const gezien = new Set();
+  return herkansingBinnenGrens(d.stellingen.filter(p => {
+    if (!herkansingLeesbaar(p) || gezien.has(p.fen)) return false;
+    gezien.add(p.fen);
+    return true;
+  }));
+}
+/* Schrijft de voorraad terug, hoogstens dertig. Weigert de opslag, dan gaat telkens de stelling eraf die als eerste gaat, tot
+   het past; leeg haalt de voorraad weg. Geeft wat er nu staat. */
+function schrijfHerkansing(lijst) {
+  const uit = herkansingBinnenGrens(lijst.slice());
+  while (uit.length && !opslag(HERKANSING_KEY, JSON.stringify({ v: 1, stellingen: uit }))) uit.splice(herkansingEraf(uit), 1);
+  if (!uit.length) opslag(HERKANSING_KEY, null);
+  return uit;
+}
+/* Bij een einde dat het potje bewaart, gaan de stellingen van zijn gemarkeerde zetten (de eerste drie van rankLessons over
+   de kosten van het potje) vooraan in de voorraad, de duurste eerst: op fase 1 en vandaag aan de beurt, ook als ze er al
+   stonden. Alles komt uit de kosten en de zetten van het potje; er loopt geen zoektocht. */
+function bewaarHerkansing(st) {
+  const S = session.S;
+  if (!eindeTelt(st.reason, S.hist.length)) return;
+  const merk = rankLessons(Object.keys(session.kosten).map(k => ({ ply: +k, r: session.kosten[k] }))).slice(0, 3);
+  const T = newGame(), voor = {};
+  for (let ply = 0; ply < S.hist.length; ply++) {
+    if (merk.some(x => x.ply === ply)) voor[ply] = positionKey(T);
+    makeMove(T, S.hist[ply].m);
+  }
+  const nieuw = [];
+  for (const x of merk) {
+    /* twee gemarkeerde zetten in dezelfde stelling: de duurste telt */
+    if (!nieuw.some(p => p.fen === voor[x.ply])) nieuw.push({ fen: voor[x.ply], zet: x.r.z, best: x.r.b, punten: x.r.punten.verschil, fase: 1, dag: todayStr() });
+  }
+  if (nieuw.length) schrijfHerkansing(nieuw.concat(leesHerkansing().filter(p => !nieuw.some(y => y.fen === p.fen))));
+}
 
 /* Lukt bewaren niet, dan blijft het laatst bewaarde staan: liever een zet
    terug dan een potje kwijt. De melding zegt waar het dan staat. */
@@ -7641,15 +7719,6 @@ function commitKid(m) {
   });
 }
 
-/* Het moment van de zet die het kind net deed, terwijl Turbo nadenkt: zo wacht de zet zelf
-   niet op de rekensom (tot 0,3 s onder een zes keer tragere processor) */
-function bewaarMoment(S) {
-  const u = S.hist[S.hist.length - 1];
-  if (!u || S.turn !== 'b') return;
-  unmakeMove(S);
-  (session.momenten = session.momenten || {})[S.hist.length] = { zet: moveKey(u.m), moment: momentVan(S, u.m) };
-  makeMove(S, u.m);
-}
 /* De laatste zet van het kind krijgt zijn kosten, gemeten in de stelling ervoor, als hij ze nog niet heeft; altijd op het
    echte bord, nooit op de kopie van de Denkwolk. Zegt of er gemeten is. */
 function meetZet() {
@@ -7694,7 +7763,6 @@ function turboTurn() {
     if (!session || session.kind !== 'game' || session.over) return;
     /* eerst de kosten van de zet van het kind, meteen bewaard: een herlading verliest ze dan nooit */
     if (meetZet()) bewaarPotje();
-    bewaarMoment(S);
     const keuze = {}, m = turboZet(S, session.sterkte, undefined, undefined, keuze);
     if (!m) { const st = gameStatus(S); if (st.over) endGame(st); return; }
     session.turboHoe = keuze.hoe || null;
@@ -7852,8 +7920,7 @@ function neemTerug(n, zin) {
   const S = session.S;
   for (let i = 0; i < n; i++) unmakeMove(S);
   session.laatsteVraag = null;
-  /* een moment en kosten horen bij een zet in de geschiedenis: een teruggenomen zet neemt ze mee */
-  for (const k in session.momenten || {}) if (+k >= S.hist.length) delete session.momenten[k];
+  /* kosten horen bij een zet in de geschiedenis: een teruggenomen zet neemt ze mee */
   for (const k in session.kosten || {}) if (+k >= S.hist.length) delete session.kosten[k];
   if (session.herhaalGezegd != null) session.herhaalGezegd = Math.min(session.herhaalGezegd, S.hist.length) || null;
   bewaarPotje();
@@ -8146,81 +8213,99 @@ function eindeTerwijlWeg(st, weg, fid, naam, nieuw, oud, week) {
       nieuwPotjeTekenen();
     });
 }
-/* Het moment van een zet van het kind, met de namen die de eindkaart nodig heeft. */
-function momentVan(S, m) {
-  const k = moveMoment(S, m);
-  if (!k) return null;
+/* wie aan zet was voor halve zet p van het potje S */
+function kantBij(S, p) { return (S.hist.length - p) % 2 === 0 ? S.turn : other(S.turn); }
+/* de bewaarde kosten van halve zet p, alleen als ze bij de zet horen die er staat, zoals meten en lezen ook kijken */
+function kostBij(S, p) {
+  const r = (session.kosten || {})[p];
+  return r && S.hist[p] && r.z === moveKey(S.hist[p].m) ? r : null;
+}
+/* De les van de zet op halve zet ply van het potje S, uit zijn bewaarde kosten r: wat lessonKind zegt op het bord voor
+   die zet, of Turbo het gebruikte en of het kind terugsloeg, en de namen die de zin nodig heeft. */
+function lesVan(S, ply, r) {
+  const terug = [];
+  while (S.hist.length > ply) { terug.push(S.hist[S.hist.length - 1].m); unmakeMove(S); }
+  const m = terug[terug.length - 1], k = lessonKind(S, m, r);
+  const naam = x => moveNameNL(S, legalMoves(S).find(y => moveKey(y) === x));
   k.stuk = NAME_NL[S.board[m.from].toLowerCase()];
   k.naar = alg(m.to);
-  if (isCapture(S, m)) k.geslagen = NAME_NL[(S.board[m.flags === 'e' ? m.to - 16 : m.to] || 'p').toLowerCase()];
-  if (k.kind === 'gemist' && k.mateWith) k.matNaam = moveNameNL(S, legalMoves(S).find(x => moveKey(x) === k.mateWith));
-  if (k.kind === 'goed' && k.pattern) {
-    const info = patternsAfterMove(S, m);
-    makeMove(S, m);
-    if (info.fork.length >= 2) k.doelen = info.fork.map(t => NAME_NL[S.board[t].toLowerCase()]);
-    unmakeMove(S);
-  }
-  if (k.punish) {
-    makeMove(S, m);
-    const p = legalMoves(S).find(x => moveKey(x) === k.punish);
-    if (p) {
-      k.strafNaam = moveNameNL(S, p);
-      const info = patternsAfterMove(S, p);
-      k.truc = info.fork.length >= 2 ? 'vork' : info.pin ? 'penning' : info.skewer ? 'spies' : info.discovered.length ? 'aftrekaanval' : null;
-      if (info.fork.length >= 2) {
-        makeMove(S, p);
-        k.stukTurbo = NAME_NL[S.board[p.to].toLowerCase()];
-        k.doelen = info.fork.map(t => NAME_NL[S.board[t].toLowerCase()]);
-        unmakeMove(S);
-      }
-    }
-    unmakeMove(S);
-  }
+  if (isCapture(S, m)) k.geslagen = NAME_NL[(S.board[slagVeld(S, m)] || 'p').toLowerCase()];
+  k.bestNaam = naam(k.best);
+  if (k.mateWith) k.matNaam = naam(k.mateWith);
+  const antwoord = terug[terug.length - 2];
+  makeMove(S, m);
+  if (k.punish) k.strafNaam = naam(k.punish);
+  const door = antwoord ? NAME_NL[S.board[antwoord.from].toLowerCase()] : null;
+  unmakeMove(S);
+  terug.reverse().forEach(x => makeMove(S, x));
+  k.used = lessonUsed(k, S);
+  k.terug = lessonTerug(k, S);
+  /* wat Turbo in het potje deed, zegt het potje: sloeg hij het stuk, dan noemt de zin het stuk waarmee hij het deed */
+  if (k.kind === 'slag' && k.used) k.by = door;
   return k;
 }
-/* Het sleutelmoment van het potje: de momenten zijn per zet van het kind berekend terwijl Turbo
-   nadenkt; wat ontbreekt, zoals de zetten van een hervat potje, nu. Nagespeeld op een eigen bord
-   vanaf de beginstand, waar elk potje tegen Turbo begint. */
+/* De les van het potje: de duurste zet van het kind van minstens 2,00 uit de bewaarde kosten (rankLessons); er wordt
+   niets opnieuw gemeten. Zonder les de beste zet van het kind ("Dit was een topzet"), maar alleen als die hoogstens 0,50
+   kostte; een zet die mat zette, kost niets. Anders null. */
 function sleutelMoment(S) {
-  const T = newGame(), bekend = session.momenten || {};
-  for (const u of S.hist) {
-    const m = legalMoves(T).find(x => sameMove(x, u.m));
-    if (!m) return null;
-    makeMove(T, m);
-  }
-  return keyMoment(T, (B, m) => { const b = bekend[B.hist.length]; return b && b.zet === moveKey(m) ? b.moment : momentVan(B, m); });
+  const zetten = [];
+  for (let p = 0; p < S.hist.length; p++) if (kantBij(S, p) === 'w' && kostBij(S, p)) zetten.push({ ply: p, r: kostBij(S, p) });
+  const les = rankLessons(zetten)[0];
+  if (les) return lesVan(S, les.ply, les.r);
+  const kan = new Set(zetten.filter(x => lessonCost(x.r.s, x.r.e).cost <= LES_TOP).map(x => x.ply)), n = S.hist.length;
+  if (n && kantBij(S, n - 1) === 'w' && gameEnd(S).reason === 'mat') kan.add(n - 1);
+  const top = kan.size ? topMove(S) : null;
+  return top && kan.has(top.ply) ? top : null;
 }
-/* Per soort moment de samenvatting waarmee het leermoment begint, en wat het kind de volgende keer kan nakijken, waarmee
-   het eindigt. Een verlies dat Turbo niet gebruikte, zegt wat hij had kunnen doen; geen moment: netjes gespeeld, op de
-   kaart zelf. */
+/* Zonder les en zonder topzet zegt de kaart dat er geen grote fout was, maar alleen als elke zet van het kind zijn
+   kosten heeft (een zet die mat zette heeft ze niet nodig): over een zet zonder kosten weet de app niets. */
+function geenLesZin(S, st) {
+  let zetten = 0;
+  for (let p = 0; p < S.hist.length; p++) {
+    if (kantBij(S, p) !== 'w') continue;
+    zetten++;
+    const mat = p === S.hist.length - 1 && st.reason === 'mat' && st.result === 'w';
+    if (!mat && !kostBij(S, p)) return '';
+  }
+  if (!zetten) return '';
+  return st.result === 'b' ? 'Ik zag geen grote fout: het ging in kleine stapjes mis.' : 'Netjes gespeeld: ik zag geen grote fout.';
+}
+const REMISE_ZIN = { pat: 'na je zet stond ik pat. Dat is remise.', herhaling: 'na je zet stond dezelfde stelling er voor de derde keer. Dat is remise.',
+  '50': 'dat was de vijftigste zet zonder slaan of pionzet. Dat is remise.', materiaal: 'na je zet hadden we te weinig stukken om mat te zetten. Dat is remise.' };
+/* Per soort les de zin, met "Zet N: " ervoor (tekst) en zonder voor de stap die hem zegt (zin), en wat het kind de
+   volgende keer kan nakijken. "kon" waar Turbo het in het potje niet deed. Getallen zijn punten: de waarde van het stuk
+   dat genoemd wordt, of het verlies waar de zin zegt wat het kind kwijt was. Een topzet houdt zijn zin. */
 function momentTekst(k) {
-  if (!k) return { tekst: 'Netjes gespeeld: je gaf geen stuk weg.' };
-  const zet = 'Zet ' + k.moveNo + ': ', pt = p => ptsNL(p * 100);
-  const verlies = ptsNL(k.verlies >= 100 ? k.verlies : k.loss);
-  const pakte = () => k.used ? ', en ik pakte ' + hemVan(k.piece) + ' (' + pt(k.points) + ').' : '. Ik had ' + hemVan(k.piece) + ' kunnen pakken (' + pt(k.points) + ').';
-  switch (k.kind) {
-    case 'hang':
-      if (k.self) return { tekst: zet + 'je ' + k.piece + ' ging naar ' + k.sq + '. Daar stond ' + hijVan(k.piece) + ' onbeschermd' + pakte(),
-        volgende: 'Volgende keer: kijk of je stuk daar gedekt is.' };
-      if (k.defender) return { tekst: zet + 'je ' + k.stuk + ' ging naar ' + k.naar + '. Toen dekte niemand je ' + k.piece + ' op ' + k.sq + ' meer' + pakte(),
-        volgende: 'Volgende keer: kijk wat je stuk nog dekte, voor je het wegzet.' };
-      return { tekst: zet + 'je ' + k.piece + ' op ' + k.sq + ' stond onbeschermd' + pakte(), volgende: 'Volgende keer: kijk voor elke zet welke stukken van jou aangevallen worden.' };
-    case 'truc': return { tekst: zet + 'na je zet kon ik een ' + k.truc + ' zetten.' + (!k.used ? ' Ik zag het niet.' :
-      k.doelen && k.doelen.length >= 2 ? ' Mijn ' + k.stukTurbo + ' viel je ' + k.doelen[0] + ' en je ' + k.doelen[1] + ' tegelijk aan.' : ''),
-      volgende: 'Volgende keer: kijk wat ik na je zet kan aanvallen.' };
-    case 'slag': return { tekst: zet + 'je ' + k.piece + ' op ' + k.sq + ' kon ik slaan met mijn ' + k.by + '.' +
-      (!k.used ? ' Dat had je ' + verlies + ' gekost.' : k.terug ? ' Na het terugslaan was je ' + verlies + ' kwijt.' : ' Ook met terugslaan was je ' + verlies + ' kwijt.'),
-      volgende: 'Volgende keer: tel eerst wie er terug kan slaan.' };
-    case 'mat': return { tekst: zet + 'na je zet kon ik mat zetten, met ' + k.strafNaam + '.', volgende: 'Volgende keer: kijk eerst of ik schaak kan geven.' };
-    case 'ruil': return { tekst: zet + 'je sloeg ' + hetNaam(k.geslagen || 'pion') + ' op ' + k.sq + ', maar die was gedekt.' +
-      (k.used ? ' Na het terugslaan was je ' + verlies + ' kwijt.' : ' Ik had kunnen terugslaan.'), volgende: 'Volgende keer: tel eerst wie er terug kan slaan.' };
-    case 'gemist': return k.mateWith ? { tekst: zet + 'je kon mij schaakmat zetten met ' + k.matNaam + '.', volgende: 'Volgende keer: kijk eerst of jij schaak kunt geven.' } :
-      { tekst: zet + 'je kon mijn ' + k.piece + ' op ' + k.sq + ' pakken. Dat had je ' + ptsNL(k.winst >= 100 ? k.winst : k.loss) + ' opgeleverd.',
-        volgende: 'Volgende keer: kijk eerst wat jij kunt pakken.' };
-    case 'goed': return { tekst: k.doelen && k.doelen.length >= 2 ?
-      zet + 'je ' + k.stuk + ' viel mijn ' + k.doelen[0] + ' en mijn ' + k.doelen[1] + ' tegelijk aan. Een echte vork!' :
-      k.piece ? zet + 'je pakte mijn ' + k.piece + ' (' + ptsNL(k.winst) + '). Goed gezien!' : zet + 'je won ' + ptsNL(k.winst >= 100 ? k.winst : k.gain) + '. Goed gezien!' };
-    default: return { tekst: 'Netjes gespeeld: je gaf geen stuk weg.' };
+  const pt = p => ptsNL(p * 100), wat = lesZin(k);
+  return { tekst: 'Zet ' + k.moveNo + ': ' + wat[0], zin: hoofd(wat[0]), volgende: wat[1] && 'Volgende keer: ' + wat[1] };
+  function lesZin(k) {
+    const pakte = () => k.used ? ', en ik pakte ' + hemVan(k.piece) + ' (' + pt(k.points) + ').' : '. Ik had ' + hemVan(k.piece) + ' kunnen pakken (' + pt(k.points) + ').';
+    const d = k.doelen || [], mijn = 'Mijn ' + k.stukTurbo + (k.used ? ' viel ' : ' kon ');
+    switch (k.kind) {
+      case 'hang':
+        if (k.self) return ['je ' + k.piece + ' ging naar ' + k.sq + '. Daar stond ' + hijVan(k.piece) + ' onbeschermd' + pakte(), 'kijk of je stuk daar gedekt is.'];
+        if (k.defender) return ['je ' + k.stuk + ' ging naar ' + k.naar + '. Toen dekte niemand je ' + k.piece + ' op ' + k.sq + ' meer' + pakte(),
+          'kijk wat je stuk nog dekte, voor je het wegzet.'];
+        return ['je ' + k.piece + ' op ' + k.sq + ' stond onbeschermd' + pakte(), 'kijk voor elke zet welke stukken van jou aangevallen worden.'];
+      case 'truc': return ['na je zet kon ik een ' + k.truc + ' zetten. ' + (k.truc === 'vork' ? mijn + 'je ' + d[0] + ' en je ' + d[1] + ' tegelijk aan' + (k.used ? '' : 'vallen') :
+        k.truc === 'aftrekaanval' ? mijn + 'ineens je ' + d[0] + ' aan' + (k.used ? '' : 'vallen') : mijn + 'je ' + d[0] + (k.used ? ' aan' : ' aanvallen') + ', met je ' + d[1] + ' erachter') + '.',
+        'kijk wat ik na je zet kan aanvallen.'];
+      case 'slag': return ['je ' + k.piece + ' op ' + k.sq + ' kon ik slaan met mijn ' + k.by + '.' + (!k.used ? ' Dat had je ' + ptsNL(k.verlies) + ' gekost.' :
+        k.terug ? ' Na het terugslaan was je ' + ptsNL(k.verlies) + ' kwijt.' : ' Ook met terugslaan was je ' + ptsNL(k.verlies) + ' kwijt.'), 'tel eerst wie er terug kan slaan.'];
+      case 'mat': return [k.matIn > 1 ? 'na je zet kon ik in ' + k.matIn + ' zetten mat zetten, te beginnen met ' + k.strafNaam + '.' : 'na je zet kon ik mat zetten, met ' + k.strafNaam + '.',
+        'kijk eerst of ik schaak kan geven.'];
+      case 'ruil': return ['je sloeg ' + hetNaam(k.geslagen || 'pion') + ' op ' + k.sq + ', maar ' + (k.geslagen === 'paard' ? 'dat' : 'die') + ' was gedekt.' +
+        (k.used ? ' Na het terugslaan was je ' + ptsNL(k.verlies) + ' kwijt.' : ' Ik had kunnen terugslaan.'), 'tel eerst wie er terug kan slaan.'];
+      case 'gemist': return k.mateWith ? [k.matIn > 1 ? 'je kon mij in ' + k.matIn + ' zetten schaakmat zetten, te beginnen met ' + k.matNaam + '.' :
+        'je kon mij schaakmat zetten met ' + k.matNaam + '.', 'kijk eerst of jij schaak kunt geven.'] :
+        ['je kon mijn ' + k.piece + ' op ' + k.sq + ' pakken. Dat had je ' + ptsNL(k.winst) + ' opgeleverd.', 'kijk eerst wat jij kunt pakken.'];
+      case 'verlies': return ['na je zet kon ik ' + ptsNL(k.verlies) + ' van je winnen.', 'kijk wat ik na je zet kan aanvallen.'];
+      case 'beter': return ['je kon ' + ptsNL(k.winst) + ' winnen. Zo: ' + zetB(k.bestNaam), 'kijk eerst wat jij kunt winnen.'];
+      case 'remise': return [k.punish ? 'na je zet kon ik remise maken.' : REMISE_ZIN[k.reden], 'sta je voor, kijk dan of je zet geen remise geeft.'];
+      case 'stil': return ['hier had je een betere zet.', 'kijk voor je zet wat ik daarna kan doen.'];
+      default: return [d.length >= 2 ? 'je ' + k.stuk + ' viel mijn ' + d[0] + ' en mijn ' + d[1] + ' tegelijk aan. Een echte vork!' :
+        k.piece ? 'je pakte mijn ' + k.piece + ' (' + ptsNL(k.winst) + '). Goed gezien!' : 'je won ' + ptsNL(k.winst >= 100 ? k.winst : k.gain) + '. Goed gezien!'];
+    }
   }
 }
 /* Een potje tegen Turbo telt bij zijn eerste einde dat telt. Het merk session.geteld, dat met het potje bewaard wordt,
@@ -8313,6 +8398,7 @@ function endGame(st, stil) {
   if (st.reason !== 'mat') meetZet();
   const eerder = session.geteld, tel = turboEindeTelt(st) ? telTurboEinde(st) : null;
   bewaarKlaar(st);
+  bewaarHerkansing(st);
   let h, p;
   if (st.result === 'w') {
     h = 'Gewonnen!';
@@ -8332,12 +8418,12 @@ function endGame(st, stil) {
   if (stil) return;
   const xpRegel = eerder ? '<p>Dit potje telde de eerste keer al.' + (eerder.xp ? ' Die ' + eerder.xp + '\u00a0XP heb je nog!' : '') + '</p>' :
     tel ? '<p class="ek-xp">+' + tel.xp + '\u00a0XP</p>' : '<p>Dit potje telt niet mee: het was korter dan tien zetten.</p>';
-  const stap = session.sterkte, km = sleutelMoment(session.S), mt = momentTekst(km);
+  const stap = session.sterkte, km = sleutelMoment(session.S), mt = km && momentTekst(km), geen = km ? '' : geenLesZin(session.S, st);
   later(() => {
     say((tel && tel.moe) || h);
     toonEindkaart('<div class="ek-turbo">🐢</div><h2>' + h + '</h2><p>' + p + '</p>' +
-      '<div class="ek-moment">' + (km ? '<button class="btn plain" id="ekMoment">' +
-        (km.kind === 'goed' ? '👀 Dit was een topzet' : '👀 Leermoment') + '</button>' : '<p>' + mt.tekst + '</p>') + '</div>' +
+      (km || geen ? '<div class="ek-moment">' + (km ? '<button class="btn plain" id="ekMoment">' +
+        (km.kind === 'goed' ? '👀 Dit was een topzet' : '👀 Leermoment') + '</button>' : '<p>' + geen + '</p>') + '</div>' : '') +
       xpRegel + '<!--trofeeen-->' +
       '<div class="ek-btns twee"><button class="btn sun" id="mAgain">Revanche! 🔁</button>' +
       '<button class="btn plain" id="mHome">🏠 Naar huis</button></div>', () => {
@@ -8540,25 +8626,21 @@ function sluitEindkaart() {
    zolang Uitslag het terugzet zoals het eindigde. Een zetnaam ontstaat pas als het bord op zijn stap staat, zodat elke
    zin klopt met het bord. */
 let momentLoop = null;
+/* De stappen van een les. In elke stap spreken de zin en de pijl over dezelfde zet: eerst de zet van het kind (geel), dan
+   bij een kans de betere zet (groen) en bij een verlies het antwoord van Turbo (rood) op het bord na de zet, wat hij deed
+   als hij het gebruikte; een zet die zelf het potje beëindigde, heeft geen antwoord. Bij een verlies daarna de betere zet,
+   en altijd als laatste de regel voor de volgende keer, zonder pijl. De topzet laat de zet zien en speelt hem. */
 function momentStappen(k, mt, zetten) {
-  const zet = zetten[k.ply], antwoord = zetten[k.ply + 1];
-  const opBord = sleutel => legalMoves(session.S).find(x => moveKey(x) === sleutel);
-  const eerste = { ply: k.ply, pijl: () => [zet, k.kind === 'goed' ? 'a-leaf' : 'a-sun'], zin: () => mt.tekst };
-  const volgende = st => ({ ply: st.ply, pijl: st.pijl, zin: () => mt.volgende });
-  /* de samenvatting zegt al wat de beste zet opleverde, en wat een gemiste kans had opgeleverd */
-  if (k.kind === 'goed') return [eerste, { ply: k.ply + 1, speel: zet, zin: () => mt.tekst }];
-  if (k.kind === 'gemist') {
-    const kans = { ply: k.ply, pijl: () => [opBord(k.mateWith || k.with), 'a-leaf'],
-      zin: () => 'Dit kon ook: ' + zetB(moveNameNL(session.S, opBord(k.mateWith || k.with))) };
-    return [eerste, kans, volgende(kans)];
-  }
-  if (k.used) {
-    return [eerste, { ply: k.ply + 1, speel: zet, pijl: () => [antwoord, 'a-coral'], zin: () => 'Toen speelde ik ' + zetB(moveNameNL(session.S, antwoord)) },
-      { ply: k.ply + 2, speel: antwoord, zin: () => mt.volgende }];
-  }
-  const kon = { ply: k.ply + 1, speel: zet, pijl: () => [opBord(k.punish), 'a-coral'],
-    zin: () => 'Dit had ik kunnen spelen: ' + zetB(moveNameNL(session.S, opBord(k.punish))) };
-  return [eerste, kon, volgende(kon)];
+  const zet = zetten[k.ply];
+  const opBord = sleutel => legalMoves(session.S).find(x => moveKey(x) === sleutel) || null;
+  if (k.kind === 'goed') return [{ ply: k.ply, pijl: () => [zet, 'a-leaf'], zin: () => mt.tekst }, { ply: k.ply + 1, speel: zet, zin: () => mt.tekst }];
+  const gespeeld = { ply: k.ply, pijl: () => [zet, 'a-sun'], zin: () => 'Zet ' + k.moveNo + ', jouw zet: ' + zetB(moveNameNL(session.S, zet)) };
+  const beter = { ply: k.ply, pijl: () => [opBord(k.best), 'a-leaf'], zin: () => 'Beter was: ' + zetB(moveNameNL(session.S, opBord(k.best))) };
+  const regel = { ply: k.ply, zin: () => mt.volgende };
+  if (k.kind === 'stil') return [gespeeld, beter, regel];
+  if (k.kind === 'gemist' || k.kind === 'beter') return [gespeeld, { ply: k.ply, pijl: () => [opBord(k.best), 'a-leaf'], zin: () => mt.zin }, regel];
+  const antwoord = !k.punish ? null : k.used ? () => [zetten[k.ply + 1], 'a-coral'] : () => [opBord(k.punish), 'a-coral'];
+  return [gespeeld, { ply: k.ply + 1, speel: zet, pijl: antwoord, zin: () => mt.zin }, beter, regel];
 }
 function bekijkMoment(k, mt) {
   const zetten = session.S.hist.map(u => u.m);
@@ -8579,7 +8661,7 @@ function momentStap(i) {
   const toon = () => {
     const S = session.S, p = st.pijl && st.pijl();
     nieuweStand(S);
-    BD.arrows = p ? [{ from: p[0].from, to: p[0].to, cls: p[1] }] : [];
+    BD.arrows = p && p[0] ? [{ from: p[0].from, to: p[0].to, cls: p[1] }] : [];
     renderBoard();
     updateTrays();
     say(st.zin());
@@ -9050,6 +9132,7 @@ function confirmReset() {
         opslag(POTJE_KEY, null);
         opslag(RONDJES_KEY, null);
         opslag(KLAAR_KEY, null);
+        opslag(HERKANSING_KEY, null);
         opslag(TRUC_PLEK_KEY, null);
         opslag(STAP_KEY, null);
         trucPlekNu = null;

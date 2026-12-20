@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -1172,9 +1172,8 @@ for (const [W, H] of [[360, 640], [375, 647], [375, 553], [1024, 748]]) {
 }
 
 /* het leermoment bekijken: de knop past op de kaart, en bij elke stap staat het hele bord op zijn plek, past de zin in de
-   strook en staan de twee knoppen onder het bord in beeld; ook de langste samenvattingen, regels voor de volgende keer
-   en zinnen van stap 2 passen. Hier loopt de animatie van een zet echt, dus ook een tweede tik op Verder en Uitslag
-   midden in een zet. */
+   strook en staan de twee knoppen onder het bord in beeld. Hier loopt de animatie van een zet echt, dus ook een tweede
+   tik op Verder en Uitslag midden in een zet. De zetten van het kind krijgen hun kosten zoals tijdens een potje. */
 for (const [W, H] of KLEIN) {
   const n = '[2.10] ' + W + 'x' + H + ': het leermoment bekijken: de knop op de kaart en bij elke stap het bord, de zin en de knoppen in beeld, zonder scrollen';
   GEVALLEN.push({ regels: [n], code: `
@@ -1182,8 +1181,10 @@ for (const [W, H] of KLEIN) {
       await vers(${W}, ${H});
       await startPotje();
       const voor = await rect('#board');
-      await page.evaluate(() => { const S = session.S;
-        for (const k of ['e2e4', 'f7f6', 'f1a6', 'b7a6', 'd2d4', 'g7g5', 'd1h5']) makeMove(S, legalMoves(S).find(x => moveKey(x) === k));
+      await page.evaluate(() => { const S = session.S, zetten = ['e2e4', 'f7f6', 'f1a6', 'b7a6', 'd2d4', 'g7g5', 'd1h5'];
+        zetten.forEach((k, i) => { const m = legalMoves(S).find(x => moveKey(x) === k);
+          if (S.turn === 'w' && i < zetten.length - 1) session.kosten[S.hist.length] = kostVan(moveCost(S, m));
+          makeMove(S, m); });
         renderBoard();
         endGame({ over: true, result: 'w', reason: 'mat' }); });
       await page.waitForTimeout(1600);
@@ -1200,30 +1201,17 @@ for (const [W, H] of KLEIN) {
       check(n, 'Leermoment op de kaart, in beeld en minstens 44 hoog', !!bz && binnen(bz, ${W}, ${H}) && bz.h >= 44);
       check(n, 'niets scrolt in de kaart', await page.evaluate(() => { const e = document.getElementById('eindkaart'); return e.scrollHeight <= e.clientHeight + 1; }));
       await tik('#eindkaart .btn', 'Leermoment');
-      for (let stap = 1; stap <= 3; stap++) {
+      for (let stap = 1; stap <= 4; stap++) {
         await page.waitForTimeout(stap === 1 ? 300 : 1500);
         await foto('2.10-${W}x${H}-stap' + stap);
         const bord = await rect('#board');
         check(n, 'stap ' + stap + ': het hele bord in beeld en op zijn plek', binnen(bord, ${W}, ${H}) && gelijk(voor, bord));
         check(n, 'stap ' + stap + ': de zin past heel in de strook', await strookPast());
-        const eerste = await knopIn('#actionRow .btn', stap < 3 ? 'Verder' : 'Nog eens'), ui = await knopIn('#actionRow .btn', 'Uitslag');
+        const eerste = await knopIn('#actionRow .btn', stap < 4 ? 'Verder' : 'Nog eens'), ui = await knopIn('#actionRow .btn', 'Uitslag');
         check(n, 'stap ' + stap + ': beide knoppen onder het bord in beeld en minstens 44 hoog', !!eerste && !!ui && [eerste, ui].every(x => binnen(x, ${W}, ${H}) && x.h >= 44));
         check(n, 'stap ' + stap + ': niets scrolt', !(await scrolt()));
-        if (stap < 3) await tik('#actionRow .btn', 'Verder');
+        if (stap < 4) await tik('#actionRow .btn', 'Verder');
       }
-      const lang = await page.evaluate(momenten => {
-        const zinnen = ['Dit had ik kunnen spelen: <b>Pion b2 → a1, slaat toren, promotie</b>.',
-          'Dit kon ook: <b>Pion b7 → a8, slaat toren, promotie</b>.',
-          momentTekst({ kind: 'truc', moveNo: 23, truc: 'aftrekaanval', used: true }).tekst,
-          momentTekst({ kind: 'truc', moveNo: 23, truc: 'vork', used: true, doelen: ['toren', 'dame'], stukTurbo: 'paard' }).tekst,
-          momentTekst({ kind: 'slag', moveNo: 23, piece: 'dame', sq: 'e5', by: 'paard', verlies: 600, loss: 600, used: true, terug: false }).tekst,
-          momentTekst({ kind: 'gemist', moveNo: 23, mateWith: 'b7a8', matNaam: 'Pion b7 → a8, slaat toren, promotie' }).tekst];
-        for (const m of momenten) zinnen.push(momentTekst(m[1]).tekst, momentTekst(m[1]).volgende);
-        const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
-        return zinnen.map(p => { say(p); return { p, past: st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; });
-      }, ${JSON.stringify(LANGSTE_MOMENTEN)});
-      check(n, 'testopzet: tien zinnen', lang.length === 10);
-      for (const x of lang) check(n, 'past heel in de strook: ' + x.p, x.past);
       const stand = () => page.evaluate(() => ({ zetten: session.S.hist.length, strook: document.getElementById('bubble').textContent, pijlen: BD.arrows.length,
         kaart: !!document.getElementById('eindkaart').getClientRects().length, geesten: document.querySelectorAll('.ghost').length }));
       await tik('#actionRow .btn', 'Uitslag');
@@ -1238,13 +1226,107 @@ for (const [W, H] of KLEIN) {
       check(n, 'twee tikken op Verder: één stuk vliegt (' + vliegend + ')', vliegend === 1);
       await page.waitForTimeout(1500);
       const twee = await stand();
-      check(n, 'en de zet staat één keer, bij stap 2 (' + twee.zetten + ', ' + twee.strook + ')', twee.zetten === 3 && /^Toen speelde ik /.test(twee.strook) && twee.geesten === 0);
+      check(n, 'en de zet staat één keer, bij stap 2 (' + twee.zetten + ', ' + twee.strook + ')', twee.zetten === 3 && /^Je loper ging naar a6/.test(twee.strook) && twee.geesten === 0);
+      await tik('#actionRow .btn', 'Uitslag');
+      await page.waitForTimeout(300);
+      await tik('#eindkaart .btn', 'Leermoment');
+      await page.waitForTimeout(300);
       await page.evaluate(() => { [...document.querySelectorAll('#actionRow .btn')].find(x => x.textContent.includes('Verder')).click();
         [...document.querySelectorAll('#actionRow .btn')].find(x => x.textContent.includes('Uitslag')).click(); });
       await page.waitForTimeout(1500);
       const midden = await stand();
       check(n, 'Uitslag midden in een zet: de zet valt weg en de kaart staat op het bord zoals het eindigde (' + midden.zetten + ')',
         midden.kaart && midden.zetten === 7 && midden.strook === 'Gewonnen!' && midden.pijlen === 0 && midden.geesten === 0);` });
+}
+
+/* De langste zin van elke soort les (die zegt de strook bij stap 2) en van elke stap: jouw zet, de betere zet en de regel
+   voor de volgende keer, met de langste zetnaam die er is en getallen van twee cijfers. Gemeten in de strook terwijl het
+   leermoment openstaat. */
+const LANGE_ZET = 'Pion b7 → a8, slaat toren, promotie';
+const LANGSTE_LESSEN = LANGSTE_MOMENTEN.map(x => x[1]).concat([
+  { kind: 'hang', moveNo: 123, stuk: 'loper', naar: 'f4', defender: 'loper', piece: 'paard', sq: 'e5', points: 3, used: false },
+  { kind: 'hang', moveNo: 123, self: true, piece: 'paard', sq: 'e5', points: 3, used: false },
+  { kind: 'mat', moveNo: 123, matIn: 1, strafNaam: LANGE_ZET }, { kind: 'mat', moveNo: 123, matIn: 3, strafNaam: LANGE_ZET },
+  { kind: 'remise', moveNo: 123, reden: 'pat', punish: null }, { kind: 'remise', moveNo: 123, reden: 'herhaling', punish: null },
+  { kind: 'remise', moveNo: 123, reden: '50', punish: null }, { kind: 'remise', moveNo: 123, reden: 'materiaal', punish: null },
+  { kind: 'remise', moveNo: 123, reden: 'pat', punish: 'a1f1' },
+  { kind: 'gemist', moveNo: 123, mateWith: 'b7a8', matIn: 1, matNaam: LANGE_ZET }, { kind: 'gemist', moveNo: 123, mateWith: 'b7a8', matIn: 3, matNaam: LANGE_ZET },
+  { kind: 'gemist', moveNo: 123, piece: 'paard', sq: 'e5', winst: 1200 },
+  { kind: 'ruil', moveNo: 123, geslagen: 'paard', sq: 'e5', verlies: 1200, used: true }, { kind: 'ruil', moveNo: 123, geslagen: 'paard', sq: 'e5', verlies: 1200, used: false },
+  { kind: 'slag', moveNo: 123, piece: 'paard', sq: 'e5', by: 'paard', verlies: 1200, used: true, terug: false },
+  { kind: 'slag', moveNo: 123, piece: 'paard', sq: 'e5', by: 'paard', verlies: 1200, used: false },
+  { kind: 'verlies', moveNo: 123, verlies: 1200 }, { kind: 'beter', moveNo: 123, winst: 1200, bestNaam: LANGE_ZET }, { kind: 'stil', moveNo: 123 },
+  { kind: 'goed', moveNo: 123, stuk: 'paard', doelen: ['koning', 'toren'], pattern: true }]).concat(
+  ...[true, false].map(used => [
+    { kind: 'truc', moveNo: 123, truc: 'vork', stukTurbo: 'koning', doelen: ['toren', 'paard'], used },
+    { kind: 'truc', moveNo: 123, truc: 'penning', stukTurbo: 'toren', doelen: ['paard', 'koning'], used },
+    { kind: 'truc', moveNo: 123, truc: 'spies', stukTurbo: 'loper', doelen: ['koning', 'toren'], used },
+    { kind: 'truc', moveNo: 123, truc: 'aftrekaanval', stukTurbo: 'toren', doelen: ['paard'], used }]));
+for (const [W, H] of KLEIN) {
+  const n = '[7.4.10] ' + W + 'x' + H + ': de langste zin van elke soort les en van elke stap past heel in de strook';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H});
+      await startPotje();
+      await page.evaluate(() => { const S = session.S;
+        ['e2e4', 'f7f6', 'f1a6', 'b7a6'].forEach(k => { const m = legalMoves(S).find(x => moveKey(x) === k);
+          if (S.turn === 'w') session.kosten[S.hist.length] = kostVan(moveCost(S, m));
+          makeMove(S, m); });
+        renderBoard();
+        endGame({ over: true, result: 'b', reason: 'opgave' }); });
+      await page.waitForTimeout(1600);
+      await klikTekst(/Leermoment/);
+      await page.waitForTimeout(300);
+      check(n, 'testopzet: het leermoment staat open', await page.evaluate(() => !!momentLoop));
+      const uit = await page.evaluate(([lessen, zet]) => {
+        const zinnen = ['Zet 123, jouw zet: <b>' + zet + '</b>.', 'Beter was: <b>' + zet + '</b>.'];
+        for (const k of lessen) { const t = momentTekst(k); zinnen.push(k.kind === 'goed' ? t.tekst : t.zin); if (t.volgende) zinnen.push(t.volgende); }
+        const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return zinnen.map(p => { say(p); return { p, past: !/undefined/.test(p) && st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; });
+      }, [${JSON.stringify(LANGSTE_LESSEN)}, ${JSON.stringify(LANGE_ZET)}]);
+      check(n, 'testopzet: een zin voor elke stap en elke soort (' + uit.length + ')', uit.length >= 60);
+      for (const x of uit) check(n, 'past heel in de strook: ' + x.p, x.past);` });
+}
+
+/* de volste eindkaart van een potje zonder les waarin elke zet kosten heeft, met elk van de twee zinnen: drie nieuwe
+   trofeeën, een nieuw level, en na een winst Turbo die moe is */
+for (const [W, H] of [[375, 553], [360, 640], [375, 647]]) {
+  const n = '[7.4.11] ' + W + 'x' + H + ': de volste eindkaart zonder les past met elk van de twee zinnen, zonder scrollen, en het bord blijft staan';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      for (const [uitslag, zin] of [[{ over: true, result: 'w', reason: 'mat' }, 'Netjes gespeeld: ik zag geen grote fout.'],
+        [{ over: true, result: 'b', reason: 'opgave' }, 'Ik zag geen grote fout: het ging in kleine stapjes mis.']]) {
+      await vers(${W}, ${H});
+      await startPotje();
+      const voor = await rect('#board');
+      await page.evaluate(uitslag => { const S = session.S;
+        ['e2e4', 'e7e5', 'g1f3', 'd7d6', 'a2a3', 'a7a6', 'b2b3', 'b7b6', 'c2c3', 'c7c6', 'a3a4', 'a6a5', 'c3c4', 'c6c5', 'b1c3', 'b8c6',
+          'a1b1', 'a8b8', 'b1a1', 'b8a8', 'h2h3', 'h7h6'].forEach(k => { const m = legalMoves(S).find(x => moveKey(x) === k);
+          if (S.turn === 'w') session.kosten[S.hist.length] = kostVan(moveCost(S, m));
+          makeMove(S, m); });
+        renderBoard();
+        ensureDay(); P.day.winsByLvl[session.level] = 2;
+        const lang = LEVELS.reduce((a, b, i) => b.n.length > LEVELS[a].n.length ? i : a, 1);
+        P.lastLevel = levelIdx(P.xp + 15); bewaarVoorKaart({ e: LEVELS[lang].g, n: 'Level ' + LEVELS[lang].n });
+        BADGES.forEach(b => { P.badges[b.id] = true; if (!P.shownBadges.includes(b.id)) P.shownBadges.push(b.id); });
+        BADGES.slice(0, 3).forEach(b => bewaarVoorKaart(b));
+        endGame(uitslag); }, uitslag);
+      await page.waitForTimeout(1600);
+      const k = await page.evaluate(zin => { const e = document.getElementById('eindkaart'); if (!e || !e.getClientRects().length) return null;
+        const r = x => { const b = x.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, w: b.width, h: b.height }; };
+        const p = [...e.querySelectorAll('p')].find(x => x.textContent === zin);
+        return { sh: e.scrollHeight, ch: e.clientHeight, kaart: r(e), titel: r(e.querySelector('h2')), knoppen: [...e.querySelectorAll('.ek-btns .btn')].map(r),
+          zin: p ? r(p) : null, trofeeen: e.querySelectorAll('.ek-badge').length, leer: [...e.querySelectorAll('.btn')].some(x => /Leermoment|topzet/.test(x.textContent)) }; }, zin);
+      check(n, zin + ' testopzet: de kaart met vier dingen erop, zonder knop naar een moment', !!k && k.trofeeen === 4 && !k.leer);
+      if (!k) continue;
+      const binnenKaart = x => !!x && x.top >= k.kaart.top - 0.5 && x.bottom <= k.kaart.bottom + 0.5;
+      check(n, zin + ' staat heel op de kaart en in beeld', !!k.zin && binnen(k.zin, ${W}, ${H}) && binnenKaart(k.zin));
+      check(n, zin + ': niets scrolt in de kaart (' + k.sh + ' in ' + k.ch + ')', k.sh <= k.ch + 1);
+      check(n, zin + ': de titel in beeld', binnen(k.titel, ${W}, ${H}) && binnenKaart(k.titel));
+      check(n, zin + ': beide knoppen in de kaart, in beeld en minstens 44 hoog', k.knoppen.length === 2 && k.knoppen.every(x => binnen(x, ${W}, ${H}) && binnenKaart(x) && x.h >= 44));
+      check(n, zin + ': het bord bleef staan', gelijk(voor, await rect('#board')));
+      await foto('7.4.11-${W}x${H}-' + uitslag.result);
+      }` });
 }
 
 /* het speelscherm van een oefening is precies zo hoog als het venster, en het vak onder het bord past precies om
