@@ -128,7 +128,22 @@ README.md voor de spelvormen en de opbouw.
   eraf tot het past. `leesKlaar()` geeft ze: een potje dat niet te lezen
   is, valt weg, nooit de lijst, en een andere versie telt als leeg. De
   kosten kijkt pas het openen van een potje na, met `leesKosten`), de
-  rondjes in uitvoering
+  stellingen van de gemarkeerde zetten uit potjes tegen Turbo, om later
+  opnieuw te proberen (`schaakheld-herkansing`: `{v: 1, stellingen}`, wat
+  het laatst erbij kwam eerst; per stelling `fen` (bord, wie aan zet is,
+  rokade en en-passantveld, zoals `positionKey` ze geeft, en zo ook de
+  identiteit), `zet`, `best`, `punten` (het verschil van de meting, of
+  `null`), `fase` (1 tot en met 3) en `dag` (`JJJJ-MM-DD`, wanneer ze aan
+  de beurt is). Hetzelfde einde dat het potje bewaart, zet de stellingen
+  van zijn gemarkeerde zetten vooraan, de duurste eerst: de eerste drie van
+  `rankLessons` over de kosten van het potje, op fase 1 en vandaag aan de
+  beurt, ook een stelling die er al stond. Er loopt daarbij geen zoektocht.
+  Hoogstens dertig; wat te veel is of niet past bij het schrijven, gaat
+  eraf: eerst de hoogste fase, en daarvan wat het langst geleden erbij
+  kwam. `leesHerkansing()` geeft ze zoals ze bewaard zijn, één per `fen`:
+  een stelling die niet te lezen is, valt weg, nooit de voorraad, en een
+  andere versie telt als leeg; `schrijfHerkansing(lijst)` schrijft ze
+  terug), de rondjes in uitvoering
   (`schaakheld-rondjes`), de potjes in een kamer met een ander kind
   (`schaakheld-samen`; wat zo'n potje over een herlading houdt, staat in
   één lijst, `SAMEN_VELDEN`, die bewaren en hervatten allebei aflopen), per
