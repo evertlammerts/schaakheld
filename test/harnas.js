@@ -323,8 +323,9 @@ function opThuis(app) { return zichtbaar(app, 'scr-home') && !zichtbaar(app, 'sc
 function opSpeelscherm(app) { return zichtbaar(app, 'scr-play') && !zichtbaar(app, 'scr-home'); }
 
 /* naar een potje tegen Turbo, zoals een kind: de knop op Spelen, dan het
-   niveau. Zolang Spelen nog de oude kaarten heeft (vaste opmaak, die de shim
-   niet kent) opent de test het keuzevenster dat die kaart opent. */
+   merk van het niveau en de knop onder de schuif. Zolang Spelen nog de oude
+   kaarten heeft (vaste opmaak, die de shim niet kent) opent de test het
+   keuzevenster dat die kaart opent. */
 /* de spelknoppen staan op Spelen: een kind dat op een andere tab staat, tikt eerst Spelen */
 function naarSpelen(app) {
   if (zichtbaar(app, 'scr-home') && !zichtbaar(app, 'view-spelen')) app.tik('tabSpelen');
@@ -336,6 +337,7 @@ async function startPotje(app, niveau) {
   const knop = app.el('modalBox').querySelectorAll('[data-lvl="' + niveau + '"]')[0];
   if (!knop) return false;
   tikEl(app, knop, 'niveau ' + niveau);
+  app.tik('kiesGo');
   await wacht();
   return true;
 }
