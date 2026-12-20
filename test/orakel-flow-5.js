@@ -2789,5 +2789,28 @@ async function orakelFlow5() {
       check('de eindkaart zegt niets over een gedekte pion op f7 (' + kaart + ')', kaart.indexOf('maar die was gedekt') < 0);
     } finally { pickMove = echt; }
   });
+
+  /* de penning noemt het stuk ervoor met zijn lidwoord en het stuk dat er echt achter staat */
+  for (const [wat, fen, zetKey, zin] of [
+    ['een paard voor de dame', '4k3/3q4/2n5/8/8/8/8/4KB2 w - - 0 1', 'f1b5', 'Achter het paard staat de dame.'],
+    ['een paard voor de koning', '8/3k4/2n5/8/8/8/8/4KB2 w - - 0 1', 'f1b5', 'Achter het paard staat de koning.'],
+    ['een loper voor de koning', '4k3/8/8/4b3/8/8/8/R5K1 w - - 0 1', 'a1e1', 'Achter de loper staat de koning.']]) {
+    await regel('[7.0.3] penning door het kind, ' + wat + ': de strook zegt welk stuk er achter welk stuk staat', async function (check) {
+      const a = await potjeVanaf5(fen);
+      zet(a, zetKey);
+      const t = strook5(a);
+      check('de strook (' + t + ')', t === 'Dat is een PENNING! 📌 ' + zin + ' Goed gezien!');
+      check('geen "kan niet meer weg"', t.indexOf('kan niet meer weg') < 0);
+    });
+  }
+  await regel('[7.0.3] penning door Turbo: de waarschuwing noemt het paard van het kind en de dame erachter', async function (check) {
+    const echt = pickMove;
+    pickMove = turboVolgt5({ 0: 'e7b4' }, echt);
+    try {
+      const a = await potjeVanaf5('4k3/4b3/8/8/8/2N5/3Q4/6K1 b - - 0 1');
+      const t = strook5(a);
+      check('de waarschuwing (' + t + ')', t === 'Kijk uit, een PENNING! 📌 Achter het paard staat de dame. Wat doe je hiertegen? 🐢');
+    } finally { pickMove = echt; }
+  });
 }
 function witAanZet5(a) { return a.get('session.S.turn === "w"'); }
