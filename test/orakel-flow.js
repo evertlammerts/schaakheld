@@ -2984,16 +2984,23 @@ async function orakelFlow() {
     check('niets twee keer geteld', a.get('JSON.stringify(DOC.cnt)') === voor);
   });
 
-  /* Het leermoment bekijken: vaste potjes waarvan de engine het moment kent. Zet 2 is 2.Lf1-a6, een loper die onbeschermd
-     staat; Turbo pakt hem met de pion, of laat hem staan. De kaart zegt het moment niet meer; de eerste stap zegt het. */
+  /* Het leermoment bekijken: vaste potjes waarvan de engine het moment kent, bewaard met de kosten van elke zet van het
+     kind. Zet 2 is 2.Lf1-a6, een loper die onbeschermd staat; Turbo pakt hem met de pion, of laat hem staan. De kaart
+     zegt het moment niet; de eerste stap noemt de zet van het kind. */
   const LOPER_GEPAKT = ['e2e4', 'f7f6', 'f1a6', 'b7a6', 'd2d4', 'g7g5'], LOPER_BLEEF = ['e2e4', 'f7f6', 'f1a6', 'b8c6', 'd2d4', 'g7g5'];
   const VOOR_ZET2 = ['e2e4', 'f7f6'];
   const geenPotjeBewaard = function (a) { return a.get('!!(potjesRauw() || {})[1]') === false; };
   /* op de kaart alleen de knop: geen kop, geen zin en geen regel voor de volgende keer */
-  const kaartZonderMoment = function (a) { return !/Het belangrijkste moment|Jouw beste zet|Zet \d+:|Volgende keer/.test(tekstVan(a, 'eindkaart')); };
+  const kaartZonderMoment = function (a) { return !/Het belangrijkste moment|Jouw beste zet|Zet \d+|Volgende keer/.test(tekstVan(a, 'eindkaart')); };
+  /* een bewaard potje van nu met de kosten van elke zet van het kind, zoals de app ze tijdens het spelen hield */
+  const metAlleKosten = function (niveau, zetten) {
+    const k = {};
+    for (let p = 0; p < zetten.length; p += 2) k[p] = verwachteKost(zetten.slice(0, p), zetten[p]);
+    return opslagMetRecord(niveau, zetten, { maat: 1, kosten: k });
+  };
 
-  await regel('[2.10] een stuk dat Turbo pakte: Leermoment zet het bord terug naar vlak voor de zet, de strook zegt eerst wat er gebeurde, en Verder laat stap voor stap jouw zet en wat Turbo deed zien', async function (check) {
-    const a = nieuwKind({ opslag: opslagMetPotje(1, LOPER_GEPAKT) });
+  await regel('[2.10] een stuk dat Turbo pakte: Leermoment zet het bord terug naar vlak voor de zet, de strook noemt eerst jouw zet, en Verder laat stap voor stap wat Turbo deed, de betere zet en de regel zien', async function (check) {
+    const a = nieuwKind({ opslag: metAlleKosten(1, LOPER_GEPAKT) });
     a.tik('verderKaart');
     await wacht();
     await zetEnWacht(a, 'd1h5');
@@ -3005,7 +3012,7 @@ async function orakelFlow() {
     await wacht();
     check('de kaart ligt opzij', !zichtbaar(a, 'eindkaart') && !kanTikken(a, 'Revanche!'));
     check('stap 1: het bord vlak voor zet 2, met jouw zet als gele pijl', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'f1a6:a-sun');
-    check('stap 1: de strook vat samen wat er gebeurde', strookZin(a) === 'Zet 2: je loper ging naar a6. Daar stond hij onbeschermd, en ik pakte hem (3 punten).');
+    check('stap 1: de strook noemt jouw zet', strookZin(a) === 'Zet 2, jouw zet: Loper f1 → a6.');
     tikVeld(a, 52);
     check('het bord staat op slot: een tik op de pion op e4 kiest niets', a.get('BD.sel') === null && a.get('BD.dots.size') === 0 &&
       bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'f1a6:a-sun');
@@ -3013,15 +3020,19 @@ async function orakelFlow() {
     tikTekst(a, 'Verder');
     await wacht();
     check('stap 2: jouw zet staat, en wat Turbo toen deed als rode pijl', bordOpScherm(a) === bordVan(VOOR_ZET2.concat('f1a6')) && pijlen(a) === 'b7a6:a-coral');
-    check('stap 2: de strook', strookZin(a) === 'Toen speelde ik Pion b7 → a6, slaat loper.');
+    check('stap 2: de strook zegt wat er gebeurde', strookZin(a) === 'Je loper ging naar a6. Daar stond hij onbeschermd, en ik pakte hem (3 punten).');
     tikTekst(a, 'Verder');
     await wacht();
-    check('stap 3: de zet van Turbo staat, zonder pijl', bordOpScherm(a) === bordVan(VOOR_ZET2.concat('f1a6', 'b7a6')) && pijlen(a) === '');
-    check('stap 3: de regel voor de volgende keer', strookZin(a) === 'Volgende keer: kijk of je stuk daar gedekt is.');
-    check('stap 3: Nog eens en Uitslag, geen Verder', kanTikken(a, 'Nog eens') && kanTikken(a, 'Uitslag') && !kanTikken(a, 'Verder'));
+    check('stap 3: weer het bord vlak voor zet 2, met de betere zet als groene pijl', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'b1c3:a-leaf');
+    check('stap 3: de strook', strookZin(a) === 'Beter was: Paard b1 → c3.');
+    tikTekst(a, 'Verder');
+    await wacht();
+    check('stap 4: hetzelfde bord, zonder pijl', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === '');
+    check('stap 4: de regel voor de volgende keer', strookZin(a) === 'Volgende keer: kijk of je stuk daar gedekt is.');
+    check('stap 4: Nog eens en Uitslag, geen Verder', kanTikken(a, 'Nog eens') && kanTikken(a, 'Uitslag') && !kanTikken(a, 'Verder'));
     tikTekst(a, 'Nog eens');
     await wacht();
-    check('Nog eens begint weer bij stap 1', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'f1a6:a-sun' && /^Zet 2: je loper ging naar a6/.test(strookZin(a)));
+    check('Nog eens begint weer bij stap 1', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'f1a6:a-sun' && strookZin(a) === 'Zet 2, jouw zet: Loper f1 → a6.');
     tikTekst(a, 'Uitslag');
     await wacht();
     check('Uitslag: de kaart is terug, op het bord zoals het eindigde', zichtbaar(a, 'eindkaart') && bordOpScherm(a) === eind && pijlen(a) === '');
@@ -3035,27 +3046,30 @@ async function orakelFlow() {
   });
 
   await regel('[2.10] een stuk dat Turbo liet staan: stap 2 laat zien wat Turbo had kunnen doen, zonder het te spelen', async function (check) {
-    const a = nieuwKind({ opslag: opslagMetPotje(1, LOPER_BLEEF) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, LOPER_BLEEF) });
     a.tik('verderKaart');
     await wacht();
     await zetEnWacht(a, 'd1h5');
     check('testopzet: de kaart met Leermoment', zichtbaar(a, 'eindkaart') && kaartZonderMoment(a) && kanTikken(a, 'Leermoment'));
     tikTekst(a, 'Leermoment');
     await wacht();
-    check('stap 1: de samenvatting', strookZin(a) === 'Zet 2: je loper ging naar a6. Daar stond hij onbeschermd. Ik had hem kunnen pakken (3 punten).');
+    check('stap 1: jouw zet', strookZin(a) === 'Zet 2, jouw zet: Loper f1 → a6.' && pijlen(a) === 'f1a6:a-sun');
     tikTekst(a, 'Verder');
     await wacht();
     check('stap 2: jouw zet staat, en de zet die Turbo had kunnen doen als rode pijl', bordOpScherm(a) === bordVan(VOOR_ZET2.concat('f1a6')) && pijlen(a) === 'b8a6:a-coral');
-    check('stap 2: de strook', strookZin(a) === 'Dit had ik kunnen spelen: Paard b8 → a6, slaat loper.');
+    check('stap 2: de strook', strookZin(a) === 'Je loper ging naar a6. Daar stond hij onbeschermd. Ik had hem kunnen pakken (3 punten).');
     tikTekst(a, 'Verder');
     await wacht();
-    check('stap 3: Turbo speelde die zet niet, en de pijl blijft staan', bordOpScherm(a) === bordVan(VOOR_ZET2.concat('f1a6')) && pijlen(a) === 'b8a6:a-coral');
-    check('stap 3: de regel voor de volgende keer', strookZin(a) === 'Volgende keer: kijk of je stuk daar gedekt is.' && kanTikken(a, 'Nog eens'));
+    check('stap 3: Turbo speelde die zet niet; weer het bord vlak voor de zet, met de betere zet', bordOpScherm(a) === bordVan(VOOR_ZET2) && pijlen(a) === 'b1c3:a-leaf' &&
+      strookZin(a) === 'Beter was: Paard b1 → c3.');
+    tikTekst(a, 'Verder');
+    await wacht();
+    check('stap 4: de regel voor de volgende keer, zonder pijl', strookZin(a) === 'Volgende keer: kijk of je stuk daar gedekt is.' && pijlen(a) === '' && kanTikken(a, 'Nog eens'));
   });
 
   await regel('[2.10] een gemiste kans: het bord blijft vlak voor de zet, en stap 2 laat zien wat je had kunnen spelen', async function (check) {
     const zetten = ['e2e4', 'e7e5', 'g1f3', 'd8h4', 'a2a3', 'h4h5'], voorZet3 = zetten.slice(0, 4);
-    const a = nieuwKind({ opslag: opslagMetPotje(1, zetten) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, zetten) });
     a.tik('verderKaart');
     await wacht();
     await geefOp(a);
@@ -3063,35 +3077,35 @@ async function orakelFlow() {
     tikTekst(a, 'Leermoment');
     await wacht();
     check('stap 1: het bord vlak voor zet 3, met jouw zet als gele pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === 'a2a3:a-sun');
-    check('stap 1: de samenvatting', strookZin(a) === 'Zet 3: je kon mijn dame op h4 pakken. Dat had je 9 punten opgeleverd.');
+    check('stap 1: de strook noemt jouw zet', strookZin(a) === 'Zet 3, jouw zet: Pion a2 → a3.');
     tikTekst(a, 'Verder');
     await wacht();
     check('stap 2: hetzelfde bord, met de zet die je had kunnen doen als groene pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === 'f3h4:a-leaf');
-    check('stap 2: de strook noemt de zet, de punten stonden al in de samenvatting', strookZin(a) === 'Dit kon ook: Paard f3 → h4, slaat dame.');
+    check('stap 2: de strook zegt wat je kon', strookZin(a) === 'Je kon mijn dame op h4 pakken. Dat had je 9 punten opgeleverd.');
     tikTekst(a, 'Verder');
     await wacht();
-    check('stap 3: de regel voor de volgende keer, met de groene pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === 'f3h4:a-leaf' &&
+    check('stap 3: de regel voor de volgende keer, zonder pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === '' &&
       strookZin(a) === 'Volgende keer: kijk eerst wat jij kunt pakken.' && kanTikken(a, 'Nog eens'));
   });
 
   await regel('[2.10] een gemiste mat: stap 2 laat de matzet zien', async function (check) {
     const zetten = ['e2e4', 'f7f6', 'd2d4', 'g7g5', 'a2a3', 'a7a6'], voorZet3 = zetten.slice(0, 4);
-    const a = nieuwKind({ opslag: opslagMetPotje(1, zetten) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, zetten) });
     a.tik('verderKaart');
     await wacht();
     await geefOp(a);
     tikTekst(a, 'Leermoment');
     await wacht();
-    check('stap 1: de samenvatting', strookZin(a) === 'Zet 3: je kon mij schaakmat zetten met Dame d1 → h5.');
+    check('stap 1: jouw zet', strookZin(a) === 'Zet 3, jouw zet: Pion a2 → a3.' && pijlen(a) === 'a2a3:a-sun');
     tikTekst(a, 'Verder');
     await wacht();
     check('stap 2: de matzet als groene pijl', bordOpScherm(a) === bordVan(voorZet3) && pijlen(a) === 'd1h5:a-leaf');
-    check('stap 2: de strook', strookZin(a) === 'Dit kon ook: Dame d1 → h5.');
+    check('stap 2: de strook', strookZin(a) === 'Je kon mij schaakmat zetten met Dame d1 → h5.');
   });
 
   await regel('[2.10] je beste zet: Dit was een topzet, stap 1 laat hem als groene pijl zien met de samenvatting, stap 2 op het bord', async function (check) {
     const zetten = ['e2e4', 'e7e5', 'g1f3', 'd8h4', 'f3h4', 'b8c6'], voorZet3 = zetten.slice(0, 4);
-    const a = nieuwKind({ opslag: opslagMetPotje(1, zetten) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, zetten) });
     a.tik('verderKaart');
     await wacht();
     await geefOp(a);
@@ -3108,7 +3122,7 @@ async function orakelFlow() {
   });
 
   await regel('[2.10] wie tijdens het bekijken naar huis gaat, begint het volgende potje gewoon: geen pijl, geen knoppen van het moment, het bord open', async function (check) {
-    const a = nieuwKind({ opslag: opslagMetPotje(1, LOPER_GEPAKT) });
+    const a = nieuwKind({ opslag: metAlleKosten(1, LOPER_GEPAKT) });
     a.tik('verderKaart');
     await wacht();
     await zetEnWacht(a, 'd1h5');
@@ -3125,12 +3139,12 @@ async function orakelFlow() {
     check('geen Verder, Nog eens of Uitslag, en het kind kan zetten', !kanTikken(a, 'Verder') && !kanTikken(a, 'Nog eens') && !kanTikken(a, 'Uitslag') && a.get('BD.mode') === 'move');
   });
 
-  await regel('[2.10] een potje zonder moment heeft geen knop voor een moment, en de kaart zegt dat het kind geen stuk weggaf', async function (check) {
-    const a = nieuwKind({ opslag: opslagMetPotje(1, ['e2e4', 'f7f6', 'd2d4', 'g7g5']) });
+  await regel('[2.10] een potje zonder moment heeft geen knop voor een moment, en de kaart zegt dat Turbo geen grote fout zag', async function (check) {
+    const a = nieuwKind({ opslag: metAlleKosten(1, ['e2e4', 'f7f6', 'd2d4', 'g7g5']) });
     a.tik('verderKaart');
     await wacht();
     await zetEnWacht(a, 'd1h5');
-    check('de kaart zegt Netjes gespeeld', zichtbaar(a, 'eindkaart') && /Netjes gespeeld: je gaf geen stuk weg\./.test(tekstVan(a, 'eindkaart')));
+    check('de kaart zegt Netjes gespeeld', zichtbaar(a, 'eindkaart') && /Netjes gespeeld: ik zag geen grote fout\./.test(tekstVan(a, 'eindkaart')));
     check('geen Leermoment of topzet, wel Bekijk het bord', !kanTikken(a, 'Leermoment') && !kanTikken(a, 'topzet') && kanTikken(a, 'Bekijk het bord'));
   });
 

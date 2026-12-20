@@ -238,11 +238,6 @@
     const d5 = w.find(function (x) { return E.alg(x.sq) === 'd5'; });
     check('de pion op d5 met e5xd6 en passant, niet met het paard (' + JSON.stringify(d5) + ')', !!d5 && d5.gain === 100 && d5.move.flags === 'e');
   });
-  /* "na het terugslaan" alleen als het kind op dat veld terugsloeg, niet bij een slag ergens anders */
-  regel('[5.8] sleutelmoment: een slag ergens anders is geen terugslaan', function (check) {
-    const k = E.keyMoment(speel(E.parseFEN('6k1/p7/b7/8/8/8/2P5/R2Q2K1 w - - 0 1'), ['d1d3', 'a6d3', 'a1a7']));
-    check('Dd3, Lxd3, Txa7: niet teruggeslagen (' + JSON.stringify(k) + ')', !!k && k.kind === 'slag' && k.used === true && k.terug === false);
-  });
   /* de punten van een redding die ook goed is, zijn een getal */
   regel('[5.5] Red je stuk: een vierde veld met punten die geen getal zijn, telt niet', function (check) {
     check('punten "x": de regel telt niet', E.trucTask('1rbqr1k1/pppn1ppp/4p3/2npP1b1/3N1Q1P/3P1N2/PPP2PP1/R3KB1R w|stuk|f3g5|f4g3:x:f3g5') === null);
@@ -279,42 +274,6 @@
     check('het alarm, zonder "kost minder" (' + JSON.stringify(r && { loss: r.loss, anyway: r.anyway }) + ')', !!r && r.anyway === false);
   });
 
-  /* punten uit de tabel van de kinderen, ook op een veld en bij een goede of gemiste slag */
-  regel('[5.8] de punten van een slag komen uit de tabel: een loper is 3, ook als de engine 3,3 rekent', function (check) {
-    const S = E.parseFEN('6k1/8/8/3b4/8/2N5/8/6K1 w - - 0 1');
-    check('de ruil op d5 in de tabel (' + E.seeSquare(S, E.sqFromAlg('d5'), E.TABEL) + ')', E.seeSquare(S, E.sqFromAlg('d5'), E.TABEL) === 300);
-    const g = E.moveMoment(S, zet(S, 'c3d5'));
-    check('Pxd5 wint 3 punten (' + JSON.stringify(g) + ')', !!g && g.kind === 'goed' && g.winst === 300 && g.piece === 'loper');
-    const T = E.parseFEN('6k1/8/8/3b4/8/2N5/7P/6K1 w - - 0 1');
-    const m = E.moveMoment(T, zet(T, 'h2h3'));
-    check('h3 laat 3 punten liggen (' + JSON.stringify(m) + ')', !!m && m.kind === 'gemist' && m.winst === 300);
-  });
-  /* "je pakte mijn {stuk}" alleen als Turbo niet terugpakt */
-  regel('[5.8] sleutelmoment: een goede slag die Turbo terugpakt noemt geen stuk', function (check) {
-    const S = E.parseFEN('6k1/8/4p3/3q4/8/2N5/8/6K1 w - - 0 1');
-    const g = E.moveMoment(S, zet(S, 'c3d5'));
-    check('Pxd5 exd5: goed, 6 punten, geen stuk (' + JSON.stringify(g) + ')', !!g && g.kind === 'goed' && g.winst === 600 && g.piece === null);
-  });
-  /* een straf die slaat is alleen "een slag" als de winst op dat veld ligt */
-  regel('[5.8] sleutelmoment: een straf die slaat maar elders wint is een truc, geen slag', function (check) {
-    const S = E.parseFEN('2r4k/8/3P4/p4p1p/PbP3pP/R7/1PKNB1PR/2B3N1 w - - 7 41');
-    const k = E.moveMoment(S, zet(S, 'e2f3'));
-    check('Le2-f3, Lxa3 (' + JSON.stringify(k) + ')', !!k && k.kind === 'truc' && k.punish === 'b4a3');
-  });
-  /* "gemist" niet als het kind dat stuk zelf sloeg, ook als een ander stuk het beter had kunnen slaan */
-  regel('[5.8] sleutelmoment: wie de toren zelf slaat, heeft hem niet gemist', function (check) {
-    const S = E.parseFEN('6k1/8/1p6/2r5/3P4/8/8/2R3K1 w - - 0 1');
-    check('testopzet: d4xc5 wint de toren', E.winnableCaptures(S).some(function (x) { return E.alg(x.sq) === 'c5' && x.gain >= 300; }));
-    const k = E.moveMoment(S, zet(S, 'c1c5'));
-    check('Txc5 bxc5: geen "gemist" (' + JSON.stringify(k) + ')', !k || k.kind !== 'gemist');
-  });
-  /* een stuk dat hing is ook gebruikt als Turbo het met een ander stuk sloeg dan de straf */
-  regel('[5.8] sleutelmoment: een stuk dat hing is gebruikt als Turbo het op dat veld sloeg, ook met een ander stuk', function (check) {
-    const S = speel(E.newGame(), ['e2e4', 'd7d5', 'e4d5', 'd8d5']);
-    const k = E.chooseMoment([{ kind: 'hang', loss: 100, ply: 2, moveNo: 2, sq: 'd5', punish: 'g8f6' }], S);
-    check('Dxd5 op het veld van het stuk: gebruikt (' + JSON.stringify(k) + ')', !!k && k.used === true);
-  });
-
   /* Turbo's beste antwoord is zelf een slag: dan begint het verlies met die slag, ook als een andere slag meer wint */
   regel('[5.4] is Turbo\'s beste antwoord een slag, dan begint het verlies daar, ook als een andere slag meer wint', function (check) {
     const S = E.parseFEN('6k1/1b6/8/8/8/2n2N2/R7/6K1 b - - 0 1');
@@ -348,116 +307,6 @@
       const S = E.parseFEN(g[1]), b = E.blunderCheck(S, zet(S, g[2]));
       check(g[0] + ': ' + (g[3] / 100) + ' (' + (b && b.points) + ')', !!b && b.points === g[3]);
     }
-  });
-
-  regel('[5.8] sleutelmoment: geen moment voor een zet als elke zet even veel kost', function (check) {
-    const A = E.parseFEN('r7/1ppk4/6Pp/8/1p2p1R1/PP2Kq2/2P5/8 w - - 0 1');
-    check('Ke3-d4: de toren is met elke zet weg', E.moveMoment(A, zet(A, 'e3d4')) === null);
-    const B = E.parseFEN('rnb2b1r/p1p1k1pp/1p2p2n/3p1Bq1/7N/N3PQ2/PPPP1P1P/R1B1K2R w KQ - 0 1');
-    check('Lf5xe6: de loper is toch weg', E.moveMoment(B, zet(B, 'f5e6')) === null);
-  });
-
-  regel('[5.8] sleutelmoment: een slag die op zijn eigen veld wint is een slag, geen truc', function (check) {
-    /* Dd1-d3: Lxd3 cxd3 kost de dame voor een loper */
-    const S = E.parseFEN('6k1/8/b7/8/8/8/2P5/3Q2K1 w - - 0 1');
-    const k = E.moveMoment(S, zet(S, 'd1d3'));
-    check('een slag met de loper (' + JSON.stringify(k) + ')', !!k && k.kind === 'slag' && k.by === 'loper' && k.piece === 'dame' && k.sq === 'd3' && k.verlies === 600);
-  });
-
-  regel('[5.8] sleutelmoment: een stuk dat zelf naar een onbeschermd veld ging', function (check) {
-    const S = speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'd7d6']);
-    const k = E.moveMoment(S, zet(S, 'f3g5'));
-    check('Pg5: het paard zelf (' + JSON.stringify(k) + ')', !!k && k.kind === 'hang' && k.self === true && k.piece === 'paard' && k.sq === 'g5');
-  });
-
-  regel('[5.8] sleutelmoment: een verlies dat Turbo gebruikte gaat voor een groter verlies dat hij liet liggen', function (check) {
-    /* 2.La6? Pc6 (de loper blijft staan), 4.Pg5? Dxg5 (het paard gaat) */
-    const S = speel(E.newGame(), ['e2e4', 'e7e5', 'f1a6', 'b8c6', 'g1f3', 'd7d6', 'f3g5', 'd8g5']);
-    const ms = [{ kind: 'hang', loss: 330, ply: 2, moveNo: 2, sq: 'a6', punish: 'b7a6' }, { kind: 'hang', loss: 320, ply: 6, moveNo: 4, sq: 'g5', punish: 'd8g5' }];
-    const k = E.chooseMoment(ms, S);
-    check('zet 4, gebruikt (' + JSON.stringify(k) + ')', !!k && k.moveNo === 4 && k.used === true);
-    const alleenGemist = E.chooseMoment([ms[0]], S);
-    check('alleen de loper: gekozen, maar niet gebruikt', !!alleenGemist && alleenGemist.moveNo === 2 && alleenGemist.used === false);
-  });
-
-  regel('[5.8] sleutelmoment: van wat Turbo liet liggen eerst een mat, dan het grootste verlies; een verlies voor een goede zet; de grootste winst', function (check) {
-    const S = speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'f8c5', 'b1c3', 'g8f6']);
-    const kies = function (ms) { const k = E.chooseMoment(ms.map(function (x, i) { return Object.assign({ ply: 2 * i, moveNo: i + 1, sq: 'h8', punish: 'h8h8' }, x); }), S); return k && k.moveNo; };
-    check('mat gaat voor een groot verlies', kies([{ kind: 'hang', loss: 900 }, { kind: 'mat', loss: E.MATE }]) === 2);
-    check('het grootste verlies', kies([{ kind: 'hang', loss: 300 }, { kind: 'hang', loss: 500 }]) === 2);
-    check('een verlies gaat voor een goede zet', kies([{ kind: 'goed', gain: 900 }, { kind: 'hang', loss: 300 }]) === 2);
-    check('van twee goede zetten de grootste winst', kies([{ kind: 'goed', gain: 300 }, { kind: 'goed', gain: 500 }]) === 2);
-  });
-
-  /* wat Turbo echt deed gaat voor wat hij had kunnen doen: eerst een verlies dat hij gebruikte (het grootste), dan een mat
-     die hij liet liggen, dan een verlies dat hij liet liggen, dan een goede zet */
-  regel('[5.8] sleutelmoment: de volgorde: een gebruikt verlies, een gemiste mat, een gemist verlies, een goede zet', function (check) {
-    /* na elke zet van wit speelt zwart de zet in ANTWOORD; een moment is gebruikt als zijn straf die zet is */
-    const S = speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'f8c5', 'b1c3', 'g8f6']);
-    const ANTWOORD = ['e7e5', 'b8c6', 'f8c5', 'g8f6'];
-    const kies = function (ms) {
-      const k = E.chooseMoment(ms.map(function (x, i) { return Object.assign({ ply: 2 * i, moveNo: i + 1, sq: 'h8', punish: x.gebruikt ? ANTWOORD[i] : 'h8h8' }, x); }), S);
-      return k && k.moveNo;
-    };
-    check('een gebruikt verlies gaat voor een gemiste mat', kies([{ kind: 'mat', loss: E.MATE }, { kind: 'hang', loss: 300, gebruikt: true }]) === 2);
-    check('een gemiste mat gaat voor een groter gemist verlies', kies([{ kind: 'hang', loss: 900 }, { kind: 'mat', loss: E.MATE }]) === 2);
-    check('een gemist verlies gaat voor een goede zet', kies([{ kind: 'goed', gain: 900 }, { kind: 'hang', loss: 300 }]) === 2);
-    check('van de gebruikte verliezen het grootste, ook als een gemist verlies groter is',
-      kies([{ kind: 'hang', loss: 300, gebruikt: true }, { kind: 'hang', loss: 900 }, { kind: 'hang', loss: 500, gebruikt: true }]) === 3);
-    check('een mat die Turbo gaf, gaat voor elk ander gebruikt verlies', kies([{ kind: 'hang', loss: 900, gebruikt: true }, { kind: 'mat', loss: E.MATE, gebruikt: true }]) === 2);
-  });
-
-  /* een truc telt als gebruikt alleen als Turbo de zet van de truc speelde; slaat hij met een ander stuk, dan liet hij hem liggen */
-  regel('[5.8] sleutelmoment: een truc is alleen gebruikt als Turbo de zet van de truc speelde', function (check) {
-    const S = speel(E.newGame(), ['e2e4', 'd7d5', 'e4d5', 'd8d5']);
-    const k = E.chooseMoment([{ kind: 'truc', truc: 'vork', loss: 300, ply: 2, moveNo: 2, sq: 'd5', punish: 'g8f6' }], S);
-    check('Dxd5 slaat op het veld, maar is niet de truc: niet gebruikt (' + JSON.stringify(k) + ')', !!k && k.used === false);
-    const j = E.chooseMoment([{ kind: 'truc', truc: 'vork', loss: 300, ply: 2, moveNo: 2, sq: 'd5', punish: 'd8d5' }], S);
-    check('Dxd5 als de zet van de truc: gebruikt', !!j && j.used === true);
-  });
-
-  /* "na het terugslaan" alleen als het kind terugsloeg */
-  regel('[5.8] sleutelmoment: bij een slag weet het moment of het kind terugsloeg', function (check) {
-    const ja = E.keyMoment(speel(E.parseFEN('6k1/8/b7/8/8/8/2P5/3Q2K1 w - - 0 1'), ['d1d3', 'a6d3', 'c2d3']));
-    check('Dd3, Lxd3, cxd3: teruggeslagen (' + JSON.stringify(ja) + ')', !!ja && ja.kind === 'slag' && ja.used === true && ja.terug === true);
-    const nee = E.keyMoment(speel(E.parseFEN('6k1/8/b7/8/8/8/2P5/3Q2K1 w - - 0 1'), ['d1d3', 'a6d3', 'g1f2']));
-    check('Dd3, Lxd3, Kf2: niet teruggeslagen (' + JSON.stringify(nee) + ')', !!nee && nee.kind === 'slag' && nee.used === true && nee.terug === false);
-  });
-
-  regel('[5.8] sleutelmoment: in een potje dat het kind won met mat is de matzet geen gemiste mat', function (check) {
-    const S = speel(E.newGame(), ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5', 'g8f6', 'h5f7']);
-    const k = E.keyMoment(S);
-    check('geen moment over de matzet (' + JSON.stringify(k) + ')', !k || !(k.kind === 'gemist' && k.mateWith === 'h5f7') && k.moveNo !== 4);
-  });
-
-  regel('[5.8] sleutelmoment: alleen de zetten van wit tellen, en de app kan zijn eigen momenten meegeven', function (check) {
-    /* zwart laat zijn dame staan en wit pakt haar: dat is het moment, geen zet van Turbo */
-    const S = speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'd8g5', 'f3g5', 'f8e7']);
-    const k = E.keyMoment(S);
-    check('de dame van zet 3 (' + JSON.stringify(k) + ')', !!k && k.kind === 'goed' && k.moveNo === 3);
-    let n = 0;
-    const eigen = E.keyMoment(S, function (T, m) { n++; return E.moveMoment(T, m); });
-    check('de eigen functie draait voor elke zet van wit', n === 3 && !!eigen && eigen.moveNo === 3);
-  });
-
-  regel('[5.8] sleutelmoment: gemist, met de grootste winst, en niet wat het kind wel pakte', function (check) {
-    /* het kind kan mat zetten met Te8 maar speelt h3 */
-    const M = E.parseFEN('6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1');
-    const g = E.moveMoment(M, zet(M, 'h2h3'));
-    check('een gemiste mat (' + JSON.stringify(g) + ')', !!g && g.kind === 'gemist' && g.mateWith === 'e1e8');
-    /* een vrije toren en een vrij paard: het moment noemt de toren */
-    const T = E.parseFEN('8/5ppp/4k3/6r1/1n6/8/3Q1PPP/6K1 w - - 0 1');
-    const t = E.moveMoment(T, zet(T, 'h2h3'));
-    check('de grootste van twee (' + JSON.stringify(t) + ')', !!t && t.kind === 'gemist' && t.piece === 'toren');
-    const zelf = E.moveMoment(T, zet(T, 'd2g5'));
-    check('het kind pakt de toren zelf: niets gemist (' + JSON.stringify(zelf) + ')', !zelf || zelf.kind !== 'gemist');
-  });
-
-  regel('[5.8] sleutelmoment: een vork op een veld waar Turbo het stuk gewoon pakt is geen goede zet', function (check) {
-    /* Pc7+ vorkt koning en toren, maar de dame op d8 pakt het paard */
-    const S = E.parseFEN('r2qk3/8/8/1N6/8/8/8/4K3 w - - 0 1');
-    const k = E.moveMoment(S, zet(S, 'b5c7'));
-    check('geen goede zet (' + JSON.stringify(k) + ')', !k || k.kind !== 'goed');
   });
 
   /* ---------- 5.3: veilig of valstrik, gecontroleerd bij het kiezen ---------- */
@@ -1316,101 +1165,6 @@
       }
     });
   }
-
-  /* ---------- 5.8: het sleutelmoment van een potje ---------- */
-
-  regel('[5.8] sleutelmoment: wie een paard laat hangen, krijgt "hang" bij die zet', function (check) {
-    /* 1.Pf3 e6 2.Pg5? Dxg5: het paard op g5 heeft geen dekking */
-    const S = speel(E.newGame(), ['g1f3', 'e7e6', 'f3g5', 'd8g5', 'd2d4']);
-    const k = E.keyMoment(S);
-    check('er is een moment', !!k);
-    check('van de soort hang, bij zet 2 (' + JSON.stringify(k) + ')', !!k && k.kind === 'hang' && k.moveNo === 2);
-  });
-
-  regel('[5.8] sleutelmoment: wie mat in één toelaat, krijgt "mat" bij die zet', function (check) {
-    const S = speel(E.newGame(), ['f2f3', 'e7e5', 'g2g4', 'd8h4']);
-    const k = E.keyMoment(S);
-    check('van de soort mat, bij zet 2 (' + JSON.stringify(k) + ')', !!k && k.kind === 'mat' && k.moveNo === 2);
-  });
-
-  regel('[5.8] sleutelmoment: een verloren ruil, een gemiste dame, een gewonnen dame, en een rustig potje zonder moment', function (check) {
-    const soort = function (fen, zetten) {
-      const S = speel(E.parseFEN(fen), zetten), voor = E.toFEN(S), k = E.keyMoment(S);
-      check('het bord blijft zoals het was', E.toFEN(S) === voor);
-      return k;
-    };
-    /* Dxd4 slaat een paard dat de pion e5 dekt; de dame is zelf gedekt, dus geen hangend stuk */
-    let k = soort('4k3/8/8/4p3/3n4/5N2/8/3QK3 w - - 0 1', ['d1d4', 'e5d4', 'f3d4']);
-    check('een ruil die ruim 2 punten kost (' + JSON.stringify(k) + ')', !!k && k.kind === 'ruil' && k.moveNo === 1 && k.loss >= 200);
-    k = soort(E.START_FEN, ['e2e4', 'e7e5', 'g1f3', 'd8g5', 'd2d3', 'g5g6']);
-    check('de dame op g5 stond gratis en d3 liet haar staan (' + JSON.stringify(k) + ')', !!k && k.kind === 'gemist' && k.moveNo === 3 && k.sq === 'g5');
-    k = soort(E.START_FEN, ['e2e4', 'e7e5', 'g1f3', 'd8g5', 'f3g5']);
-    check('Pxg5 wint de dame (' + JSON.stringify(k) + ')', !!k && k.kind === 'goed' && k.moveNo === 3);
-    k = soort(E.START_FEN, ['e2e4', 'e7e5', 'g1f3', 'b8c6']);
-    check('een rustig begin heeft geen moment', k === null);
-  });
-
-  regel('[5.8] sleutelmoment: een gedekte pion slaan is een ruil, een vluchtende dame mist niets, en de verdediger die wegging krijgt een naam', function (check) {
-    /* Dxd5 slaat een pion die c6 dekt; de les is de gedekte pion, niet een hangend stuk */
-    let k = E.keyMoment(speel(E.parseFEN('4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1'), ['d1d5', 'c6d5']));
-    check('Dxd5, cxd5: een ruil (' + JSON.stringify(k) + ')', !!k && k.kind === 'ruil' && k.moveNo === 1);
-    /* de dame vlucht voor het paard; Txa8 zou de dame kosten, dus niets gemist */
-    k = E.keyMoment(speel(E.parseFEN('b7/8/7k/4n3/8/3Q4/8/R3K3 w - - 0 1'), ['d3d1']));
-    check('Dd1 terecht: geen gemiste loper (' + JSON.stringify(k) + ')', k === null || k.kind !== 'gemist');
-    /* met de koning op e8 geeft Txa8 schaak: dan moet zwart eerst de koning redden, en wint wit de loper wel */
-    k = E.keyMoment(speel(E.parseFEN('b3k3/8/8/4n3/8/3Q4/8/R3K3 w - - 0 1'), ['d3d1']));
-    check('Dd1 naast Txa8+: wel een gemiste loper (' + JSON.stringify(k) + ')', !!k && k.kind === 'gemist' && k.sq === 'a8');
-    /* de loper op f4 dekte het paard op e5 en ging weg; de toren pakt het paard */
-    k = E.keyMoment(speel(E.parseFEN('4r1k1/8/8/4N3/5B2/8/8/6K1 w - - 0 1'), ['f4c1', 'e8e5']));
-    check('Lc1: hang, en de loper die dekte heeft een naam (' + JSON.stringify(k) + ')',
-      !!k && k.kind === 'hang' && k.defender === 'loper' && k.moved === true && k.piece === 'paard');
-  });
-
-  regel('[5.8] sleutelmoment: wie zelf naar een ongedekt veld gaat, liet geen verdediger weggaan; een verdediger die bleef staan ging niet weg; terugslaan elders is geen ruil; 2 punten minder is niets gemist', function (check) {
-    const moment = function (fen, k) { const S = E.parseFEN(fen); return E.moveMoment(S, zet(S, k)); };
-    for (const [fen, k, stuk, het] of [['4k3/8/8/3p4/8/2N5/8/4K3 w - - 0 1', 'c3e4', 'paard', 'het'],
-      ['4r1k1/8/8/8/8/8/3B4/6K1 w - - 0 1', 'd2e3', 'loper', 'de'], ['4k3/8/2p5/8/8/8/8/3QK3 w - - 0 1', 'd1d5', 'dame', 'de']]) {
-      const m = moment(fen, k);
-      check(k + ': ' + het + ' ' + stuk + ' hangt, zonder verdediger (' + JSON.stringify(m) + ')',
-        !!m && m.kind === 'hang' && m.piece === stuk && m.defender === null && m.moved === false);
-    }
-    const j = E.keyMoment(speel(E.newGame(), ['g1f3', 'e7e6', 'f3g5', 'd8g5', 'd2d4']));
-    check('1.Pf3 e6 2.Pg5 Dxg5: zonder verdediger (' + JSON.stringify(j) + ')', !!j && j.kind === 'hang' && j.defender === null && j.moved === false);
-    /* de loper zet zich op e3 tussen de toren op e1 en het paard op e5 */
-    let m = moment('4r1k1/8/8/4N3/8/8/8/2B1R1K1 w - - 0 1', 'c1e3');
-    check('Le3: de toren dekte het paard en bleef staan (' + JSON.stringify(m) + ')',
-      !!m && m.kind === 'hang' && m.piece === 'paard' && m.defender === 'toren' && m.moved === false);
-    /* Dxd5 laat de toren op a1 alleen; Txa1+ is voor Turbo beter dan cxd5 */
-    m = moment('r3k3/8/2p5/3p4/8/8/8/R2QK3 w - - 0 1', 'd1d5');
-    check('Dxd5, Txa1+: geen ruil maar de toren die de dame dekte (' + JSON.stringify(m) + ')',
-      !!m && m.kind === 'hang' && m.sq === 'a1' && m.piece === 'toren' && m.defender === 'dame' && m.moved === true);
-    /* een pion slaan terwijl een paard vrij staat: 2 punten minder, onder de grens van 2,5 */
-    m = moment('1k6/8/8/7p/n7/8/8/3Q2K1 w - - 0 1', 'd1h5');
-    check('Dxh5 naast het vrije paard op a4: geen moment (' + JSON.stringify(m) + ')', m === null);
-  });
-
-  regel('[5.8] sleutelmoment: Turbo zet een vork na je zet; een vork van jou telt pas als hij iets opleverde', function (check) {
-    /* de lijn: 4.f3?? Dh4+ valt koning en loper tegelijk aan */
-    const S = speel(E.newGame(), ['g1h3', 'e7e6', 'e2e3', 'b8a6', 'f1c4', 'd7d5', 'f2f3', 'd8h4']);
-    let k = E.keyMoment(S);
-    check('truc bij zet 4 (' + JSON.stringify(k) + ')', !!k && k.kind === 'truc' && k.moveNo === 4 && k.punish === 'd8h4');
-    /* Pc7+ vorkt koning en toren; daarna pakt het paard de toren */
-    k = E.keyMoment(speel(E.parseFEN('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1'), ['b5c7', 'e8d7', 'c7a8']));
-    check('een vork die de toren oplevert is goed (' + JSON.stringify(k) + ')', !!k && k.kind === 'goed' && k.moveNo === 1);
-    k = E.keyMoment(speel(E.parseFEN('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1'), ['b5c7', 'e8d7', 'c7b5']));
-    check('dezelfde vork, maar het paard laat de toren staan: het moment is de gemiste toren, niet de vork (' + JSON.stringify(k) + ')',
-      !!k && k.kind === 'gemist' && k.moveNo === 2 && k.sq === 'a8');
-  });
-
-  regel('[5.8] sleutelmoment: een vork die niets oplevert is geen goed moment, en van twee even grote verliezen telt het eerste', function (check) {
-    /* Pc7+ vorkt koning en loper, maar de loper op a6 is gedekt: slaan levert niets op */
-    for (const lijn of [['d5c7', 'e8f7', 'e1d1'], ['d5c7', 'e8f8', 'e1d2']]) {
-      const k = E.keyMoment(speel(E.parseFEN('4k3/1p6/b7/3N4/8/8/8/4K3 w - - 0 1'), lijn));
-      check(lijn.join(' ') + ': geen moment (' + JSON.stringify(k) + ')', k === null);
-    }
-    const k = E.chooseMoment([{ kind: 'hang', loss: 300, ply: 2, moveNo: 2 }, { kind: 'hang', loss: 300, ply: 6, moveNo: 4 }], null);
-    check('twee keer 3 punten: het eerste (' + JSON.stringify(k) + ')', !!k && k.moveNo === 2);
-  });
 
   regel('[5.7] Turbo zet mat tegen een kale koning in plaats van remise door vijftig zetten', function (check) {
     if (!knoopbudget(check)) return;
@@ -2344,6 +2098,42 @@
     /* aftrekschaak: het paard dat wegging pakt de dame, de toren die vrijkwam gaf alleen schaak */
     soortBeide(check, '4r1k1/8/8/Q3n3/8/8/7P/4K3 w - - 0 1', 'h2h3', [], { kind: 'verlies', verlies: 900, punish: 'e5c4', truc: undefined },
       function (x, w, naam) { check(naam + ': een aftrekaanval die schaak geeft', trucNa(x.S, x.les.move, x.r.lz[0]).aftrek && x.r.lz[2] === w('c4a5')); });
+  });
+
+  /* 7.4: de beste zet van het kind, voor een potje zonder les */
+
+  regel('[7.4.1] de topzet: van de zetten van wit een slag die op zijn veld minstens 2,50 wint, of een truc vanaf een veilig veld die na de volgende zet van wit minstens 2 punten opleverde; de grootste winst, bij gelijke winst de vroegste; het bord blijft zoals het was', function (check) {
+    if (!check('de functie bestaat', typeof E.topMove === 'function')) return;
+    const top = function (fen, zetten) {
+      const S = speel(fen ? E.parseFEN(fen) : E.newGame(), zetten), voor = E.toFEN(S), n = S.hist.length, k = E.topMove(S);
+      check(zetten.join(' ') + ': het bord blijft zoals het was', E.toFEN(S) === voor && S.hist.length === n);
+      return k;
+    };
+    let k = top('6k1/8/8/3b4/8/2N5/8/6K1 w - - 0 1', ['c3d5']);
+    check('Pxd5 wint de loper: 3 punten uit de tabel, en Turbo kan niet terugslaan (' + JSON.stringify(k) + ')', !!k && k.kind === 'goed' &&
+      k.winst === 300 && k.piece === 'loper' && k.moveNo === 1 && k.ply === 0 && k.move === 'c3d5' && k.stuk === 'paard');
+    k = top('6k1/8/4p3/3q4/8/2N5/8/6K1 w - - 0 1', ['c3d5', 'e6d5']);
+    check('Pxd5 exd5: 6 punten, zonder stuk (' + JSON.stringify(k) + ')', !!k && k.kind === 'goed' && k.winst === 600 && k.piece === null);
+    /* zwart liet zijn dame staan: alleen de zetten van wit tellen */
+    k = top(null, ['e2e4', 'e7e5', 'g1f3', 'd8g5', 'f3g5', 'f8e7']);
+    check('3.Pxg5 wint de dame (' + JSON.stringify(k) + ')', !!k && k.moveNo === 3 && k.ply === 4 && k.piece === 'dame' && k.winst === 900);
+    check('een rustig begin heeft geen topzet', top(null, ['e2e4', 'e7e5', 'g1f3', 'b8c6']) === null);
+    check('een matzet die niets wint, is geen topzet', top(null, ['e2e4', 'f7f6', 'd2d4', 'g7g5', 'd1h5']) === null);
+    /* Pc7+ vorkt koning en toren: goed als het paard daarna de toren pakt, en de vork gaat bij gelijke winst voor de slag */
+    k = top('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', ['b5c7', 'e8d7', 'c7a8']);
+    check('een vork die de toren oplevert (' + JSON.stringify(k) + ')', !!k && k.moveNo === 1 && k.pattern === true &&
+      JSON.stringify(k.doelen) === '["toren","koning"]');
+    check('dezelfde vork, en het paard laat de toren staan: geen topzet', top('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', ['b5c7', 'e8d7', 'c7b5']) === null);
+    /* Pc7+ vorkt koning en loper, maar de loper op a6 is gedekt; en een vork op een veld waar de dame het paard pakt */
+    for (const lijn of [['d5c7', 'e8f7', 'e1d1'], ['d5c7', 'e8f8', 'e1d2']]) {
+      check(lijn.join(' ') + ': een vork die niets oplevert, is geen topzet', top('4k3/1p6/b7/3N4/8/8/8/4K3 w - - 0 1', lijn) === null);
+    }
+    check('een vork op een veld waar Turbo het paard pakt, is geen topzet', top('r2qk3/8/8/1N6/8/8/8/4K3 w - - 0 1', ['b5c7', 'd8c7', 'e1d2']) === null);
+    /* eerst een vrije loper, dan een vrije toren: de toren; eerst een vrij paard, dan nog een: het eerste */
+    k = top('7k/8/8/3b4/r7/2N5/8/R5K1 w - - 0 1', ['c3d5', 'h8g8', 'a1a4']);
+    check('de grootste winst (' + JSON.stringify(k) + ')', !!k && k.moveNo === 2 && k.move === 'a1a4' && k.piece === 'toren' && k.winst === 500);
+    k = top('7k/8/8/3n4/n7/2N5/8/R5K1 w - - 0 1', ['c3d5', 'h8g8', 'a1a4']);
+    check('bij gelijke winst de vroegste (' + JSON.stringify(k) + ')', !!k && k.moveNo === 1 && k.move === 'c3d5' && k.piece === 'paard' && k.winst === 300);
   });
 
   console.log('\nengine-orakel: ' + nogNietN + ' nog niet gebouwd, ' + gebouwdN + ' gebouwd');
