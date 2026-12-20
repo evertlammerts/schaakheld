@@ -2195,7 +2195,7 @@ const LANGSTE_KIJKZINNEN = ['Zet 250, jouw zet: <b>Pion b7 → a8, slaat toren, 
   'Zet 250, mijn zet: <b>Pion b2 → a1, slaat toren, promotie</b>.',
   'Zet 250: er was een zet die 13 punten beter was.', 'Zet 250: hier had je een betere zet.'];
 for (const [W, H] of KLEIN.concat([[1024, 748]])) {
-  const n = '[7.11.12] ' + W + 'x' + H + ': terugkijken: het bord blijft staan, de knoppen staan in beeld en zijn minstens 44 hoog en breed, de grafiek blijft in de balk bij 20 en 200 halve zetten, de langste zinnen passen, en niets scrolt';
+  const n = '[7.11.12] ' + W + 'x' + H + ': terugkijken: het bord blijft staan, de knoppen staan in beeld en zijn minstens 44 hoog en breed, de grafiek blijft in de balk onder de naam en vrij van ⋯ bij 0, 20 en 200 halve zetten, zonder vakje zonder maat, de langste zinnen passen, en niets scrolt';
   GEVALLEN.push({ regels: [n], code: `
       const n = ${JSON.stringify(n)};
       const scrolt = () => page.evaluate(() => { const p = document.getElementById('play');
@@ -2209,11 +2209,41 @@ for (const [W, H] of KLEIN.concat([[1024, 748]])) {
       const grafiek = () => page.evaluate(() => {
         const g = document.getElementById('grafiek'), balk = document.querySelector('.play-bar');
         const r = e => { const x = e.getBoundingClientRect(); return { top: x.top, bottom: x.bottom, left: x.left, right: x.right, w: x.width, h: x.height }; };
+        const naam = document.getElementById('modeTitle'), nr = r(naam), boven = document.elementFromPoint((nr.left + nr.right) / 2, (nr.top + nr.bottom) / 2);
         return { g: g.getClientRects().length ? r(g) : null, balk: r(balk), kolommen: [...g.querySelectorAll('.gk-k')].map(r), anders: [...g.querySelectorAll('.gk-stip, .gk-lijn')].map(r),
-          verschil: document.getElementById('verschil').getClientRects().length > 0,
+          gekleurd: [...g.querySelectorAll('.gk-k.voor, .gk-k.achter')].map(r), naam: nr, naamTekst: naam.textContent, naamBoven: boven === naam || naam.contains(boven),
+          meer: r(document.getElementById('meerBtn')), verschil: document.getElementById('verschil').getClientRects().length > 0,
           voor: [...g.querySelectorAll('.gk-k.voor')].map(k => getComputedStyle(k).backgroundColor),
           achter: [...g.querySelectorAll('.gk-k.achter')].map(k => getComputedStyle(k).backgroundColor) }; });
       const in_ = (a, b) => a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5 && a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
+      /* de balk bij het terugkijken: de naam heel in beeld en boven de grafiek, de grafiek en wat erin staat vrij van ⋯ (in de
+         zijkolom staat ⋯ een rij hoger), en niets zonder maat; een kolom van een gelijke stand is plat */
+      const balkKlopt = (m, g) => {
+        check(n, m + 'de naam staat heel in beeld, boven de grafiek en door niets bedekt (' + g.naamTekst + ')', !!g.g && g.naam.w > 0 && g.naam.h >= 10 &&
+          in_(g.naam, g.balk) && g.naam.bottom <= g.g.top + 0.5 && g.naamBoven && g.naamTekst.length > 0);
+        const vrij = x => g.meer.left - x.right >= 1 || x.left - g.meer.right >= 1 || x.top - g.meer.bottom >= 1 || g.meer.top - x.bottom >= 1;
+        check(n, m + 'de grafiek, de stippen en de lijn raken ⋯ niet', !!g.g && [g.g].concat(g.anders, g.kolommen).every(vrij));
+        check(n, m + 'geen vakje zonder maat: de grafiek minstens 16 hoog, elke kolom breed, elke gekleurde kolom hoog, de stippen en de lijn', !!g.g && g.g.w > 0 && g.g.h >= 16 &&
+          g.kolommen.every(k => k.w > 0) && g.gekleurd.every(k => k.h > 0) && g.anders.every(k => k.w > 0 && k.h > 0));
+      };
+      await vers(${W}, ${H});
+      await startPotje();
+      const voor0 = await rect('#board');
+      await page.evaluate(() => endGame({ over: true, result: 'b', reason: 'opgave' }));
+      await page.waitForTimeout(1600);
+      await klikTekst(/Bekijk het bord/);
+      await page.waitForTimeout(300);
+      await foto('7.11.12-${W}x${H}-0');
+      const m0 = 'zonder halve zet: ', rij0 = await knoppen(), g0 = await grafiek();
+      check(n, m0 + 'het bord bleef staan, en onder het bord ◀ ▶ Uitslag (' + rij0.map(x => x.t).join(' | ') + ')', gelijk(voor0, await rect('#board')) &&
+        rij0.map(x => x.t).join('|') === '◀|▶|Uitslag');
+      for (const x of rij0) check(n, m0 + x.t + ' in beeld, minstens 44 hoog en breed, en de tekst past', binnen(x, ${W}, ${H}) && x.h >= 44 && x.w >= 44 && x.past);
+      check(n, m0 + 'een lege grafiek in de balk', !!g0.g && in_(g0.g, g0.balk) && g0.kolommen.length === 0 && g0.anders.length === 0 && !g0.verschil);
+      balkKlopt(m0, g0);
+      check(n, m0 + 'niets scrolt en de strook past', !(await scrolt()) && await strookPast());
+      await tik('Uitslag');
+      await page.waitForTimeout(300);
+      check(n, m0 + 'Uitslag: de kaart is terug', await page.evaluate(() => !!document.getElementById('eindkaart').getClientRects().length));
       for (const lengte of [20, 200]) {
         await vers(${W}, ${H});
         const zetten = lengte === 20 ? ${JSON.stringify(SLAGEN_20)} : await page.evaluate(${JSON.stringify(ZETTEN_200)});
@@ -2240,6 +2270,7 @@ for (const [W, H] of KLEIN.concat([[1024, 748]])) {
         check(n, m + 'de grafiek staat in de balk, het puntenverschil niet', !!g.g && in_(g.g, g.balk) && !g.verschil);
         check(n, m + 'elke kolom in de grafiek (' + g.kolommen.length + ')', g.kolommen.length === lengte && !!g.g && g.kolommen.every(k => in_(k, g.g)));
         check(n, m + 'de stippen en de lijn in de balk', g.anders.length === 4 && g.anders.every(k => in_(k, g.balk)));
+        balkKlopt(m, g);
         check(n, m + 'groen als het kind voor staat en koraal eronder (' + g.voor[0] + ', ' + g.achter[0] + ')', g.voor.length > 0 && g.achter.length > 0 &&
           g.voor.every(c => c === 'rgb(70, 180, 102)') && g.achter.every(c => c === 'rgb(255, 111, 89)'));
         check(n, m + 'niets scrolt en de strook past', !(await scrolt()) && await strookPast());
@@ -2255,7 +2286,9 @@ for (const [W, H] of KLEIN.concat([[1024, 748]])) {
         await foto('7.11.12-${W}x${H}-' + lengte + '-stap');
         check(n, m + 'bij elke stap blijft het bord staan, past de zin en scrolt niets (' + fout.join(', ') + ')', !fout.length);
         check(n, m + 'na het stappen staan de knoppen nog in beeld', (await knoppen()).every(x => binnen(x, ${W}, ${H}) && x.h >= 44 && x.w >= 44));
-        check(n, m + 'de grafiek staat nog in de balk', await grafiek().then(x => !!x.g && in_(x.g, x.balk) && x.anders.every(k => in_(k, x.balk))));
+        const g2 = await grafiek();
+        check(n, m + 'de grafiek staat nog in de balk', !!g2.g && in_(g2.g, g2.balk) && g2.anders.every(k => in_(k, g2.balk)));
+        balkKlopt(m + 'na het stappen: ', g2);
         await tik('Uitslag');
         await page.waitForTimeout(300);
         check(n, m + 'Uitslag: de kaart is terug en het bord staat op zijn plek', await page.evaluate(() => !!document.getElementById('eindkaart').getClientRects().length) &&
