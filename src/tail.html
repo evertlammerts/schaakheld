@@ -5050,17 +5050,19 @@ function ditApparaat() {
    geeft), zet, best, punten (een getal of null), fase (1 tot en met 3) en dag (JJJJ-MM-DD, wanneer ze aan de beurt is).
    Alleen op dit apparaat en nooit gesynct. */
 const HERKANSING_KEY = 'schaakheld-herkansing', HERKANSING_MAX = 30, HERKANSING_FASEN = 3;
-/* Te lezen is een stelling die in een potje kan staan, met twee verschillende zetten die daar kunnen. Haar fen is wat
-   positionKey van haar bord geeft, zodat dezelfde stelling altijd dezelfde tekst is. Kijken kost geen zoektocht. */
+/* Te lezen is een stelling met wit aan zet, want tegen Turbo speelt het kind wit, op een bord dat op te zetten is, met twee
+   verschillende zetten die daar kunnen. Haar fen is wat positionKey van haar bord geeft, zodat dezelfde stelling altijd
+   dezelfde tekst is. Kijken kost geen zoektocht. */
 function herkansingLeesbaar(p) {
   if (!p || typeof p.fen !== 'string') return false;
   const f = p.fen.split(' ');
   if (!boardOk(f[0] + ' ' + f[1])) return false;
   const rijen = f[0].split('/');
   if (/[pP]/.test(rijen[0] + rijen[7])) return false;
-  const S = parseFEN(p.fen), wit = S.turn === 'w';
+  const S = parseFEN(p.fen);
+  if (S.turn !== 'w') return false;
   /* en passant slaat alleen de pion die net twee stappen zette */
-  if (S.ep >= 0 && ((S.ep >> 4) !== (wit ? 5 : 2) || S.board[S.ep + (wit ? -16 : 16)] !== (wit ? 'p' : 'P'))) return false;
+  if (S.ep >= 0 && ((S.ep >> 4) !== 5 || S.board[S.ep - 16] !== 'p')) return false;
   if (attacked(S, S.kings[other(S.turn)], S.turn) || positionKey(S) !== p.fen) return false;
   const zetten = legalMoves(S).map(moveKey);
   if (!zetten.includes(p.zet) || !zetten.includes(p.best) || p.zet === p.best) return false;

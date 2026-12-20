@@ -4020,6 +4020,8 @@ async function orakelFlow() {
     ['zeven rijen', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/PPPP1PPP/RNBQKB1R w KQkq -')],
     ['een stuk dat niet bestaat', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1X w KQkq -')],
     ['een pion op de achterste rij', metFen('rPbqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['een zwarte pion op de eerste rij', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKBpR w KQkq -')],
+    ['zwart aan zet, met twee zetten die zwart daar kan', function (p) { Object.assign(p, { fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -', zet: 'g8f6', best: 'f8c5' }); }],
     ['de koning van wie niet aan zet is, staat schaak', metFen('r1bqkbnr/ppppQppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNB1KB1R w KQkq -')],
     ['een rokade die niet bestaat', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w X -')],
     ['de rokade in een andere volgorde', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w qkQK -')],
