@@ -29,7 +29,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.5.4', '7.7.12', '7.3.9', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.5.4', '7.7.12', '7.3.9', '7.9.5', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -1089,6 +1089,45 @@ for (const [W, H] of KLEIN) {
       const ui2 = await knop('Uitslag'), bord2 = await rect('#board');
       check(n, 'na de les met het venster opzij: het bord heel in beeld, Uitslag in beeld, en niets scrolt', binnen(bord2, ${W}, ${H}) &&
         !!ui2 && binnen(ui2, ${W}, ${H}) && onder && !(await scrolt()));` });
+}
+
+/* Zet terug na het einde staat naast Bekijk het bord: beide knoppen passen met hun tekst, en het bord staat waar het
+   tijdens het potje stond; na de tik staan de hulpjes er weer en past de zin in de strook */
+for (const [W, H] of [[360, 640], [375, 647], [375, 553]]) {
+  const n = '[7.9.5] ' + W + 'x' + H + ': na het einde staan Bekijk het bord en Zet terug naast elkaar onder het bord, in beeld en minstens 44 hoog, niets scrolt en het bord blijft staan; na Zet terug ook';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H});
+      await startPotje();
+      const voor = await rect('#board');
+      await page.evaluate(() => { const S = session.S;
+        for (const k of ['e2e4', 'f7f6', 'd2d4', 'g7g5']) makeMove(S, legalMoves(S).find(x => moveKey(x) === k));
+        nieuweStand(S); renderBoard(); });
+      await zet('d1h5');
+      await page.waitForTimeout(1600);
+      const knoppen = () => page.evaluate(() => [...document.querySelectorAll('#actionRow .btn')].filter(b => b.getClientRects().length).map(b => {
+        const r = b.getBoundingClientRect();
+        return { t: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1 }; }));
+      const scrolt = () => page.evaluate(() => { const p = document.getElementById('play');
+        return p.scrollHeight > p.clientHeight + 0.5 || document.scrollingElement.scrollHeight > innerHeight + 0.5; });
+      await foto('7.9.5-${W}x${H}-kaart');
+      const rij = await knoppen(), bk = rij.find(x => x.t.includes('Bekijk het bord')), zt = rij.find(x => x.t.includes('Zet terug'));
+      check(n, 'testopzet: de eindkaart staat er', await page.evaluate(() => !!document.getElementById('eindkaart').getClientRects().length));
+      check(n, 'onder het bord precies Bekijk het bord en Zet terug (' + rij.map(x => x.t).join(' | ') + ')', rij.length === 2 && !!bk && !!zt);
+      check(n, 'beide in beeld en minstens 44 hoog', !!bk && !!zt && [bk, zt].every(x => binnen(x, ${W}, ${H}) && x.h >= 44));
+      check(n, 'naast elkaar, Zet terug rechts', !!bk && !!zt && Math.abs(bk.top - zt.top) < 0.5 && zt.left >= bk.right);
+      check(n, 'de tekst van beide knoppen past', !!bk && !!zt && bk.past && zt.past);
+      check(n, 'niets scrolt', !(await scrolt()));
+      check(n, 'het bord staat waar het tijdens het potje stond', gelijk(voor, await rect('#board')));
+      await page.evaluate(() => [...document.querySelectorAll('#actionRow .btn')].find(x => x.textContent.includes('Zet terug')).click());
+      await page.waitForTimeout(400);
+      await foto('7.9.5-${W}x${H}-terug');
+      const hulp = await knoppen();
+      check(n, 'na Zet terug: de kaart is weg en de drie hulpjes staan in beeld, minstens 44 hoog (' + hulp.map(x => x.t).join(' | ') + ')',
+        await page.evaluate(() => !document.getElementById('eindkaart').getClientRects().length) && hulp.length === 3 && hulp.every(x => binnen(x, ${W}, ${H}) && x.h >= 44));
+      check(n, 'na Zet terug: de zin past heel in de strook', await page.evaluate(() => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return /je zet is terug/.test(b.textContent) && st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5; }));
+      check(n, 'na Zet terug: niets scrolt en het bord staat nog op zijn plek', !(await scrolt()) && gelijk(voor, await rect('#board')));` });
 }
 
 /* het leermoment bekijken: de knop past op de kaart, en bij elke stap staat het hele bord op zijn plek, past de zin in de

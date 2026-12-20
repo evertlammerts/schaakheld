@@ -7730,11 +7730,9 @@ function startPatience() {
 }
 function stopPatience() { cancelAnimationFrame(patRAF); }
 
-function undoMove() {
-  if (!session || session.kind !== 'game' || session.over || BD.mode !== 'move') return;
+function neemTerug(n) {
   const S = session.S;
-  if (S.hist.length < 2) return;
-  unmakeMove(S); unmakeMove(S);
+  for (let i = 0; i < n; i++) unmakeMove(S);
   session.laatsteVraag = null;
   /* een moment en kosten horen bij een zet in de geschiedenis: een teruggenomen zet neemt ze mee */
   for (const k in session.momenten || {}) if (+k >= S.hist.length) delete session.momenten[k];
@@ -7744,7 +7742,13 @@ function undoMove() {
   nieuweStand(S);
   renderBoard();
   updateTrays();
-  say('Oké! Kijk nog eens goed. Wat is hier slim? 🐢');
+}
+const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim? 🐢';
+function undoMove() {
+  if (!session || session.kind !== 'game' || session.over || BD.mode !== 'move') return;
+  if (session.S.hist.length < 2) return;
+  neemTerug(2);
+  say(TERUG_ZIN);
   startPatience();
 }
 
@@ -8136,7 +8140,7 @@ function endGame(st, stil) {
      of een laat relay-bericht mag geen tweede einde inluiden */
   if (!session || session.kind !== 'game' || session.over) return;
   session.over = true;
-  if (!session.online) wisPotje(session.sterkte);
+  if (!session.online) { wisPotje(session.sterkte); session.laatstBewaard = null; }
   BD.mode = 'off';
   /* opgeven kan terwijl de voorspelvraag openstaat */
   session.pending = null;
@@ -8346,18 +8350,41 @@ function toonEindkaart(html, setup) {
   k.classList.remove('hidden');
   k.style.display = '';
   wijzer = null;
-  setActions([{ label: '👀 Bekijk het bord', cls: 'plain', fn: bekijkBord, id: 'bekijkBord' }]);
+  eindActies(false);
   if (setup) setup();
+}
+/* Zet terug staat alleen naast de kaart: wie het bord bekijkt, haalt eerst met Uitslag de kaart terug */
+function eindActies(opzij) {
+  if (opzij) { setActions([{ label: 'Uitslag ▶', cls: 'sun', fn: toonUitslag, id: 'uitslag' }]); return; }
+  setActions([{ label: '👀 Bekijk het bord', cls: 'plain', fn: bekijkBord, id: 'bekijkBord' }].concat(kanTerugNaEinde() ?
+    [{ label: '↩ Zet terug', cls: 'plain', fn: zetTerugNaEinde, id: 'terugNaEinde' }] : []));
+}
+function kanTerugNaEinde() {
+  return !!session && session.kind === 'game' && !session.online && session.over && session.S.hist.length > 0;
+}
+/* Na het einde neemt Zet terug zoveel halve zetten terug dat het kind weer aan zet is, welk einde het ook was. Het potje
+   loopt dan door met zijn merk, dus een volgend einde telt niet nog eens. */
+function zetTerugNaEinde() {
+  if (!kanTerugNaEinde()) return;
+  sluitEindkaart();
+  session.over = false;
+  /* wat van voor het einde nog wacht, zoals de beurt van Turbo na een truc, hoort niet bij het potje dat nu verder loopt */
+  session.stap = (session.stap || 0) + 1;
+  $('patience').classList.remove('hidden');
+  gameActions();
+  neemTerug(session.S.turn === 'w' ? 2 : 1);
+  kidTurn(true);
+  say(herhaalOpBeurt(session.S) || (session.geteld ? 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢' : TERUG_ZIN));
 }
 /* Het bord zoals het eindigde: de kaart gaat opzij en Uitslag haalt hem terug. Niet met hidden, want daaraan ziet de code
    dat er geen kaart is; een kaart die opzij ligt, krijgt zijn updates gewoon. */
 function bekijkBord() {
   $('eindkaart').style.display = 'none';
-  setActions([{ label: 'Uitslag ▶', cls: 'sun', fn: toonUitslag, id: 'uitslag' }]);
+  eindActies(true);
 }
 function toonUitslag() {
   $('eindkaart').style.display = '';
-  setActions([{ label: '👀 Bekijk het bord', cls: 'plain', fn: bekijkBord, id: 'bekijkBord' }]);
+  eindActies(false);
   wijzerWeg();
 }
 /* wat op een kaart komt die opzij ligt, zegt de strook, anders ziet het kind het niet */
