@@ -808,6 +808,8 @@
     display: grid; place-items: center; cursor: pointer;
   }
   .m-close:active { transform: translateY(1px); }
+  /* de kop van een venster dat dicht kan, blijft vrij van het kruisje, ook als hij op de eerste regel staat */
+  .modal .m-close + h2 { margin-left: 36px; margin-right: 36px; overflow-wrap: break-word; }
   @keyframes pop-in { from { transform: scale(.85); opacity: 0 } to { transform: scale(1); opacity: 1 } }
   .modal .m-emoji { font-size: 54px; line-height: 1.1; }
   .modal h2 { margin: 10px 0 8px; font-size: 23px; text-wrap: balance; } /* compat-allow css.properties.text-wrap: voor Safari 17.4 breekt de kop gewoon af */

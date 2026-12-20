@@ -4306,6 +4306,9 @@ function zetCoords(zwart) {
   $('coordsR').innerHTML = r.map(x => '<span>' + x + '</span>').join('');
   $('coordsF').innerHTML = f.map(x => '<span>' + x + '</span>').join('');
 }
+function zwartOnder() {
+  return !!session && (session.online ? session.myColor === 'b' : session.kind === 'opening' && session.color === 'b');
+}
 function draaiBord(zwart) {
   const frame = document.querySelector('.board-frame');
   if (frame) frame.classList.toggle('flip', zwart);
@@ -4616,8 +4619,8 @@ function showScreen(name) {
   $('play').classList.toggle('oefening', name === 'play' && !!session && session.kind !== 'game');
   setAppH();
   try { window.scrollTo(0, 0); } catch (e) {}
-  /* de letters en cijfers volgen het bord dat nu te zien is: zwart onderaan alleen in een vriendenpotje met zwart */
-  draaiBord(name === 'play' && !!session && !!session.online && session.myColor === 'b');
+  /* de letters en cijfers volgen het bord dat nu te zien is: zwart onderaan als het kind in dit scherm met zwart speelt */
+  draaiBord(name === 'play' && zwartOnder());
   if (name === 'play') {
     $('backBtn').textContent = '‹ Pauze';
     $('bewaard').classList.add('hidden');
@@ -4695,8 +4698,11 @@ function patternCallouts(S, m) {
     }
   }
   if (info.safe && info.pin && patternMatches(S, m, 'penning', info)) {
+    makeMove(S, m);
+    const voor = hetStuk(S.board[info.pin.front]), achter = hetStuk(S.board[info.pin.back]);
+    unmakeMove(S);
     uit.push({ key: 'penning', info,
-      what: 'PENNING! 📌 De ' + patName(S, info.pin.front) + ' kan niet meer weg!',
+      what: 'PENNING! 📌 Achter ' + voor + ' staat ' + achter + '.',
       squares: [info.pin.front, info.pin.back] });
   }
   if (info.safe && info.discovered.length && !disKing) {
@@ -6568,8 +6574,6 @@ function startOpening(mode, pad) {
   $('meters').classList.toggle('hidden', mode !== 'coach');
   setTask(null); setOptions(null);
   clearBD();
-  const frame = document.querySelector('.board-frame');
-  if (frame) frame.classList.toggle('flip', color === 'b');
   renderBoard();
   updateDrillStars();
   setActions(mode === 'pad' ? [{ label: '💡 Hint', cls: 'plain small hint', fn: openingHint, id: 'hint' }] : []);

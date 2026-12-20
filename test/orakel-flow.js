@@ -1470,6 +1470,30 @@ async function orakelFlow() {
     check('pad: de hint van het pad onder het bord', onderZin(a) === a.get('PADEN[0].hint[0]'));
   });
 
+  await regel('[7.0.1] een openingsles met zwart zet de letters en cijfers met het bord mee: h tot a en 1 tot 8; thuis en in een oefening met wit weer a tot h en 8 tot 1', async function (check) {
+    const a = nieuwKind();
+    const kant = function () { return [tekstVan(a, 'coordsF').replace(/\s/g, ''), tekstVan(a, 'coordsR').replace(/\s/g, '')]; };
+    const gedraaid = function () { return a.get('document.querySelector(".board-frame").classList.contains("flip")'); };
+    await startOefening(a, 'opening');
+    const pad = a.el('modalBox').querySelectorAll('[data-pad="zwart-e4"]')[0];
+    check('testopzet: de knop van Antwoord op 1.e4 staat in het venster', !!pad);
+    if (!pad) return;
+    tikEl(a, pad, 'Antwoord op 1.e4');
+    await wacht();
+    check('testopzet: Antwoord op 1.e4 draait het bord', gedraaid());
+    check('zwart onderaan: h tot a en 1 tot 8 (' + kant() + ')', kant()[0] === 'hgfedcba' && kant()[1] === '12345678');
+    await naarHuis(a);
+    check('thuis staat het bord niet gedraaid', !gedraaid());
+    await startOefening(a, 'scan');
+    check('in een oefening met wit: a tot h en 8 tot 1 (' + kant() + ')', kant()[0] === 'abcdefgh' && kant()[1] === '87654321' && !gedraaid());
+    await naarHuis(a);
+    a.ev('startOpening("pad", PADEN.find(function (p) { return p.id === "zwart-e4"; }))');
+    await wacht();
+    a.ev('startOpening("pad", PADEN[0])');
+    await wacht();
+    check('een openingsles met wit direct daarna: a tot h en 8 tot 1 (' + kant() + ')', kant()[0] === 'abcdefgh' && kant()[1] === '87654321' && !gedraaid());
+  });
+
   await regel('[2.5] het einde van een potje is een kaart over het bord, met Revanche!, Naar huis en nieuwe trofeeën', async function (check) {
     const a = nieuwKind({ opslag: opslagMetPotje(1, ['e2e4', 'f7f6', 'd2d4', 'g7g5']) });
     a.tik('verderKaart');

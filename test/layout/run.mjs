@@ -29,7 +29,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -940,7 +940,7 @@ for (const [W, H] of [[360, 640], [375, 553]]) {
       await vers(${W}, ${H});
       await startPotje();
       const r = await page.evaluate(() => {
-        const paren = ['Het was mijn paard. Kijk uit, een PENNING! 📌 De loper kan niet meer weg! Wat doe je hiertegen? 🐢',
+        const paren = ['Het was mijn paard. Kijk uit, een PENNING! 📌 Achter het paard staat de dame. Wat doe je hiertegen? 🐢',
           'Goed voorspeld! Ik pak je toren op d4 (5 punten). Pak je terug, dan krijg je maar 3 punten.'];
         const t = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble'), uit = [];
         for (const p of paren) { say(p); uit.push({ p, lang: Array.from(p).length, past: t.scrollHeight <= t.clientHeight + 1 && b.getBoundingClientRect().bottom <= t.getBoundingClientRect().bottom + 0.5 }); }
@@ -1692,6 +1692,38 @@ for (const [W, H] of [[375, 553], [360, 640], [390, 844], [768, 1004], [1024, 74
       check(n, 'de stukken zijn minstens 24 px (' + (b.stukken[0] && b.stukken[0].px) + ')', b.stukken.length > 0 && b.stukken.every(s => s.px >= 24));
       check(n, 'het venster past zonder scrollen, met Oké in beeld', !b.scrolt && b.ok);
       await foto('blad-${W}x${H}');` });
+}
+/* de kop van een venster met een kruisje: geen regel ervan raakt de knop. De regels komen uit een Range, want het vak van
+   de h2 is altijd de hele breedte. De zetten laten Turbo een pion voorstaan. */
+const TURBO_VOOR = ['f2f3', 'e7e5', 'e1f2', 'd8h4', 'g2g3', 'h4g3'];
+const KOPREGELS = `(() => { const box = document.getElementById('modalBox'), h = box.querySelector('h2'), k = box.querySelector('.m-close');
+  const kr = k.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(h);
+  const regels = [...r.getClientRects()].filter(x => x.width > 0), m = box.getBoundingClientRect();
+  return { tekst: h.textContent, n: regels.length, raakt: regels.filter(x => x.right > kr.left - 4 && x.left < kr.right + 4 && x.bottom > kr.top - 4 && x.top < kr.bottom + 4).length,
+    buiten: regels.filter(x => x.left < m.left - 0.5 || x.right > m.right + 0.5).length, knop: kr.width }; })()`;
+for (const [W, H] of MATEN) {
+  const n = '[7.0.2] ' + W + 'x' + H + ': de kop van het blad met de geslagen stukken raakt het kruisje niet, ook bij een lange naam';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      const meet = async (wat) => {
+        const b = await page.evaluate(${JSON.stringify(KOPREGELS)});
+        check(n, wat + ': testopzet: het kruisje staat er (' + b.knop + ') en de kop heeft regels', b.knop >= 40 && b.n >= 1);
+        check(n, wat + ': geen regel van de kop raakt het kruisje (' + b.tekst + ', ' + b.raakt + ' van ' + b.n + ')', b.raakt === 0);
+        check(n, wat + ': de kop blijft binnen het venster', b.buiten === 0);
+      };
+      await vers(${W}, ${H});
+      await startPotje();
+      await klik('#materiaal'); await page.waitForTimeout(500);
+      await meet('gelijk');
+      await foto('kop-gelijk-${W}x${H}');
+      await vers(${W}, ${H}, { 'schaakheld-potje': JSON.stringify({ v: 2, games: { 1: { level: 1, moves: ${JSON.stringify(TURBO_VOOR)}, tips: 3, drawAsked: null, started: 1, updated: 1, patXP: 0 } } }) });
+      await klik('#verderKaart'); await page.waitForTimeout(800);
+      await klik('#materiaal'); await page.waitForTimeout(500);
+      await meet('Turbo voor');
+      await page.evaluate(() => { closeModal(); tegenNaam = () => 'WWWWWWWWWWWWWW'; openMateriaal(); });
+      await page.waitForTimeout(400);
+      await meet('lange naam');
+      await foto('kop-naam-${W}x${H}');` });
 }
 /* het vak van de strook: past de zin, zonder scrollen, en in hoeveel regels */
 const STROOK = `(() => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
