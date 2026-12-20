@@ -3712,6 +3712,517 @@ async function orakelFlow() {
     check('daarna de melding van Pauze', !a.open() && /Bewaard/.test(toastTekst(a)));
   });
 
+  /* ================= [7.15.x] de stellingen van de gemarkeerde zetten, in een voorraad op het apparaat ================= */
+
+  const VOORRAAD = 'schaakheld-herkansing', VOORRAAD_DAG = '2026-12-20';
+  const voorraadGelezen = function (a) { return JSON.parse(a.get('JSON.stringify(leesHerkansing())')); };
+  const voorraadLijst = function (a) { const d = opgeslagen(a, VOORRAAD); return d && Array.isArray(d.stellingen) ? d.stellingen : []; };
+  const metVoorraad = function (o, stellingen) { o.setItem(VOORRAAD, JSON.stringify({ v: 1, stellingen: stellingen })); return o; };
+  /* Turbo zet een stuk waar het kind het kan slaan, en het kind laat het liggen: een paard (halve zet 4), een loper (10), de
+     dame (14) en nog eens de dame (20). Naar de kosten zijn dat de lessen 3, 4, 2 en 1; de andere zetten zijn geen les. */
+  const LIGGEN = ['d2d4', 'b8c6', 'a2a3', 'c6e5', 'h2h3', 'e5c6', 'g2g3', 'e7e6', 'f1g2', 'f8c5', 'g1f3', 'c5f8',
+    'b2b3', 'd8g5', 'a3a4', 'g5d8', 'b1c3', 'h7h5', 'c3b5', 'd8g5', 'a4a5', 'g5d8'];
+  /* na 1.e4 a6 2.e5 d5 kan de pion op e5 en passant slaan op d6, en de dame naar g4 laat zich slaan (halve zet 4) */
+  const EP_ZETTEN = ['e2e4', 'a7a6', 'e4e5', 'd7d5', 'd1g4', 'a6a5', 'g4d1', 'h7h6', 'g1f3', 'a8a6', 'b1c3', 'a6a8', 'f1e2', 'h6h5',
+    'e1g1', 'a8a6', 'd2d3', 'a6a8', 'c1d2', 'a8a6'];
+  const EP_STELLING = 'rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6';
+  const kostGemeten = {};
+  const kostIn = function (zetten, p) {
+    const k = zetten.slice(0, p + 1).join(' ');
+    return kostGemeten[k] || (kostGemeten[k] = verwachteKost(zetten.slice(0, p), zetten[p]));
+  };
+  const lesKost = function (zetten, p) { const k = kostIn(zetten, p); return lessonCost(k.s, k.e).cost; };
+  /* een bewaard potje op stap 14 met de eerste n halve zetten, en de kosten van deze zetten van het kind */
+  const voorraadOpslag = function (p, o) {
+    const kosten = {};
+    p.plies.forEach(function (x) { kosten[x] = kostIn(p.zetten, x); });
+    return opslagOpStap(14, p.zetten.slice(0, p.n), { maat: 1, kosten: kosten }, o);
+  };
+  /* merk: de gemarkeerde zetten, de duurste eerst */
+  const DRIE = { zetten: LIGGEN, n: 20, plies: [2, 4, 10, 14], merk: [14, 4, 10] };
+  const VIER = { zetten: LIGGEN, n: 22, plies: [2, 4, 10, 14, 20], lessen: [20, 14, 4, 10], merk: [20, 14, 4] };
+  const EEN = { zetten: EP_ZETTEN, n: 20, plies: [2, 4], merk: [4] };
+  const GEEN = { zetten: LIGGEN, n: 20, plies: [2], merk: [] };
+  /* het kind opent het bewaarde potje en geeft op */
+  const voorraadEinde = async function (o) {
+    const a = await opentPotje(o), geladen = a.get('!!session && session.kind === "game" && !session.over');
+    await geefOp(a);
+    await wacht(2000);
+    return { a: a, geladen: geladen, over: a.get('!!(session && session.over)'), kaart: zichtbaar(a, 'eindkaart'), d: opgeslagen(a, VOORRAAD) };
+  };
+  const potjeEinde = function (p, o) { return voorraadEinde(voorraadOpslag(p, o)); };
+  /* de stelling die halve zet x van dit potje in de voorraad zet */
+  const verwachtePost = function (zetten, x, extra) {
+    const k = kostIn(zetten, x);
+    return Object.assign({ fen: positionKey(naSpelen(zetten.slice(0, x))), zet: zetten[x], best: k.b, punten: k.punten.verschil, fase: 1, dag: VOORRAAD_DAG },
+      extra || {});
+  };
+  const verwachtVan = function (p) { return p.merk.map(function (x) { return verwachtePost(p.zetten, x); }); };
+  /* de zetten die een les zijn, zijn precies die van lessen (anders merk), en hun kosten lopen af */
+  const lessenKloppen = function (p) {
+    const lessen = p.lessen || p.merk;
+    return p.plies.every(function (x) { return (lesKost(p.zetten, x) >= LES_MIN) === lessen.includes(x); }) &&
+      lessen.every(function (x, i) { return i === 0 || lesKost(p.zetten, lessen[i - 1]) > lesKost(p.zetten, x); });
+  };
+  const kostenTekst = function (p) { return p.plies.map(function (x) { return x + ':' + lesKost(p.zetten, x); }).join(' '); };
+  /* stellingen die te lezen zijn en in geen potje hierboven staan: die voor de zetten van wit in een rustig potje, met die
+     zet als gespeelde zet en de eerste andere zet als beste; fase en dag per plek in de lijst */
+  let rustig = null;
+  const rustigeVoorraad = function (n, fase, dag) {
+    rustig = rustig || rustigePartij(64);
+    const S = newGame(), uit = [];
+    for (let i = 0; uit.length < n; i++) {
+      if (i % 2 === 0) {
+        const best = legalMoves(S).map(moveKey).filter(function (k) { return k !== rustig[i]; })[0];
+        const j = uit.length;
+        uit.push({ fen: positionKey(S), zet: rustig[i], best: best, punten: j % 4 === 3 ? null : j % 5, fase: fase ? fase(j) : 1, dag: dag ? dag(j) : VOORRAAD_DAG });
+      }
+      makeMove(S, zetIn(S, rustig[i]));
+    }
+    return uit;
+  };
+  const fens = function (lijst) { return lijst.map(function (p) { return p && p.fen; }); };
+  /* het bord dat een fen opzet, is het bord na deze zetten: dezelfde stukken, wie aan zet is, de rokade en dezelfde zetten
+     (zo telt ook het en-passantveld) */
+  const bordVanZetten = function (fen, zetten) {
+    const S = parseFEN(fen), T = naSpelen(zetten);
+    let zelfde = S.turn === T.turn && JSON.stringify(S.castle) === JSON.stringify(T.castle);
+    for (let sq = 0; sq < 128; sq++) if (!(sq & 0x88) && (S.board[sq] || null) !== (T.board[sq] || null)) zelfde = false;
+    return zelfde && legalMoves(S).map(moveKey).sort().join(' ') === legalMoves(T).map(moveKey).sort().join(' ');
+  };
+
+  for (const [wat, p] of [['drie gemarkeerde zetten', DRIE], ['één gemarkeerde zet', EEN]]) {
+    await regel('[7.15.1] een potje dat bewaard wordt, met ' + wat + ': de stellingen staan onder ' + VOORRAAD + ', de duurste eerst', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      check('testopzet: de gemarkeerde zetten zijn de lessen, de duurste eerst (' + kostenTekst(p) + ')', lessenKloppen(p));
+      const r = await potjeEinde(p);
+      check('testopzet: het potje laadde en is uit, met de eindkaart, en staat bij de afgelopen potjes', r.geladen && r.over && r.kaart && klaarLijst(r.a).length === 1);
+      check('in de vorm {v: 1, stellingen} (' + JSON.stringify(r.d) + ')', !!r.d && JSON.stringify(Object.keys(r.d).sort()) === '["stellingen","v"]' && r.d.v === 1);
+      check('de stellingen van de gemarkeerde zetten, de duurste eerst (' + JSON.stringify(fens(voorraadLijst(r.a))) + ')',
+        vastJSON(voorraadLijst(r.a)) === vastJSON(verwachtVan(p)));
+      check('zo gelezen', vastJSON(voorraadGelezen(r.a)) === vastJSON(verwachtVan(p)));
+    });
+  }
+  await regel('[7.15.1] Turbo zet mat: de laatste zet van het kind kreeg zijn kosten in de beurt van Turbo, is gemarkeerd, en staat in de voorraad zonder punten', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const e = KLAAR_EINDES[1], zetten = e.zetten.concat(['g2g4']);
+    check('testopzet: het einde van Turbo', e.soort === 'Turbo zet mat');
+    check('testopzet: g2g4 is een les (' + lesKost(zetten, 2) + '), f2f3 niet (' + lesKost(zetten, 0) + ')', lesKost(zetten, 2) >= LES_MIN && lesKost(zetten, 0) < LES_MIN);
+    const r = await klaarEinde(klaarOpslag(e), e), lijst = voorraadLijst(r.a);
+    check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+    check('één stelling, die van g2g4 (' + JSON.stringify(lijst) + ')', vastJSON(lijst) === vastJSON([verwachtePost(zetten, 2)]));
+    check('zonder punten: de lijn eindigt in mat', lijst.length === 1 && lijst[0].punten === null && Object.prototype.hasOwnProperty.call(lijst[0], 'punten'));
+  });
+  for (const met of [false, true]) {
+    await regel('[7.15.1] een potje dat bewaard wordt zonder gemarkeerde zet, ' + (met ? 'met' : 'zonder') + ' een voorraad: niets geschreven', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      check('testopzet: geen les (' + kostenTekst(GEEN) + ')', lessenKloppen(GEEN));
+      const oud = met ? rustigeVoorraad(3) : [], o = voorraadOpslag(GEEN);
+      /* met een stelling die niet te lezen is erbij: een einde dat schrijft, zou haar weghalen */
+      if (met) metVoorraad(o, oud.concat([{ fen: 'kapot', zet: 'e2e4', best: 'd2d4', punten: 1, fase: 1, dag: VOORRAAD_DAG }]));
+      const ruw = o.getItem(VOORRAAD), r = await voorraadEinde(o);
+      check('testopzet: uit, met de eindkaart, en bij de afgelopen potjes', r.over && r.kaart && klaarLijst(r.a).length === 1);
+      check('de voorraad letter voor letter', r.a.opslag.getItem(VOORRAAD) === ruw);
+      check('gelezen wordt wat er stond', vastJSON(voorraadGelezen(r.a)) === vastJSON(oud));
+    });
+  }
+  await regel('[7.15.1] een stelling gaat in de voorraad zonder zoektocht: alleen met wat de kosten van het potje al hebben', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const a = await opentPotje(voorraadOpslag(DRIE));
+    a.ev('bewaarHerkansing = (function (echt) { return function (st) { var n = nodesSearched(); echt(st); document.__voorraadKnopen = nodesSearched() - n; }; })(bewaarHerkansing)');
+    await geefOp(a);
+    await wacht(2000);
+    check('testopzet: uit, met drie stellingen in de voorraad', a.get('!!(session && session.over)') && voorraadLijst(a).length === 3);
+    check('geen positie gezocht (' + a.doc.__voorraadKnopen + ')', a.doc.__voorraadKnopen === 0);
+  });
+  await regel('[7.15.1] twee gemarkeerde zetten in dezelfde stelling geven één stelling in de voorraad', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    /* Turbo zet zijn paard twee keer naar e5, waar het kind het kan slaan, en het kind laat het twee keer liggen */
+    const zetten = ['d2d4', 'b8c6', 'a2a3', 'c6e5', 'g1h3', 'e5c6', 'h3g1', 'c6e5', 'g1h3', 'e5c6', 'b1c3', 'a7a6', 'e2e3', 'h7h6',
+      'f1d3', 'a8a7', 'e1g1', 'a7a8', 'c1d2', 'a8a7'];
+    const p = { zetten: zetten, n: 20, plies: [2, 4, 6, 8], merk: [4] };
+    check('testopzet: halve zet 4 en 8 zijn even dure lessen in dezelfde stelling, 2 en 6 geen les (' + kostenTekst(p) + ')',
+      lesKost(zetten, 4) >= LES_MIN && lesKost(zetten, 4) === lesKost(zetten, 8) && lesKost(zetten, 2) < LES_MIN && lesKost(zetten, 6) < LES_MIN &&
+      verwachtePost(zetten, 4).fen === verwachtePost(zetten, 8).fen);
+    const r = await potjeEinde(p);
+    check('testopzet: uit', r.over && r.kaart);
+    check('één stelling, die van de eerste van de rangorde (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON(verwachtVan(p)));
+  });
+  await regel('[7.15.1] twee verschillende gemarkeerde zetten in dezelfde stelling: de duurste telt', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    /* Turbo zet zijn paard twee keer naar e5; het kind laat het liggen, eerst met Ph3, dan met h3 */
+    const zetten = ['d2d4', 'b8c6', 'a2a3', 'c6e5', 'g1h3', 'e5c6', 'h3g1', 'c6e5', 'h2h3', 'e5c6', 'b1c3', 'a7a6', 'e2e3', 'h7h6',
+      'f1d3', 'a8a7', 'g1f3', 'a7a8', 'c1d2', 'a8a7'];
+    const p = { zetten: zetten, n: 20, plies: [2, 4, 6, 8], merk: [8] };
+    check('testopzet: halve zet 4 en 8 zijn lessen in dezelfde stelling met een andere zet, 8 de duurste, 2 en 6 geen les (' + kostenTekst(p) + ')',
+      lesKost(zetten, 4) >= LES_MIN && lesKost(zetten, 8) > lesKost(zetten, 4) && lesKost(zetten, 2) < LES_MIN && lesKost(zetten, 6) < LES_MIN &&
+      verwachtePost(zetten, 4).fen === verwachtePost(zetten, 8).fen && vastJSON(verwachtePost(zetten, 4)) !== vastJSON(verwachtePost(zetten, 8)));
+    const r = await potjeEinde(p);
+    check('testopzet: uit', r.over && r.kaart);
+    check('één stelling, die van halve zet 8 (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON(verwachtVan(p)));
+  });
+  await regel('[7.15.1] met vier gemarkeerde zetten alleen de eerste drie van de rangorde: de duurste, niet de eerste', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    check('testopzet: vier lessen, op volgorde van de kosten 20, 14, 4 en 10 (' + kostenTekst(VIER) + ')', lessenKloppen(VIER));
+    const r = await potjeEinde(VIER), lijst = voorraadLijst(r.a);
+    check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+    check('de stellingen van halve zet 20, 14 en 4, niet die van 10 (' + JSON.stringify(lijst.map(function (x) { return x.zet; })) + ')',
+      vastJSON(lijst) === vastJSON(verwachtVan(VIER)));
+  });
+
+  for (const [wat, p] of [['drie', DRIE], ['één', EEN]]) {
+    await regel('[7.15.2] elke stelling van een potje met ' + wat + ' heeft precies de afgesproken velden, het bord van het potje voor de zet, en twee zetten die daar kunnen', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const r = await potjeEinde(p), lijst = voorraadLijst(r.a);
+      check('testopzet: uit, met ' + p.merk.length + ' stelling(en)', r.over && lijst.length === p.merk.length);
+      lijst.forEach(function (s, i) {
+        const x = p.merk[i], k = kostIn(p.zetten, x), S = parseFEN(s.fen), zetten = legalMoves(S).map(moveKey);
+        check('halve zet ' + x + ': precies fen, zet, best, punten, fase en dag (' + JSON.stringify(Object.keys(s)) + ')',
+          JSON.stringify(Object.keys(s).sort()) === '["best","dag","fase","fen","punten","zet"]');
+        check('halve zet ' + x + ': de fen heeft bord, wie aan zet is, rokade en en-passantveld (' + s.fen + ')', typeof s.fen === 'string' && s.fen.split(' ').length === 4);
+        check('halve zet ' + x + ': het bord is dat van het potje voor de zet', bordVanZetten(s.fen, p.zetten.slice(0, x)));
+        check('halve zet ' + x + ': de gespeelde zet (' + s.zet + ') kan, en is die van het potje', zetten.includes(s.zet) && s.zet === p.zetten[x]);
+        check('halve zet ' + x + ': de beste zet (' + s.best + ') kan, en is die van de meting', zetten.includes(s.best) && s.best === k.b && s.best !== s.zet);
+        check('halve zet ' + x + ': de punten (' + s.punten + ') zijn het verschil van de meting', s.punten === k.punten.verschil && typeof s.punten === 'number');
+        check('halve zet ' + x + ': fase 1, vandaag aan de beurt (' + s.fase + ', ' + s.dag + ')', s.fase === 1 && s.dag === VOORRAAD_DAG);
+      });
+      if (p === EEN) check('het en-passantveld staat erin (' + (lijst[0] && lijst[0].fen) + ')', !!lijst[0] && lijst[0].fen === EP_STELLING);
+    });
+  }
+
+  await regel('[7.15.3] een stelling die al in de voorraad staat, begint opnieuw: fase 1, vandaag, met de zet en de punten van het nieuwe potje, vooraan en één keer', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nieuw = verwachtVan(DRIE), oud = rustigeVoorraad(5, function (j) { return [1, 2, 3, 2, 1][j]; }, function (j) { return '2026-12-2' + (j + 1); });
+    /* de stelling van de dame (halve zet 14) stond er al: op fase 3, later aan de beurt, met een andere zet en andere punten */
+    const eerder = Object.assign({}, nieuw[0], { zet: 'h3h4', best: 'c1g5', punten: 1, fase: 3, dag: '2026-12-23' });
+    const o = metVoorraad(voorraadOpslag(DRIE), [oud[0], oud[1], eerder, oud[2], oud[3], oud[4]]);
+    const a0 = nieuwKind({ opslag: o });
+    check('testopzet: de zes stellingen zijn te lezen', voorraadGelezen(a0).length === 6);
+    stopApparaat(a0);
+    const r = await voorraadEinde(o), lijst = voorraadLijst(r.a);
+    check('testopzet: uit', r.over && r.kaart);
+    check('de drie nieuwe vooraan, dan de andere vijf op volgorde (' + JSON.stringify(fens(lijst)) + ')', vastJSON(lijst) === vastJSON(nieuw.concat(oud)));
+    check('de stelling van de dame één keer', fens(lijst).filter(function (f) { return f === nieuw[0].fen; }).length === 1);
+    check('met fase 1, vandaag, de zet a3a4 en de beste zet en punten van het nieuwe potje', !!lijst[0] && lijst[0].fase === 1 && lijst[0].dag === VOORRAAD_DAG &&
+      lijst[0].zet === 'a3a4' && lijst[0].best === nieuw[0].best && lijst[0].punten === nieuw[0].punten);
+  });
+  await regel('[7.15.3] met dertig in de voorraad en de ene stelling van het potje daartussen, gaat er niets af', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const nieuw = verwachtVan(EEN)[0], oud = rustigeVoorraad(29, function (j) { return 1 + j % 3; });
+    const stock = oud.slice(0, 10).concat([Object.assign({}, nieuw, { zet: 'd2d4', best: 'b1c3', punten: 0, fase: 2, dag: '2026-12-21' })], oud.slice(10));
+    const r = await potjeEinde(EEN, metVoorraad(maakOpslag(), stock)), lijst = voorraadLijst(r.a);
+    check('testopzet: uit, met dertig stellingen ervoor', r.over && stock.length === 30);
+    check('dertig: de stelling van het potje vooraan als nieuw, de andere negenentwintig op volgorde (' + lijst.length + ')',
+      vastJSON(lijst) === vastJSON([nieuw].concat(oud)));
+  });
+
+  await regel('[7.15.4] met negenentwintig in de voorraad komt er een bij en gaat er niets af', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const oud = rustigeVoorraad(29, function (j) { return 1 + j % 3; });
+    const r = await potjeEinde(EEN, metVoorraad(maakOpslag(), oud)), lijst = voorraadLijst(r.a);
+    check('testopzet: uit', r.over);
+    check('dertig: de nieuwe vooraan, dan de andere op volgorde (' + lijst.length + ')', vastJSON(lijst) === vastJSON(verwachtVan(EEN).concat(oud)));
+  });
+  for (const [wat, fase, weg] of [
+    ['op fase 3 staan er twee: die het langst geleden erbij kwam, gaat eraf', function (j) { return j === 5 || j === 20 ? 3 : j === 10 || j === 27 ? 2 : 1; }, 20],
+    ['alles staat op fase 1: de oudste gaat eraf', function () { return 1; }, 29],
+    ['de oudste staat op fase 1, een nieuwere op fase 2: die gaat eraf', function (j) { return j === 3 ? 2 : 1; }, 3]]) {
+    await regel('[7.15.4] met dertig in de voorraad en een nieuwe stelling, gaat er een af: ' + wat, async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const oud = rustigeVoorraad(30, fase);
+      const r = await potjeEinde(EEN, metVoorraad(maakOpslag(), oud)), lijst = voorraadLijst(r.a);
+      check('testopzet: uit', r.over);
+      check('dertig: de nieuwe vooraan, zonder plek ' + weg + ' (' + lijst.length + ')',
+        vastJSON(lijst) === vastJSON(verwachtVan(EEN).concat(oud.filter(function (x, j) { return j !== weg; }))));
+    });
+  }
+  await regel('[7.15.4] met dertig en drie nieuwe gaan er drie af: eerst fase 3 van oud naar nieuw, dan de oudste op fase 2', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const oud = rustigeVoorraad(30, function (j) { return j === 3 || j === 17 ? 3 : j === 8 || j === 25 ? 2 : 1; });
+    const r = await potjeEinde(DRIE, metVoorraad(maakOpslag(), oud)), lijst = voorraadLijst(r.a);
+    check('testopzet: uit', r.over);
+    check('dertig: de drie nieuwe vooraan, zonder plek 3, 17 en 25 (' + lijst.length + ')',
+      vastJSON(lijst) === vastJSON(verwachtVan(DRIE).concat(oud.filter(function (x, j) { return [3, 17, 25].indexOf(j) < 0; }))));
+  });
+
+  for (const met of [false, true]) {
+    await regel('[7.15.5] een potje dat niet bewaard wordt (opgeven na zestien halve zetten, met drie lessen), ' + (met ? 'met' : 'zonder') + ' een voorraad: niets erbij', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const p = { zetten: LIGGEN, n: 16, plies: [4, 10, 14], merk: [14, 4, 10] }, oud = met ? rustigeVoorraad(2) : [], o = voorraadOpslag(p);
+      if (met) metVoorraad(o, oud);
+      check('testopzet: drie lessen', lessenKloppen(p));
+      const ruw = o.getItem(VOORRAAD), r = await voorraadEinde(o);
+      check('testopzet: uit na zestien halve zetten, met de eindkaart, en niet bij de afgelopen potjes', r.over && r.kaart && r.a.get('session.S.hist.length') === 16 &&
+        klaarLijst(r.a).length === 0);
+      check('de voorraad letter voor letter', r.a.opslag.getItem(VOORRAAD) === ruw);
+      check('gelezen wordt wat er stond', vastJSON(voorraadGelezen(r.a)) === vastJSON(oud));
+    });
+  }
+
+  await regel('[7.15.6] na een herlading staat de voorraad er letter voor letter', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const r = await potjeEinde(DRIE, metVoorraad(maakOpslag(), rustigeVoorraad(2)));
+    const ruw = r.a.opslag.getItem(VOORRAAD), gelezen = vastJSON(voorraadGelezen(r.a));
+    check('testopzet: vijf stellingen', voorraadLijst(r.a).length === 5);
+    const b = herlaad(r.a);
+    await wacht();
+    check('na de herlading letter voor letter in de opslag', b.opslag.getItem(VOORRAAD) === ruw);
+    check('en zo gelezen', vastJSON(voorraadGelezen(b)) === gelezen);
+  });
+
+  await regel('[7.15.7] Alles wissen haalt de voorraad weg', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const r = await potjeEinde(DRIE);
+    check('testopzet: drie stellingen', voorraadLijst(r.a).length === 3);
+    await naarHuis(r.a);
+    r.a.tik('setBtn');
+    await wacht();
+    r.a.tik('setReset');
+    await wacht();
+    r.a.tik('rstGo');
+    await wacht();
+    check('geen voorraad meer', r.a.opslag.getItem(VOORRAAD) === null && voorraadGelezen(r.a).length === 0);
+  });
+
+  await regel('[7.15.8] het profiel en wat een sync naar de server stuurt, bevatten niets van de voorraad', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const r = await potjeEinde(DRIE), bord = verwachtVan(DRIE)[0].fen.split(' ')[0];
+    check('testopzet: de voorraad staat er', voorraadLijst(r.a).length === 3);
+    await r.a.ev('ensureAccount()');
+    check('testopzet: het profiel gaat naar de server', await r.a.ev('syncNow()') === true);
+    const id = r.a.get('ACC.id'), geheim = r.a.get('ACC.secret');
+    const gestuurd = JSON.stringify(await openJSON(geheim, 'profiel', __server.profiles[id].blob));
+    for (const [waar, tekst] of [['het profiel in de app', r.a.get('JSON.stringify(DOC)')], ['het profiel in de opslag', r.a.opslag.getItem('schaakheld1')],
+      ['wat de sync stuurde', gestuurd]]) {
+      const gevonden = ['"stellingen"', '"fase"', 'herkansing', bord].filter(function (w) { return tekst.indexOf(w) >= 0; });
+      check(waar + ': niets van de voorraad (' + gevonden.join(' ') + ')', !!tekst && gevonden.length === 0);
+    }
+  });
+
+  /* een stelling die te lezen is, voor de schade hieronder: na 1.e4 e5 2.Pf3 Pc6 */
+  const KAPOT_BASIS = { fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -', zet: 'f1c4', best: 'f1b5', punten: 0, fase: 2, dag: '2026-12-21' };
+  const KAPOT_EP = { fen: EP_STELLING, zet: 'd1g4', best: 'e5d6', punten: 9, fase: 3, dag: '2026-12-22' };
+  const metFen = function (fen) { return function (p) { p.fen = fen; }; };
+  const KAPOTTE_STELLINGEN = [
+    ['tekst', function () { return 'stelling'; }],
+    ['een getal', function () { return 7; }],
+    ['null', function () { return null; }],
+    ['een lijst', function (p) { return [p.fen, p.zet, p.best]; }],
+    ['zonder fen', function (p) { delete p.fen; }],
+    ['een fen die geen tekst is', function (p) { p.fen = 5; }],
+    ['een fen zonder en-passantveld', function (p) { p.fen = p.fen.split(' ').slice(0, 3).join(' '); }],
+    ['een fen met de tellers erbij', function (p) { p.fen += ' 0 3'; }],
+    ['geen koningen', metFen('r1bq1bnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQ1B1R w KQkq -')],
+    ['geen zwarte koning', metFen('r1bq1bnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['twee witte koningen', metFen('r1bqkbnr/pppp1ppp/2n5/K3p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['een kant aan zet die niet bestaat', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R x KQkq -')],
+    ['een rij van negen velden', metFen('r1bqkbnr/pppp1ppp/2n6/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['zeven rijen', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['een stuk dat niet bestaat', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1X w KQkq -')],
+    ['een pion op de achterste rij', metFen('rPbqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -')],
+    ['een zwarte pion op de eerste rij', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKBpR w KQkq -')],
+    ['zwart aan zet, met twee zetten die zwart daar kan', function (p) { Object.assign(p, { fen: 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -', zet: 'g8f6', best: 'f8c5' }); }],
+    ['de koning van wie niet aan zet is, staat schaak', metFen('r1bqkbnr/ppppQppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNB1KB1R w KQkq -')],
+    ['een rokade die niet bestaat', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w X -')],
+    ['de rokade in een andere volgorde', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w qkQK -')],
+    ['een en-passantveld waar geen pion kan slaan', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq e6')],
+    ['een en-passantveld zonder pion die net twee stappen zette', function (p) { Object.assign(p, KAPOT_EP, { fen: EP_STELLING.replace(' d6', ' f6'), best: 'e5f6' }); }],
+    ['een en-passantveld op de verkeerde rij', metFen('rnbqkbnr/ppp1pppp/8/8/3pP3/8/PPPP1PPP/RNBQKBNR w KQkq d5')],
+    ['een en-passantveld dat geen veld is', metFen('r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq z9')],
+    ['zonder zet', function (p) { delete p.zet; }],
+    ['een zet die niet kan', function (p) { p.zet = 'e1e8'; }],
+    ['een zet die geen tekst is', function (p) { p.zet = 12; }],
+    ['zonder beste zet', function (p) { delete p.best; }],
+    ['een beste zet die niet kan', function (p) { p.best = 'a1h8'; }],
+    ['een beste zet als lijst', function (p) { p.best = [p.best]; }],
+    ['de beste zet is de gespeelde zet', function (p) { p.best = p.zet; }],
+    ['zonder punten', function (p) { delete p.punten; }],
+    ['punten als tekst', function (p) { p.punten = '3'; }],
+    ['punten onder nul', function (p) { p.punten = -1; }],
+    ['punten 2,5', function (p) { p.punten = 2.5; }],
+    ['zonder fase', function (p) { delete p.fase; }],
+    ['fase 0', function (p) { p.fase = 0; }],
+    ['fase 4', function (p) { p.fase = 4; }],
+    ['fase 1,5', function (p) { p.fase = 1.5; }],
+    ['fase als tekst', function (p) { p.fase = '1'; }],
+    ['zonder dag', function (p) { delete p.dag; }],
+    ['een dag als getal', function (p) { p.dag = 1797760800000; }],
+    ['een dag die niet bestaat', function (p) { p.dag = '2026-02-30'; }],
+    ['een maand die niet bestaat', function (p) { p.dag = '2026-13-01'; }],
+    ['een dag in een andere vorm', function (p) { p.dag = '20-12-2026'; }],
+    ['een dag met een tijd erbij', function (p) { p.dag = '2026-12-20T10:00'; }]
+  ];
+  /* het kind geeft het bewaarde potje met één les op, met deze tekst onder de voorraad; wat er gelezen werd en daarna bewaard */
+  const kapotteVoorraad = async function (tekst) {
+    const o = voorraadOpslag(EEN);
+    o.setItem(VOORRAAD, tekst);
+    const a0 = nieuwKind({ opslag: o }), gelezen = voorraadGelezen(a0);
+    stopApparaat(a0);
+    return Object.assign(await voorraadEinde(o), { gelezen: gelezen });
+  };
+  const goedeVoorraad = function () { return [rustigeVoorraad(1, function () { return 3; }, function () { return '2026-12-19'; })[0], kopie(KAPOT_BASIS)]; };
+  await regel('[7.15.9] testopzet: de stellingen voor de schade zijn te lezen, ook die met een en-passantveld', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const goed = goedeVoorraad(), a = nieuwKind({ opslag: metVoorraad(maakOpslag(), goed.concat([kopie(KAPOT_EP)])) });
+    check('alle drie gelezen', vastJSON(voorraadGelezen(a)) === vastJSON(goed.concat([KAPOT_EP])));
+  });
+  for (const [wat, schade] of KAPOTTE_STELLINGEN) {
+    await regel('[7.15.9] een stelling die niet te lezen is (' + wat + ') valt weg, de andere blijven, niets gooit, en het volgende einde schrijft een goede voorraad met de andere', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const goed = goedeVoorraad(), p = kopie(KAPOT_BASIS), kapot = schade(p);
+      const r = await kapotteVoorraad(JSON.stringify({ v: 1, stellingen: [goed[0], kapot === undefined ? p : kapot, goed[1]] }));
+      check('gelezen: de andere twee, op volgorde (' + JSON.stringify(fens(r.gelezen)) + ')', vastJSON(r.gelezen) === vastJSON(goed));
+      check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+      check('bewaard: de nieuwe en de andere twee, onveranderd (' + JSON.stringify(r.d) + ')', !!r.d && r.d.v === 1 &&
+        vastJSON(r.d.stellingen) === vastJSON(verwachtVan(EEN).concat(goed)));
+    });
+  }
+  await regel('[7.15.9] twee stellingen met dezelfde fen worden gelezen als één: de eerste', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const goed = goedeVoorraad(), dubbel = Object.assign(kopie(goed[1]), { zet: 'f1b5', best: 'f1c4', fase: 1, dag: '2026-12-25' });
+    const a = nieuwKind({ opslag: metVoorraad(maakOpslag(), [goed[1], goed[0], dubbel]) });
+    check('de eerste en de andere', vastJSON(voorraadGelezen(a)) === vastJSON([goed[1], goed[0]]));
+  });
+  const KAPOTTE_VOORRADEN = [
+    ['geen JSON', function (goed) { return JSON.stringify({ v: 1, stellingen: goed }).slice(0, -2); }],
+    ['een getal', function () { return '5'; }],
+    ['tekst', function () { return '"herkansing"'; }],
+    ['true', function () { return 'true'; }],
+    ['null', function () { return 'null'; }],
+    ['een lijst met goede stellingen', function (goed) { return JSON.stringify(goed); }],
+    ['een andere versie', function (goed) { return JSON.stringify({ v: 2, stellingen: goed }); }],
+    ['zonder versie', function (goed) { return JSON.stringify({ stellingen: goed }); }],
+    ['stellingen geen lijst', function (goed) { return JSON.stringify({ v: 1, stellingen: { 0: goed[0], 1: goed[1] } }); }],
+    ['zonder stellingen', function () { return JSON.stringify({ v: 1 }); }]
+  ];
+  for (const [wat, tekst] of KAPOTTE_VOORRADEN) {
+    await regel('[7.15.9] een voorraad die niet te lezen is (' + wat + ') telt als leeg, niets gooit, en het volgende einde vervangt hem door een goede', async function (check) {
+      zetDatum(KLAAR_DATUM);
+      const r = await kapotteVoorraad(tekst(goedeVoorraad()));
+      check('gelezen: niets', Array.isArray(r.gelezen) && r.gelezen.length === 0);
+      check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+      check('bewaard: alleen de nieuwe (' + JSON.stringify(r.d) + ')', !!r.d && JSON.stringify(Object.keys(r.d).sort()) === '["stellingen","v"]' && r.d.v === 1 &&
+        vastJSON(r.d.stellingen) === vastJSON(verwachtVan(EEN)));
+    });
+  }
+
+  /* een opslag die het schrijven van de voorraad weigert als die meer dan grens stellingen heeft, en elke poging onthoudt */
+  const krappeVoorraad = function (o, grens) {
+    const schrijf = o.setItem, pogingen = [];
+    o.setItem = function (k, v) {
+      if (k === VOORRAAD) {
+        const f = fens(JSON.parse(v).stellingen);
+        pogingen.push(f);
+        if (f.length > grens) throw new Error('vol');
+      }
+      return schrijf.call(this, k, v);
+    };
+    return pogingen;
+  };
+  await regel('[7.15.10] lukt schrijven niet, dan gaat telkens de stelling eraf die als eerste gaat, tot het past; de eindkaart komt er', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const oud = rustigeVoorraad(5, function (j) { return [1, 3, 2, 3, 1][j]; }), nieuw = verwachtVan(EEN)[0];
+    const o = metVoorraad(voorraadOpslag(EEN), oud), pogingen = krappeVoorraad(o, 3);
+    const r = await voorraadEinde(o), alle = [nieuw].concat(oud);
+    const zonder = function (weg) { return fens(alle.filter(function (x, j) { return weg.indexOf(j) < 0; })); };
+    check('testopzet: uit', r.over);
+    check('de eindkaart', r.kaart);
+    check('vier pogingen: eerst alles, dan zonder de oudste op fase 3, de andere op fase 3 en die op fase 2 (' + JSON.stringify(pogingen.map(function (x) { return x.length; })) + ')',
+      JSON.stringify(pogingen) === JSON.stringify([zonder([]), zonder([4]), zonder([4, 2]), zonder([4, 2, 3])]));
+    check('bewaard: de nieuwe en de twee op fase 1', vastJSON(voorraadLijst(r.a)) === vastJSON([nieuw, oud[0], oud[4]]));
+  });
+  await regel('[7.15.10] past zelfs de nieuwe stelling alleen niet, dan staat er geen voorraad meer; de eindkaart komt er, en het einde telde', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const o = metVoorraad(voorraadOpslag(EEN), rustigeVoorraad(5)), pogingen = krappeVoorraad(o, 0);
+    const r = await voorraadEinde(o);
+    check('testopzet: uit', r.over);
+    check('zes pogingen, elke keer een stelling minder (' + JSON.stringify(pogingen.map(function (x) { return x.length; })) + ')',
+      JSON.stringify(pogingen.map(function (x) { return x.length; })) === '[6,5,4,3,2,1]');
+    check('geen voorraad meer', o.getItem(VOORRAAD) === null && voorraadGelezen(r.a).length === 0);
+    check('de eindkaart met de XP van het potje', r.kaart && tekstVan(r.a, 'eindkaart').indexOf('+15 XP') >= 0);
+  });
+
+  await regel('[7.15.11] compat: een apparaat van vandaag heeft geen voorraad; het speelt een potje uit en vult hem, en verder verandert er niets in de opslag', async function (check) {
+    /* alles wat een app van vandaag bewaart: een profiel, de id van het apparaat, een rondje, afgelopen potjes en twee bewaarde
+       potjes, een met kosten */
+    const vandaag = function () {
+      zetDatum(KLAAR_DATUM);
+      const o = voorraadOpslag(EEN);
+      opslagOpStap(1, ['d2d4', 'd7d5'], { stap: undefined, updated: 1794600000000 }, o);
+      metKlaar(o, eerdere(2, Date.now()));
+      o.setItem('schaakheld1', JSON.stringify({ v: 2, epoch: 0,
+        cnt: { xp: { d1: 900, d2: 40 }, wins: { d1: 7 }, 'c.winsL2': { d1: 3 }, 'c.gamesPlayed': { d1: 12 } },
+        set: { badges: { potje: true, winst: true, turbo2: true } },
+        lww: { name: { v: 'Mees', t: 1 }, guard: { v: false, t: 1 }, predict: { v: false, t: 1 } },
+        max: { best: 0, goal: {} }, friends: {},
+        loc: { streak: 0, lastLevel: 2, shownBadges: ['potje', 'winst', 'turbo2'], day: { date: '2026-12-20', winsByLvl: { 1: 1 }, vriend: {} } } }));
+      o.setItem('schaakheld-dev', 'apparaatvan1');
+      o.setItem(RONDJES, JSON.stringify({ scan: { round: 2, earned: 5 } }));
+      return o;
+    };
+    /* het kind opent zijn potje met kosten en geeft op, met een vaste datum en vaste toevalsgetallen */
+    const speel = async function (o, zonderVoorraad) {
+      zetDatum(KLAAR_DATUM);
+      Math.random = function () { return 0.5; };
+      const a = nieuwKind({ opslag: o });
+      if (zonderVoorraad) a.ev('bewaarHerkansing = function () {}');
+      const gelezen = zonderVoorraad ? null : voorraadGelezen(a);
+      await wacht();
+      a.tik('verderKaart');
+      await wacht();
+      const geladen = a.get('!!session && session.sterkte === 14 && session.S.hist.length === 20');
+      await geefOp(a);
+      await wacht(2000);
+      const uit = { gelezen: gelezen, geladen: geladen, over: a.get('!!(session && session.over)') };
+      stopApparaat(a);
+      return uit;
+    };
+    const oA = vandaag(), oB = vandaag();
+    check('testopzet: geen voorraad in de opslag van vandaag', oA.getItem(VOORRAAD) === null);
+    const rA = await speel(oA, false), rB = await speel(oB, true);
+    check('lezen geeft niets op een apparaat van vandaag', JSON.stringify(rA.gelezen) === '[]');
+    check('testopzet: beide potjes laadden en zijn uit', rA.geladen && rA.over && rB.geladen && rB.over);
+    const d = JSON.parse(oA.getItem(VOORRAAD) || 'null');
+    check('de voorraad: de stelling van de dame naar g4 (' + JSON.stringify(d) + ')', vastJSON(d) === vastJSON({ v: 1, stellingen: verwachtVan(EEN) }));
+    const sleutels = function (o) { return Object.keys(o._m).sort(); };
+    check('dezelfde sleutels als na hetzelfde potje zonder voorraad, met ' + VOORRAAD + ' erbij (' + sleutels(oA).join(' ') + ')',
+      JSON.stringify(sleutels(oA)) === JSON.stringify(sleutels(oB).concat([VOORRAAD]).sort()) && oB.getItem(VOORRAAD) === null);
+    const anders = sleutels(oB).filter(function (k) { return oA.getItem(k) !== oB.getItem(k); });
+    check('elke andere sleutel letter voor letter gelijk (' + anders.join(' ') + ')', anders.length === 0);
+  });
+
+  await regel('[7.15.12] lezen geeft elke stelling die te lezen is met haar velden, op volgorde, hoogstens dertig, zonder zoektocht', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const zes = rustigeVoorraad(6, function (j) { return [2, 1, 3, 1, 2, 3][j]; }, function (j) { return ['2026-12-18', '2026-12-20', '2026-12-31', '2027-01-02', '2026-12-21', '2026-11-30'][j]; });
+    /* een veld dat de oefening later meegeeft, blijft bij lezen staan */
+    zes[1].keer = 2;
+    const a = nieuwKind({ opslag: metVoorraad(maakOpslag(), zes) }), knopen = nodesSearched(), gelezen = voorraadGelezen(a);
+    check('zoals ze staan, ook met een veld erbij (' + JSON.stringify(gelezen) + ')', vastJSON(gelezen) === vastJSON(zes));
+    check('ook punten null', zes.some(function (p) { return p.punten === null; }) && gelezen.some(function (p) { return p.punten === null; }));
+    check('geen zoektocht (' + (nodesSearched() - knopen) + ' posities)', nodesSearched() === knopen);
+    const veel = rustigeVoorraad(32, function (j) { return j === 4 || j === 9 ? 3 : 1; });
+    const b = nieuwKind({ opslag: metVoorraad(maakOpslag(), veel) });
+    check('tweeëndertig worden er dertig: zonder de twee op fase 3', vastJSON(voorraadGelezen(b)) === vastJSON(veel.filter(function (x, j) { return j !== 4 && j !== 9; })));
+  });
+  await regel('[7.15.12] terugschrijven: een gelezen voorraad komt er zo weer uit, een veranderde stelling ook, met meer dan dertig gaat eraf wat als eerste gaat, en leeg haalt de voorraad weg', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const zes = rustigeVoorraad(6, function (j) { return [2, 1, 3, 1, 2, 3][j]; });
+    const a = nieuwKind({ opslag: metVoorraad(maakOpslag(), zes) });
+    a.ev('schrijfHerkansing(leesHerkansing())');
+    check('dezelfde voorraad', vastJSON(opgeslagen(a, VOORRAAD)) === vastJSON({ v: 1, stellingen: zes }));
+    a.ev('(function () { var l = leesHerkansing(); l[2].fase = 1; l[2].dag = "2026-12-21"; schrijfHerkansing(l); })()');
+    const anders = kopie(zes);
+    anders[2].fase = 1;
+    anders[2].dag = '2026-12-21';
+    check('de veranderde stelling gelezen', vastJSON(voorraadGelezen(a)) === vastJSON(anders));
+    const veel = rustigeVoorraad(31, function (j) { return j === 12 ? 2 : 1; });
+    const geschreven = JSON.parse(a.get('JSON.stringify(schrijfHerkansing(' + JSON.stringify(veel) + '))'));
+    const zonder = veel.filter(function (x, j) { return j !== 12; });
+    check('eenendertig: dertig geschreven, zonder die op fase 2', vastJSON(voorraadLijst(a)) === vastJSON(zonder) && vastJSON(geschreven) === vastJSON(zonder));
+    a.ev('schrijfHerkansing([])');
+    check('leeg: geen voorraad meer', a.opslag.getItem(VOORRAAD) === null);
+  });
+
   /* ================= [2.x] het speelscherm: bord, strook en uitleg ================= */
 
   await regel('[2.3] ⋯ houdt Remise aanbieden, Opgeven en de Puntenwijzer; de hulpjes staan onder het bord', async function (check) {
