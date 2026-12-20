@@ -887,14 +887,50 @@
   #ekWacht, #ekBezet, #mpWachtRegel { margin: 0; font-size: var(--fs-sm); color: var(--text); }
   .w-sugg { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid rgba(23, 69, 111, .25); background: var(--surface);
     font: inherit; color: var(--text); }
-  .lvl-btn { display: flex; align-items: center; gap: 12px; text-align: left; }
-  .lvl-btn .l-emoji { font-size: 30px; }
-  .lvl-btn .l-sub { display: block; font-size: 12.5px; font-weight: normal; opacity: .85; }
-  .lvl-btn .l-txt { flex: 1; min-width: 0; }
-  .lvl-btn .l-sub.verder-zet { color: var(--leaf-deep); font-weight: bold; font-size: 14px; opacity: 1; }
-  .lvl-btn .go-mini { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: var(--on-primary);
-    display: grid; place-items: center; box-shadow: 0 2px 0 var(--primary-edge); font-size: 14px; }
-  .lvl-btn .l-pijl { flex: none; font-size: 22px; opacity: .6; }
+  /* "Tegen wie speel je?": de naam, de zin en de regel van het voorstel houden hun hoogte, zodat de schuif niet verspringt
+     onder de vinger */
+  .modal .kies-kop { margin-bottom: 4px; }
+  .kies-naam { display: block; font-family: var(--font-display); font-size: 21px; line-height: 1.25; white-space: nowrap; }
+  .modal .kies-zin { margin: 2px 0 0; min-height: 2.7em; font-size: 15px; line-height: 1.35; }
+  .modal .kies-past { margin: 0; min-height: 1.35em; font-size: 15px; line-height: 1.35; font-weight: bold; color: var(--leaf-deep); }
+  .kies-rij { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .kies-knop {
+    flex: none; width: 44px; height: 44px; padding: 0; border: none; border-radius: 50%; cursor: pointer;
+    background: var(--sky); color: var(--ink); box-shadow: 0 3px 0 var(--sky-deep);
+    font-family: var(--font-display); font-size: 26px; font-weight: bold; line-height: 1;
+  }
+  .kies-knop:active { transform: translateY(2px); }
+  .kies-knop:disabled { opacity: .4; cursor: default; transform: none; }
+  /* de duim is een doel voor een vinger, 44 bij 44; zijn midden blijft 22 px van elke rand van de schuif */
+  .modal .kies-schuif {
+    flex: 1; min-width: 0; width: auto; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0;
+    background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer;
+  }
+  .kies-schuif::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: var(--sky); }
+  .kies-schuif::-webkit-slider-thumb {
+    -webkit-appearance: none; box-sizing: border-box; width: 44px; height: 44px; margin-top: -16px;
+    border: 4px solid var(--white); border-radius: 50%; background: var(--sun); box-shadow: 0 2px 4px rgba(23, 69, 111, .35);
+  }
+  .kies-schuif::-moz-range-track { height: 12px; border-radius: 6px; background: var(--sky); }
+  .kies-schuif::-moz-range-thumb {
+    box-sizing: border-box; width: 44px; height: 44px;
+    border: 4px solid var(--white); border-radius: 50%; background: var(--sun); box-shadow: 0 2px 4px rgba(23, 69, 111, .35);
+  }
+  .kies-merken { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .btn.kies-merk {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 44px;
+    padding: 3px 2px; font-size: 13px; line-height: 1.15; white-space: nowrap;
+  }
+  .kies-merk .km-e { font-size: 18px; line-height: 1.1; }
+  .kies-potjes { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; margin-top: 10px; }
+  .kies-potjes .kp-kop { grid-column: 1 / -1; font-size: 13px; font-weight: bold; color: var(--text-quiet); }
+  .btn.kies-potje { min-width: 0; min-height: 44px; padding: 4px 6px; font-size: 13px; line-height: 1.15; }
+  .kies-potje .kp-naam { white-space: nowrap; }
+  .kies-potjes + .m-btns, .kies-merken + .m-btns { margin-top: 14px; }
+  @media (max-height: 659px) {
+    .modal .kies-emoji { font-size: 38px; }
+    .modal .kies-kop { margin-top: 2px; }
+  }
 
   /* onderaan, boven de tabbalk, zodat hij nooit over de Verder-kaart valt;
      tikken gaan erdoorheen */
