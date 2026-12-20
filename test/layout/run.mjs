@@ -87,6 +87,8 @@ const HELPERS = `
     });
     await page.reload();
     await page.waitForTimeout(300);
+    /* een browser zet na herladen de pagina terug op de hoogte waar het vorige geval haar liet; elk geval begint bovenaan */
+    await page.evaluate(() => window.scrollTo(0, 0));
   };
   const rect = (sel) => page.evaluate(s => { const e = document.querySelector(s);
     if (!e || !e.getClientRects().length) return null;
