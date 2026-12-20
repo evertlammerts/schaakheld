@@ -215,7 +215,15 @@ README.md voor de spelvormen en de opbouw.
   strook verandert pas bij de eerste stap; de zin van de zet in beeld maakt
   alleen `kijkStrook`. Een potje zonder kosten heeft geen stippen.
   `terugkijken` leest geen sessie, zodat het ook een bewaard afgelopen
-  potje uit `leesKlaar()` kan tonen, met een eigen laatste knop. Na een
+  potje uit `leesKlaar()` kan tonen, met een eigen laatste knop. Dat doet
+  de kaart "📜 Je laatste potjes" onderaan Ik (`kijkKlaar`): een tik op een
+  rij opent het terugkijken zonder sessie, met de stap in de balk, de
+  kosten via `leesKosten` alleen bij `maat === MAAT`, de strook met de zin
+  van de laatste zet, en Klaar, dat terug op Ik brengt met de kaart in
+  beeld; de terugknop doet dan wat Klaar doet. Kijken schrijft niets in de
+  opslag en laat geen potje lopen. `leesKlaar()` speelt elk potje na: de
+  kaart leest de lijst alleen als Ik in beeld komt (`showHomeTab('ik')`),
+  nooit in `renderHome`. Na een
   potje met een ander kind en na een openingsles is Bekijk het bord zoals
   voorheen.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
@@ -325,7 +333,10 @@ README.md voor de spelvormen en de opbouw.
   waarom een ruil wel of niet gunstig is), en wat de app zegt is waar op
   het bord dat er staat.
 - Puntentaal consistent houden: pion 1, paard 3, loper 3, toren 5, dame 9.
-  Punten zijn de waarde van stukken; wat een kind verdient heet XP.
+  Punten zijn de waarde van stukken; wat een kind verdient heet XP. Een
+  afgelopen potje tegen Turbo heet in een lijst "🏆 Gewonnen", "🤝 Remise"
+  of "🐢 Turbo won", nooit "verloren"; het aantal zetten is het nummer van
+  de laatste zet.
 - Schaaktermen kloppen: opgeven (niet stoppen), remise aanbieden, rokade.
 - Motivatie is het weekdoel plus het level; geen dagenreeks die kapot kan,
   geen klok op het potje (langzaam denken is snel winnen), en geen XP kwijt
