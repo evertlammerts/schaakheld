@@ -107,7 +107,14 @@ README.md voor de spelvormen en de opbouw.
   tegen Turbo per stap (`schaakheld-potje`: de sleutels "1", "2" en "3"
   zijn stap 1, 11 en 21, de stappen ertussen "stap2" tot en met "stap20";
   de sleutel beslist de stap, en een potje dat sinds de stappen bewaard
-  is, draagt ook `stap` en per zet van Turbo hoe hij hem koos, `hoe`), de
+  is, draagt ook `stap` en per zet van Turbo hoe hij hem koos, `hoe`; een
+  potje dat sinds de kosten bewaard is, draagt ook `maat: 1` en `kosten`:
+  per zet van het kind, onder het nummer van die halve zet, wat `moveCost`
+  gaf (`z`, `b`, `s`, `e`, `lz`, `lb`, `einde`, `d`, `punten`). De beurt
+  van Turbo begint met de kosten van de laatste zet van het kind en bewaart
+  het potje meteen, nog voor de voorspelvraag; Zet terug haalt ze weg. Een
+  post die niet te lezen is, valt weg, nooit het potje; een potje zonder
+  `maat` is van voor de kosten, en zijn oude zetten blijven zonder), de
   rondjes in uitvoering
   (`schaakheld-rondjes`), de potjes in een kamer met een ander kind
   (`schaakheld-samen`; wat zo'n potje over een herlading houdt, staat in
