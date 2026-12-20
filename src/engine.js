@@ -532,14 +532,18 @@ function repetitions(S) {
    quiescence at the leaves. A position from earlier in the game, or earlier
    on the line being searched, scores as a draw, so Turbo does not repeat
    when he is ahead. Returns the best move of the deepest fully searched
-   iteration. */
+   iteration. opts.tabel: a table of its own instead of the one Turbo's moves
+   share; opts.lijn: also the line that iteration expects, as `lijn`, only
+   with opts.tabel, since an entry carries its line only when it was written
+   with opts.lijn. */
 function think(S, budgetMs, maxDepth, opts) {
   const t0 = Date.now(), deadline = t0 + (budgetMs || 1000);
   maxDepth = maxDepth || 8;
   const maxNodes = opts && opts.nodes ? opts.nodes : Infinity;
+  const tabel = opts && opts.tabel || TT, lijnen = opts && opts.lijn ? [] : null, GEEN = [];
   let nodes = 0, aborted = false, finish = false;
   const killers = [], hist = new Map();
-  if (TT.size > TT_MAX) TT.clear();
+  if (tabel.size > TT_MAX) tabel.clear();
   const tick = () => {
     if (aborted) return true;
     NODES++;
@@ -564,6 +568,7 @@ function think(S, budgetMs, maxDepth, opts) {
     }).sort((x, y) => y.key - x.key).map(x => x.m);
   };
   function ab(depth, alpha, beta, ply) {
+    if (lijnen) lijnen[ply] = GEEN;
     if (tick()) return 0;
     let key = -1, low = 0;
     /* a position can only come back after at least four reversible plies */
@@ -576,13 +581,13 @@ function think(S, budgetMs, maxDepth, opts) {
     if (depth <= 0) return quiesce(S, alpha, beta, 6, evalSTM, tick);
     if (S.half >= 100) return 0;
     if (key < 0) { key = hashOf(S); low = hashLow; }
-    const e = TT.get(key);
+    const e = tabel.get(key);
     let ttMove = null;
     if (e && e.v === low) {
       ttMove = e.m;
       if (e.d >= depth) {
         const s = fromTT(e.s, ply);
-        if (e.f === 0) return s;
+        if (e.f === 0) { if (lijnen) lijnen[ply] = e.pv; return s; }
         if (e.f === 1 && s >= beta) return s;
         if (e.f === 2 && s <= alpha) return s;
       }
@@ -590,7 +595,7 @@ function think(S, budgetMs, maxDepth, opts) {
     const moves = legalMoves(S);
     if (!moves.length) return chk ? -MATE + ply : 0;
     const alpha0 = alpha;
-    let best = -Infinity, bestM = null;
+    let best = -Infinity, bestM = null, lijn = GEEN;
     path.add(key);
     for (const m of order(moves, ttMove, ply)) {
       makeMove(S, m);
@@ -600,6 +605,7 @@ function think(S, budgetMs, maxDepth, opts) {
       if (sc > best) { best = sc; bestM = m; }
       if (sc > alpha) {
         alpha = sc;
+        if (lijnen) lijn = [m].concat(lijnen[ply + 1]);
         if (alpha >= beta) {
           if (!isCapture(S, m)) {
             const k = killers[ply] || (killers[ply] = []);
@@ -611,7 +617,9 @@ function think(S, budgetMs, maxDepth, opts) {
       }
     }
     path.delete(key);
-    TT.set(key, { d: depth, s: toTT(best, ply), f: best <= alpha0 ? 2 : (best >= beta ? 1 : 0), m: bestM, v: low });
+    const f = best <= alpha0 ? 2 : (best >= beta ? 1 : 0), e2 = { d: depth, s: toTT(best, ply), f, m: bestM, v: low };
+    if (lijnen) { if (f === 0) lijnen[ply] = lijn; e2.pv = lijnen[ply]; }
+    tabel.set(key, e2);
     return best;
   }
   /* opts.root limits the moves searched at the root: the best of a few moves,
@@ -619,18 +627,18 @@ function think(S, budgetMs, maxDepth, opts) {
   const rootMoves = opts && opts.root ? opts.root : legalMoves(S);
   if (!rootMoves.length) return { m: null, score: 0, depth: 0, nodes: 0 };
   path.add(hashOf(S));
-  let bestMove = null, bestScore = 0, done = 0;
+  let bestMove = null, bestScore = 0, done = 0, besteLijn = GEEN;
   const iteration = d => {
-    let alpha = -Infinity, rootBest = null, rootScore = -Infinity;
+    let alpha = -Infinity, rootBest = null, rootScore = -Infinity, rootLijn = GEEN;
     for (const m of order(rootMoves, bestMove, 0)) {
       makeMove(S, m);
       const sc = -ab(d - 1, -Infinity, -alpha, 1);
       unmakeMove(S);
       if (aborted) return false;
-      if (sc > rootScore) { rootScore = sc; rootBest = m; }
+      if (sc > rootScore) { rootScore = sc; rootBest = m; if (lijnen) rootLijn = [m].concat(lijnen[1]); }
       if (sc > alpha) alpha = sc;
     }
-    bestMove = rootBest; bestScore = rootScore; done = d;
+    bestMove = rootBest; bestScore = rootScore; done = d; besteLijn = rootLijn;
     return true;
   };
   for (let d = 1; d <= maxDepth; d++) {
@@ -642,7 +650,9 @@ function think(S, budgetMs, maxDepth, opts) {
   /* a budget too small for one iteration still gets a searched and counted
      move: depth 1 is finished whatever the budget */
   if (!done) { aborted = false; finish = true; iteration(1); }
-  return { m: bestMove, score: bestScore, depth: done, nodes };
+  const uit = { m: bestMove, score: bestScore, depth: done, nodes };
+  if (lijnen) uit.lijn = besteLijn;
+  return uit;
 }
 
 /* --- AI opponent --- */
@@ -738,6 +748,41 @@ function turboZet(S, stap, rng, budgetMs, keuze) {
   return gekozen(keuze, 'zoek', top[Math.floor(rng() * top.length)].m);
 }
 
+/* Wat Turbo op stap `stap` na zijn zet m in S vooruitkijkt, vanaf de stelling na m en zoals die stap in S vooruitkijkt.
+   Een stap die zoekt, zoekt met zijn eigen grens aan posities, een eigen tabel (zo verandert de tabel van een potje dat
+   loopt nooit) en zonder klok, zodat dezelfde vraag hetzelfde antwoord geeft. Geeft {kijk, zetten, punten, mat, nodes}:
+   kijk 'een' (een halve zet: na m ziet hij niets meer), 'twee' (zijn zet en het antwoord) of 'zoek'; zetten de lijn die
+   hij na m verwacht, de zet van de ander eerst, bij 'twee' alleen dat antwoord en leeg als het potje na m uit is; punten
+   wat Turbo aan het eind van de lijn meer heeft dan voor m, in hele punten van de tabel van de kinderen met de slagen
+   uitgespeeld, of null als de lijn in mat eindigt; mat na hoeveel halve zetten van de lijn Turbo mat zet (0 is m zelf), of
+   null; nodes de posities van de zoektocht. */
+function turboPlan(S, m, stap) {
+  const st = TURBO_STAPPEN[stap - 1], turbo = S.turn, kant = turbo === 'w' ? 1 : -1, voor = pointsOf(S) * kant;
+  /* zoals turboZet en pickMove kiezen: tegen een kale koning zoekt elke stap behalve Slaapkop Turbo */
+  const knopen = st.niveau === 3 ? SUPER_NODES : st.niveau === 1 ? 0 :
+    bareKing(S, other(turbo)) ? Math.max(st.knopen || 0, TURBO_BARE_NODES) : st.knopen || 0;
+  const uit = { kijk: knopen ? 'zoek' : st.niveau === 1 || st.diepte === 1 ? 'een' : 'twee', zetten: [], punten: null, mat: null, nodes: 0 };
+  makeMove(S, m);
+  let lijn = [];
+  if (uit.kijk !== 'een' && !gameEnd(S).over) {
+    if (uit.kijk === 'twee') {
+      const n0 = NODES;
+      lijn = [rootScores(S, 1)[0].m];
+      uit.nodes = NODES - n0;
+    } else {
+      const r = think(S, Infinity, 8, { nodes: knopen, tabel: new Map(), lijn: true });
+      lijn = r.lijn;
+      uit.nodes = r.nodes;
+    }
+  }
+  for (const x of lijn) makeMove(S, x);
+  const eind = gameEnd(S);
+  if (eind.over && eind.reason === 'mat') { if (eind.result === turbo) uit.mat = lijn.length; }
+  else uit.punten = ((eind.over ? pointsOf(S) : forcedPoints(S)) * kant - voor) / 100;
+  for (let i = 0; i <= lijn.length; i++) unmakeMove(S);
+  uit.zetten = lijn.map(moveKey);
+  return uit;
+}
 /* The loss of the mover's move x by the alarm's measure: MATE when the
    opponent then mates in one, otherwise the material on the board now minus
    the forced material after it. A move that mates loses nothing at all, and a
@@ -2177,7 +2222,7 @@ if (typeof module !== 'undefined') {
     winnableCaptures, slagVeld, nullMoved, ookGoed, ookMag, lijnDiep, threatDetails, mateScore, matesIn, matesWithin, matingMoves, SAVE_DEPTH, SAVE_MAX_EVAL, SAVE_MS, saveHolds, colorFlipped,
     genKingTask, genPieceTask, BOOK_LINES, bookMoves, bookMove, moveKey, hashOf, think, clearTT,
     repetitions, positionKey, pointsOf, forcedPoints, TABEL, lossStart, ALARM_NODES, SUPER_NODES, CHECK_NODES, SAFE_NODES, checkSafeTask, checkPieceTask, lineAfter, nodesSearched,
-    moveCost, lessonCost, LES_NODES,
+    moveCost, lessonCost, LES_NODES, turboPlan,
     LES_MIN, LES_TOP, rankLessons, lessonKind, lessonUsed, lessonTerug,
     POINTS, moveMoment, chooseMoment, keyMoment, mateReply, TRUC_MIN, trucTask, trucTypes, saveKind, pieceTaskFrom };
 }

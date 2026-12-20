@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.11.12', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.11.12', '7.13.14', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -2268,6 +2268,91 @@ for (const [W, H] of KLEIN.concat([[1024, 748]])) {
         return zinnen.map(p => { say(p); return { p, past: st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; });
       }, ${JSON.stringify(LANGSTE_KIJKZINNEN)});
       for (const x of lang) check(n, 'past heel in de strook: ' + x.p, x.past);` });
+}
+
+/* "💭 Je plan?" bij het terugkijken: de knop staat in de strook naast de zin van de zet en is minstens 44 hoog; bij elke zin van het
+   antwoord blijft het bord staan, past de zin en staan de knoppen in beeld; de langste zin van elke soort past, en niets scrolt. In
+   dit potje slaat Turbo met zijn zevende zet een toren en promoveert, en na zijn tiende zet verwacht hij 11.Lc1 Dxc1 mat. */
+const MAT_METEEN = ['d2d4', 'd7d5', 'b2b3', 'c8d7', 'c1f4', 'b8c6', 'c2c4', 'd5c4', 'a2a3', 'c4b3', 'd1d3', 'b3b2', 'd3h7', 'b2a1q',
+  'h7e4', 'g8f6', 'g2g4', 'f6e4', 'a3a4', 'a1b1'];
+const LANGSTE_PLANZINNEN = ['Die zet ken ik uit mijn openingsboek.', 'Die zet deed ik zomaar. Ik lette even niet op! 😴', 'Ik kijk hier alleen wat ik kan pakken.',
+  'Ik kijk één zet van jou vooruit. Ik verwacht dit: <b>Pion b7 → a8, slaat toren, promotie</b>', 'Ik verwacht dit van jou: <b>Pion b7 → a8, slaat toren, promotie</b>',
+  'En dan speel ik dit: <b>Pion b2 → a1, slaat toren, promotie</b>', 'Daarmee win ik 39 punten.', 'Iets winnen zie ik nog niet.', 'Dan sta jij mat.',
+  'Daarna kan ik mat zetten.', 'Verder kijk ik niet. Jij kunt verder kijken dan ik!'];
+const LANGSTE_ZETZINNEN_TURBO = ['Zet 250, mijn zet: <b>Pion b2 → a1, slaat toren, promotie</b>.', 'Zet 250, mijn zet: <b>lange rokade (O-O-O)</b>.'];
+for (const [W, H] of KLEIN.concat([[1024, 748]])) {
+  const n = '[7.13.14] ' + W + 'x' + H + ': Je plan: de knop in de strook naast de zin, minstens 44 hoog; bij elke zin van het antwoord blijft het bord staan, past de zin en ' +
+    'staan de knoppen in beeld; de langste zinnen passen, en niets scrolt';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      const scrolt = () => page.evaluate(() => { const p = document.getElementById('play');
+        return p.scrollHeight > p.clientHeight + 0.5 || document.scrollingElement.scrollHeight > innerHeight + 0.5; });
+      const strookPast = () => page.evaluate(() => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5; });
+      const knoppen = () => page.evaluate(() => [...document.querySelectorAll('#actionRow .btn')].filter(b => b.getClientRects().length).map(b => {
+        const r = b.getBoundingClientRect();
+        return { t: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1 }; }));
+      const tik = t => page.locator('#actionRow .btn', { hasText: t }).first().click({ timeout: 3000 });
+      const planKnop = () => page.evaluate(() => { const k = document.getElementById('kijkKnop'), s = document.getElementById('strook');
+        if (!k || !k.getClientRects().length) return null;
+        const r = k.getBoundingClientRect(), q = s.getBoundingClientRect(), t = document.querySelector('#strook .s-txt').getBoundingClientRect();
+        return { t: k.textContent, h: r.height, w: r.width, inStrook: r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5,
+          naastZin: r.left >= t.right - 0.5, past: k.scrollWidth <= k.clientWidth + 1 }; });
+      await vers(${W}, ${H});
+      await startPotje();
+      const voor = await rect('#board');
+      await page.evaluate(zetten => { const S = session.S;
+        for (const k of zetten) makeMove(S, legalMoves(S).find(x => moveKey(x) === k));
+        session.sterkte = 16;
+        session.hoe = zetten.filter((z, i) => i % 2 === 1).map(() => 'zoek');
+        nieuweStand(S); renderBoard();
+        endGame({ over: true, result: 'b', reason: 'opgave' }); }, ${JSON.stringify(MAT_METEEN)});
+      await page.waitForTimeout(1600);
+      await klikTekst(/Bekijk het bord/);
+      await page.waitForTimeout(300);
+      for (let i = 0; i < 6; i++) await tik('◀');
+      const fout = [];
+      const meet = async (wat, knop) => {
+        if (!gelijk(voor, await rect('#board'))) fout.push(wat + ': het bord bewoog');
+        if (!(await strookPast())) fout.push(wat + ': de zin past niet');
+        if (await scrolt()) fout.push(wat + ': het scherm scrolt');
+        const k = await planKnop();
+        if (knop && !(k && k.inStrook && k.naastZin && k.h >= 44 && k.past)) fout.push(wat + ': de knop ' + JSON.stringify(k));
+        if (!knop && k) fout.push(wat + ': de knop staat er nog');
+        for (const x of await knoppen()) if (!(binnen(x, ${W}, ${H}) && x.h >= 44 && x.past)) fout.push(wat + ': ' + x.t + ' ' + Math.round(x.w) + 'x' + Math.round(x.h));
+      };
+      check(n, 'testopzet: bij de promotie van Turbo met de knop (' + await page.evaluate(() => document.getElementById('bubble').innerHTML) + ')', !!(await planKnop()) &&
+        await page.evaluate(() => document.getElementById('bubble').innerHTML.includes('Pion b2 → a1, slaat toren, promotie')));
+      await foto('7.13.14-${W}x${H}-knop');
+      await meet('bij de promotie', true);
+      for (let i = 0; i < 6; i++) await tik('▶');
+      await meet('bij de laatste zet', true);
+      await page.locator('#kijkKnop').click({ timeout: 3000 });
+      await page.waitForTimeout(1500);
+      const gezien = [];
+      for (let i = 0; i < 6; i++) {
+        gezien.push(await page.evaluate(() => document.getElementById('bubble').innerHTML));
+        await foto('7.13.14-${W}x${H}-zin' + i);
+        await meet('zin ' + (i + 1), false);
+        if (!(await knoppen()).some(x => x.t.includes('Verder'))) break;
+        await tik('Verder');
+      }
+      check(n, 'testopzet: vier zinnen (' + gezien.join(' | ') + ')', gezien.length === 4 && gezien[3].startsWith('Verder kijk ik niet'));
+      const lang = await page.evaluate(zinnen => {
+        const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return zinnen.map(p => { say(p); return { p, past: st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; });
+      }, ${JSON.stringify(LANGSTE_PLANZINNEN)});
+      for (const x of lang) check(n, 'past heel in de strook: ' + x.p, x.past);
+      await tik('Oké');
+      await page.waitForTimeout(200);
+      await meet('na Oké', true);
+      const langMetKnop = await page.evaluate(zinnen => {
+        const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return zinnen.map(p => { say(p); return { p, past: st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; });
+      }, ${JSON.stringify(LANGSTE_ZETZINNEN_TURBO)});
+      for (const x of langMetKnop) check(n, 'past heel in de strook naast de knop: ' + x.p, x.past);
+      await meet('de langste zin naast de knop', true);
+      check(n, 'bij elke zin past alles en blijft het bord staan (' + fout.join('; ') + ')', !fout.length);` });
 }
 
 function draai(geval) {

@@ -8639,6 +8639,9 @@ function kijkNaar(k, zeg) {
 }
 function kijkStrook() {
   const p = kijk.k - 1, zet = 'Zet ' + (Math.floor(p / 2) + 1), vanKind = p % 2 === 0;
+  /* eerst de knop en dan de zin: say kiest de kleinere letter met de breedte die de zin dan heeft */
+  const hoe = vanKind ? null : (kijk.potje.hoe || [])[(p - 1) / 2];
+  kijkVraag(HOE.includes(hoe) ? { label: '💭 Je plan?', fn: () => kijkPlan(hoe) } : null);
   if (kijk.stippen.includes(kijk.k)) {
     const v = kijk.kosten[p].punten.verschil;
     say(zet + (v ? ': er was een zet die ' + punten(v) + ' beter was.' : ': hier had je een betere zet.'));
@@ -8646,6 +8649,69 @@ function kijkStrook() {
   }
   say(zet + (vanKind ? ', jouw zet: ' : ', mijn zet: ') + zetB(kijk.namen[p]) +
     (vanKind && !Object.keys(kijk.kosten).length ? ' Bij dit potje keek ik nog niet mee.' : ''));
+}
+/* de knop in de strook naast de zin van de zet in beeld: {label, fn}, of null voor geen */
+function kijkVraag(knop) {
+  kijk.vraag = knop;
+  $('kijkBar').classList.toggle('hidden', !knop);
+  if (knop) $('kijkKnop').textContent = knop.label;
+}
+$('kijkKnop').addEventListener('click', () => { if (kijk && kijk.vraag) kijk.vraag.fn(); });
+/* "💭 Je plan?": wat Turbo bij zijn zet in beeld vooruitkijkt, zin voor zin. Wat hij verwacht, rekent de stap van het potje pas
+   als het kind het vraagt, vanaf de stelling na zijn zet; de lijn staat alleen even op het bord van het terugkijken, en Oké zet
+   dat terug op dezelfde zet. */
+function kijkPlan(hoe) {
+  if (hoe !== 'zoek') { planStap(planStappen(hoe, null), 0); return; }
+  const mijn = kijk, k = kijk.k;
+  spin(true, 'Turbo kijkt vooruit… 💭');
+  later(() => {
+    spin(false);
+    if (kijk !== mijn || kijk.k !== k) return;
+    const S = kijk.S, m = kijk.zetten[k - 1];
+    unmakeMove(S);
+    const r = turboPlan(S, m, kijk.potje.stap);
+    makeMove(S, m);
+    planStap(planStappen(hoe, r), 0);
+  }, 60);
+}
+/* per zin: de zin, de zetten van de lijn die dan op het bord staan, en hoogstens een pijl. Een zin over een zet die niet in de
+   lijn staat, valt weg. */
+function planStappen(hoe, r) {
+  const laatste = { zin: 'Verder kijk ik niet. Jij kunt verder kijken dan ik!', bord: [] };
+  if (hoe === 'boek') return [{ zin: 'Die zet ken ik uit mijn openingsboek.', bord: [] }, laatste];
+  if (hoe === 'toeval') return [{ zin: 'Die zet deed ik zomaar. Ik lette even niet op! 😴', bord: [] }, laatste];
+  if (r.kijk === 'een') return [{ zin: 'Ik kijk hier alleen wat ik kan pakken.', bord: [] }, laatste];
+  const S = kijk.S, lijn = [], namen = [];
+  for (const k of r.zetten.slice(0, 2)) {
+    const m = legalMoves(S).find(x => moveKey(x) === k);
+    namen.push(moveNameNL(S, m));
+    lijn.push(m);
+    makeMove(S, m);
+  }
+  for (let i = 0; i < lijn.length; i++) unmakeMove(S);
+  /* mat met de zet die het laatst genoemd is: die van Turbo in de lijn, of zonder lijn zijn zet in beeld */
+  const mat = r.mat === 0 || r.mat === 2 ? 'Dan sta jij mat.' : null, stappen = [];
+  if (r.kijk === 'twee') {
+    if (lijn.length) stappen.push({ zin: 'Ik kijk één zet van jou vooruit. Ik verwacht dit: <b>' + namen[0] + '</b>', bord: [], pijl: [lijn[0], 'a-sun'] });
+    else if (mat) stappen.push({ zin: mat, bord: [] });
+  } else {
+    if (lijn.length > 0) stappen.push({ zin: 'Ik verwacht dit van jou: <b>' + namen[0] + '</b>', bord: [], pijl: [lijn[0], 'a-sun'] });
+    if (lijn.length > 1) stappen.push({ zin: 'En dan speel ik dit: <b>' + namen[1] + '</b>', bord: lijn.slice(0, 1), pijl: [lijn[1], 'a-coral'] });
+    stappen.push({ zin: mat || (r.mat ? 'Daarna kan ik mat zetten.' : r.punten > 0 ? 'Daarmee win ik ' + punten(r.punten) + '.' : 'Iets winnen zie ik nog niet.'), bord: lijn });
+  }
+  return stappen.concat([laatste]);
+}
+function planStap(stappen, i) {
+  const st = stappen[i], S = kijk.S;
+  while (S.hist.length > kijk.k) unmakeMove(S);
+  for (const m of st.bord) makeMove(S, m);
+  nieuweStand(S);
+  BD.arrows = st.pijl ? [{ from: st.pijl[0].from, to: st.pijl[0].to, cls: st.pijl[1] }] : [];
+  renderBoard();
+  kijkVraag(null);
+  say(st.zin);
+  setActions([i < stappen.length - 1 ? { label: 'Verder ▶', cls: 'sun', fn: () => planStap(stappen, i + 1), id: 'planVerder' } :
+    { label: 'Oké', cls: 'sun', fn: () => kijkNaar(kijk.k, true), id: 'planOk' }]);
 }
 function kijkActies() {
   const n = kijk.zetten.length;
@@ -8671,6 +8737,7 @@ function grafiekHtml() {
 function kijkDicht() {
   if (!kijk) return;
   kijk = null;
+  $('kijkBar').classList.add('hidden');
   $('grafiek').classList.add('hidden');
   $('grafiek').innerHTML = '';
   $('verschil').classList.remove('hidden');
