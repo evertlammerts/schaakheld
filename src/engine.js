@@ -688,26 +688,28 @@ function pickMove(S, level, rng, budgetMs, keuze) {
 
 /* Stap 1, 11 en 21 noemen alleen een niveau van pickMove, zodat ze precies Slaapkop
    Turbo, Turbo en Super Turbo spelen, met dezelfde toevalsgetallen. dut is de kans op
-   een zet zomaar, diepte telt halve zetten, marge is in honderdsten van een pion. */
+   een zet zomaar, diepte telt halve zetten, marge is in honderdsten van een pion. De
+   waarden ertussen komen uit tools/turbo-ladder.js: over 240 potjes scoort elke stap
+   tussen 60 en 75 procent tegen de stap eronder. */
 const TURBO_STAPPEN = [
   { niveau: 1 },
-  { dut: 0.35, diepte: 1, marge: 250 },
-  { dut: 0.15, diepte: 1, marge: 250 },
-  { diepte: 1, marge: 250 },
-  { diepte: 1, marge: 60 },
-  { dut: 0.30, boek: true, diepte: 2, marge: 80 },
-  { dut: 0.22, boek: true, diepte: 2, marge: 80 },
-  { dut: 0.15, boek: true, diepte: 2, marge: 80 },
-  { dut: 0.08, boek: true, diepte: 2, marge: 80 },
-  { dut: 0.04, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.40, diepte: 1, marge: 250 },
+  { dut: 0.28, diepte: 1, marge: 250 },
+  { dut: 0.19, diepte: 1, marge: 250 },
+  { dut: 0.18, diepte: 1, marge: 175 },
+  { dut: 0.37, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.28, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.195, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.125, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.065, boek: true, diepte: 2, marge: 80 },
   { niveau: 2 },
   { boek: true, diepte: 2, marge: 40 },
   { boek: true, diepte: 2, marge: 20 },
   { boek: true, diepte: 2, marge: 0 },
   { boek: true, knopen: 1500 },
   { boek: true, knopen: 3000 },
-  { boek: true, knopen: 5000 },
-  { boek: true, knopen: 10000 },
+  { boek: true, knopen: 6000 },
+  { boek: true, knopen: 12000 },
   { boek: true, knopen: 30000 },
   { boek: true, knopen: 55000 },
   { niveau: 3 }

@@ -163,6 +163,11 @@ je een test schrijft, staat in `test/README.md`.
 `http://127.0.0.1:POORT` met een eigen Go-server op POORT+1000;
 `tools/dev.sh status`, `stop` en `reset` doen wat ze zeggen.
 
+`node tools/turbo-ladder.js buren 240 1` laat elke stap van Turbo tegen de
+stap eronder spelen en drukt per paar winst, remise, verlies en de score van
+de sterkere stap af; daarmee zijn de waarden van de stappen gezet (zie
+`CLAUDE.md`).
+
 ## Techniek
 
 Alles zit in één HTML-bestand, opgebouwd uit `src/`:
