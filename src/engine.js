@@ -686,11 +686,9 @@ function pickMove(S, level, rng, budgetMs, keuze) {
   return gekozen(keuze, 'zoek', top[Math.floor(rng() * top.length)].m);
 }
 
-/* Turbo's sterkte in 21 stappen. Stap 1, 11 en 21 zijn Slaapkop Turbo, Turbo en
-   Super Turbo van pickMove (niveau), zodat hun zetten blijven zoals ze waren. Een
-   stap ertussen doet met kans dut een zet zomaar, speelt met boek uit het
-   openingsboek, en kiest dan zomaar uit de zetten binnen marge van de beste na
-   diepte halve zetten, of speelt de beste na knopen posities. */
+/* Stap 1, 11 en 21 noemen alleen een niveau van pickMove, zodat ze precies Slaapkop
+   Turbo, Turbo en Super Turbo spelen, met dezelfde toevalsgetallen. dut is de kans op
+   een zet zomaar, diepte telt halve zetten, marge is in honderdsten van een pion. */
 const TURBO_STAPPEN = [
   { niveau: 1 },
   { dut: 0.35, diepte: 1, marge: 250 },
@@ -714,7 +712,7 @@ const TURBO_STAPPEN = [
   { boek: true, knopen: 55000 },
   { niveau: 3 }
 ];
-/* het merk van een stap is de sterkte van nu waar hij bij hoort: 1 Slaapkop Turbo, 2 Turbo, 3 Super Turbo */
+/* het merk van een stap is het niveau van pickMove waar hij bij hoort: 1 Slaapkop Turbo, 2 Turbo, 3 Super Turbo */
 function merkVan(stap) { return stap >= 21 ? 3 : stap >= 11 ? 2 : 1; }
 
 function turboZet(S, stap, rng, budgetMs, keuze) {
