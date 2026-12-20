@@ -1,7 +1,8 @@
 #!/bin/sh
 # Bouwt de iOS-app en draait ios/Tests in een eigen, lege simulator die na
 # afloop weer weg is. De eerste ronde draait alle tests op build 1; daarna
-# komt build 2 eroverheen en moet de voortgang er nog zijn.
+# komt build 2 eroverheen en moet de voortgang er nog zijn. Voor de laatste
+# ronde is de opslag van WebKit van de schijf gewist, zoals iOS dat mag doen.
 set -e
 cd "$(dirname "$0")"
 
@@ -35,5 +36,14 @@ ronde() {
 }
 
 ronde 1
+TEST_RUNNER_NA_UPDATE=1 ronde 2 -only-testing:SchaakHeldTests/UpdateTests/testNaDeUpdate
+
+APP=com.bottledbits.schaakheld
+# xcodebuild laat de simulator soms uit staan, en dan is de map niet te vinden
+xcrun simctl bootstatus "$SIM" -b >/dev/null
+xcrun simctl terminate "$SIM" $APP 2>/dev/null || true
+OPSLAG=$(xcrun simctl get_app_container "$SIM" $APP data)/Library/WebKit
+[ -d "$OPSLAG" ] || { echo "FAIL ios: geen opslag van WebKit gevonden om te wissen"; exit 1; }
+rm -r "$OPSLAG"
 TEST_RUNNER_NA_UPDATE=1 ronde 2 -only-testing:SchaakHeldTests/UpdateTests/testNaDeUpdate
 echo "ios-tests ok"
