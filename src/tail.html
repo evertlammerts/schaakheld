@@ -4981,6 +4981,55 @@ function wisRondje(kind) {
   delete r[kind];
   opslag(RONDJES_KEY, Object.keys(r).length ? JSON.stringify(r) : null);
 }
+/* De laatste afgelopen potjes tegen Turbo, om op terug te kijken: {v: 1, potjes: [...]}, de nieuwste eerst. Alleen op dit
+   apparaat en nooit gesynct, dus het profiel verandert er niet door. */
+const KLAAR_KEY = 'schaakheld-klaar', KLAAR_MAX = 10, KLAAR_TERMIJN = 30 * 86400000;
+const KLAAR_UITSLAG = { w: 'gewonnen', d: 'remise', b: 'verloren' };
+/* Te lezen is een potje waarvan het einde klopt met het bord: opgeven en remise afspreken op een bord dat nog niet uit is,
+   elk ander einde zoals het bord het zegt. De kosten kijkt pas het openen van een potje na, met leesKosten. */
+function klaarLeesbaar(p) {
+  try {
+    if (!p || !Number.isFinite(p.started) || !Number.isFinite(p.eind)) return false;
+    if (!Number.isInteger(p.stap) || p.stap < 1 || p.stap > TURBO_STAPPEN.length || !Array.isArray(p.moves)) return false;
+    if (!Array.isArray(p.hoe) || p.hoe.length !== Math.floor(p.moves.length / 2) || !p.hoe.every(h => h === null || HOE.includes(h))) return false;
+    if (p.kosten !== undefined && (!p.kosten || typeof p.kosten !== 'object' || Array.isArray(p.kosten))) return false;
+    if (!eindeTelt(p.reden, p.moves.length)) return false;
+    const S = newGame();
+    for (const z of p.moves) {
+      const m = legalMoves(S).find(x => moveKey(x) === z);
+      if (!m) return false;
+      makeMove(S, m);
+    }
+    const st = gameEnd(S), gekozen = p.reden === 'opgave' || p.reden === 'remise';
+    if (gekozen ? st.over : !st.over || st.reason !== p.reden) return false;
+    /* tegen Turbo geeft alleen het kind op */
+    return p.uitslag === KLAAR_UITSLAG[p.reden === 'opgave' ? 'b' : gekozen ? 'd' : st.result];
+  } catch (e) { return false; }
+}
+/* de afgelopen potjes die te lezen zijn, de nieuwste eerst: hoogstens tien, geen van meer dan dertig dagen geleden, één
+   per potje */
+function leesKlaar() {
+  let d;
+  try { d = JSON.parse(opslag(KLAAR_KEY)); } catch (e) { return []; }
+  if (!d || d.v !== 1 || !Array.isArray(d.potjes)) return [];
+  const nu = Date.now(), gezien = new Set();
+  return d.potjes.filter(p => klaarLeesbaar(p) && nu - p.eind <= KLAAR_TERMIJN).sort((x, y) => y.eind - x.eind)
+    .filter(p => { const nieuw = !gezien.has(p.started); gezien.add(p.started); return nieuw; }).slice(0, KLAAR_MAX);
+}
+/* Elk einde waarvoor eindeTelt ja zegt, bewaart het potje, ook als het de eerste keer al telde; een volgend einde van
+   hetzelfde potje vervangt het. Past de lijst niet in de opslag, dan gaat het oudste potje eraf tot hij past. */
+function bewaarKlaar(st) {
+  const S = session.S;
+  if (!eindeTelt(st.reason, S.hist.length)) return;
+  /* zonder tijd van beginnen zou een volgend einde van dit potje een ander potje lijken */
+  if (!Number.isFinite(session.started)) session.started = Date.now();
+  const p = { started: session.started, stap: session.sterkte, moves: S.hist.map(h => moveKey(h.m)), uitslag: KLAAR_UITSLAG[st.result],
+    reden: st.reason, eind: Date.now(), hoe: hoeInPotje(S) };
+  if (session.maat) { p.maat = session.maat; p.kosten = session.kosten; }
+  const lijst = [p].concat(leesKlaar().filter(x => x.started !== p.started)).sort((x, y) => y.eind - x.eind).slice(0, KLAAR_MAX);
+  while (lijst.length && !opslag(KLAAR_KEY, JSON.stringify({ v: 1, potjes: lijst }))) lijst.pop();
+  if (!lijst.length) opslag(KLAAR_KEY, null);
+}
 /* de zet die nu aan de beurt is, zoals in de partijnotatie */
 function zetNummer(S) { return Math.floor(S.hist.length / 2) + 1; }
 /* een iPad meldt zich als Mac; alleen het aanraakscherm verraadt hem */
@@ -8255,6 +8304,7 @@ function endGame(st, stil) {
   /* een zet van het kind die het potje beëindigt zonder mat te zetten, krijgt zijn kosten nu, voor de eindkaart */
   if (st.reason !== 'mat') meetZet();
   const eerder = session.geteld, tel = turboEindeTelt(st) ? telTurboEinde(st) : null;
+  bewaarKlaar(st);
   let h, p;
   if (st.result === 'w') {
     h = 'Gewonnen!';
@@ -8985,6 +9035,7 @@ function confirmReset() {
         try { localStorage.removeItem('schaakheld1'); } catch (e) {}
         opslag(POTJE_KEY, null);
         opslag(RONDJES_KEY, null);
+        opslag(KLAAR_KEY, null);
         opslag(TRUC_PLEK_KEY, null);
         opslag(STAP_KEY, null);
         trucPlekNu = null;

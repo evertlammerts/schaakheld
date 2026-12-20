@@ -30,9 +30,10 @@ geladen is.
   belangrijkste moment.
 - `flow-test.js`: de flowtests per scherm, en de compat-tests die een
   profiel van de vorige release en van nu laden.
-- `orakel-flow.js`: één apparaat. Bewaren en hervatten, het speelscherm,
-  Thuis en de kaart Verder, het weekdoel, Ik en de instellingen, en de
-  schermen voor vrienden zonder vriend erbij.
+- `orakel-flow.js`: één apparaat. Bewaren en hervatten, de afgelopen
+  potjes tegen Turbo die het apparaat bewaart, het speelscherm, Thuis en
+  de kaart Verder, het weekdoel, Ik en de instellingen, en de schermen
+  voor vrienden zonder vriend erbij.
 - `orakel-flow-5.js`: de schaakinhoud zoals een kind hem ziet. De
   oefeningen en wat een foute poging zegt, Turbo's zinnen in de strook,
   het blunder-alarm, herhaling, en de eindkaart met het belangrijkste
