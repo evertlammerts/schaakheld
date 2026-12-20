@@ -143,23 +143,30 @@ README.md voor de spelvormen en de opbouw.
   `null`), `fase` (1 tot en met 3) en `dag` (`JJJJ-MM-DD`, wanneer ze aan
   de beurt is). Hetzelfde einde dat het potje bewaart, zet de stellingen
   van zijn gemarkeerde zetten vooraan, de duurste eerst: de eerste drie van
-  `rankLessons` over de kosten van het potje, op fase 1 en vandaag aan de
-  beurt, ook een stelling die er al stond. Er loopt daarbij geen zoektocht.
+  `rankLessons` over de kosten van het potje, op fase 1 en vandaag aan de beurt, ook een stelling die er al stond. Er
+  loopt daarbij geen zoektocht. Twee soorten stellingen zijn geen opdracht en
+  gaan er niet in: een waarvan de kosten aan de eerdere zetten van het potje
+  hingen, want die bewaart de voorraad niet (de lijn na de gespeelde of na de
+  beste zet eindigt door herhaling of door de vijftigste zet,
+  `kostUitPotje`), en een waarvan de beste zet een andere promotie dan een
+  dame is, want het bord maakt altijd een dame (`andereDanDame`); die laatste
+  laat ook lezen weg.
   Hoogstens dertig; wat te veel is of niet past bij het schrijven, gaat
   eraf: eerst de hoogste fase, en daarvan wat het langst geleden erbij
   kwam. `leesHerkansing()` geeft ze zoals ze bewaard zijn, één per `fen`:
   een stelling die niet te lezen is, valt weg, nooit de voorraad, en een
   andere versie telt als leeg; `schrijfHerkansing(lijst)` schrijft ze
-  terug; alleen de oefening Herkansing verandert een stelling, bij het
-  einde van een opdracht: de eerste keer goed zonder hint, op of na haar
-  dag, gaat ze een fase omhoog en is ze morgen aan de beurt, daarna over
+  terug; alleen de oefening Herkansing verandert een stelling, bij het einde van een
+  opdracht en met de dag waarop het kind antwoordde: de eerste keer goed
+  zonder hint, op of na haar dag, gaat ze een fase omhoog en is ze morgen aan de beurt, daarna over
   drie dagen, en na de derde keer gaat ze eruit; opgelost voor haar dag
   blijft ze zoals ze is; anders begint ze weer op fase 1, morgen), de
   rondjes in uitvoering (`schaakheld-rondjes`; een rondje van Herkansing
   bewaart ook zijn vijf stellingen zoals de voorraad ze had toen het ze nam
-  (`stellingen`), en midden in een opdracht de foute zet, Turbo's antwoord
-  daarop uit de meting en de hint (`poging`), zodat een herlading geen
-  nieuwe eerste poging geeft; een stelling die intussen uit de voorraad
+  (`stellingen`), en midden in een opdracht de foute zet, Turbo's antwoord daarop uit de
+  meting en de hint (`poging`), zodat een herlading geen nieuwe eerste poging
+  geeft; een tweede foute zet telt meteen, voor Turbo antwoordt, zodat ook
+  dan een herlading of Pauze geen nieuwe poging geeft; een stelling die intussen uit de voorraad
   ging of anders werd, komt niet uit het rondje maar maakt plaats voor de
   volgende uit de voorraad), de potjes in een kamer met een ander kind
   (`schaakheld-samen`; wat zo'n potje over een herlading houdt, staat in
