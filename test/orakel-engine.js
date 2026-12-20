@@ -971,6 +971,352 @@
     }
   });
 
+  /* 7.6: Turbo's sterkte in 21 stappen */
+
+  {
+    /* zo ruim dat de klok nooit meebeslist: een zoektocht stopt dan alleen op zijn knopen */
+    const RUIM = 60000;
+    const ZADEN = [1, 7, 8];
+    const HOE = ['boek', 'toeval', 'zoek'];
+    const bestaat = function (check) { return check('turboZet bestaat', typeof E.turboZet === 'function'); };
+    const geteld = function (rng) { const f = function () { f.n++; return rng(); }; f.n = 0; return f; };
+    const rij = function (getallen) {
+      let i = 0;
+      return function () {
+        if (i >= getallen.length) throw new Error('meer toevalsgetallen gevraagd dan klaargezet');
+        return getallen[i++];
+      };
+    };
+    const immer = function (x) { return function () { return x; }; };
+    const sleutel = function (m) { return m ? E.moveKey(m) : '-'; };
+    const zomaar = function (zaad, halve) {
+      const r = vast(zaad), S = E.newGame();
+      for (let i = 0; i < halve; i++) { const ms = E.legalMoves(S); E.makeMove(S, ms[Math.floor(r() * ms.length)]); }
+      return S;
+    };
+    const KALE_KONING = '3qk3/8/8/8/4K3/8/8/8 b - - 0 1', KALE_KONING_TOREN = '8/8/3k4/8/8/2K5/8/7R w - - 0 1';
+    const stellingen = function () {
+      return [
+        ['beginstelling', E.newGame()],
+        ['na 1.e4', speel(E.newGame(), ['e2e4'])],
+        ['Italiaans', speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4'])],
+        ['4 zetten zomaar', zomaar(4, 4)],
+        ['8 zetten zomaar', zomaar(8, 8)],
+        ['12 zetten zomaar', zomaar(12, 12)],
+        ['18 zetten zomaar', zomaar(18, 18)],
+        ['26 zetten zomaar', zomaar(26, 26)],
+        ['vrije dame', zomaar(42, 8)],
+        ['middenspel', E.parseFEN(SUPER_FEN)],
+        ['kale koning', E.parseFEN(KALE_KONING)],
+        ['kale koning en toren', E.parseFEN(KALE_KONING_TOREN)],
+        ['mat', E.parseFEN('rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3')]
+      ];
+    };
+    const BUITEN_BOEK = ['4 zetten zomaar', '8 zetten zomaar', '12 zetten zomaar', '18 zetten zomaar', '26 zetten zomaar', 'vrije dame', 'middenspel'];
+    const alleen = function (namen) { return stellingen().filter(function (x) { return namen.indexOf(x[0]) >= 0; }); };
+    const metStap = function (S, stap, rng) {
+      const keuze = {}, m = E.turboZet(S, stap, rng, RUIM, keuze);
+      return { zet: sleutel(m), hoe: keuze.hoe };
+    };
+
+    regel('[7.6.1] er zijn 21 stappen en drie merken: 1 tot en met 10 Slaapkop Turbo, 11 tot en met 20 Turbo, 21 Super Turbo', function (check) {
+      check('21 stappen', E.TURBO_STAPPEN.length === 21);
+      const merken = [];
+      for (let s = 1; s <= 21; s++) merken.push(E.merkVan(s));
+      check('de merken (' + merken.join('') + ')', merken.join('') === '111111111122222222223');
+      const niveaus = [];
+      E.TURBO_STAPPEN.forEach(function (st, i) { if (st.niveau) niveaus.push((i + 1) + ':' + st.niveau); });
+      check('stap 1, 11 en 21 zijn de drie niveaus van pickMove (' + niveaus.join(' ') + ')', niveaus.join(' ') === '1:1 11:2 21:3');
+    });
+
+    regel('[7.6.2] de stappen ertussen: 2 tot en met 5 kijken een halve zet vooruit, 6 tot en met 14 twee, 15 tot en met 20 zoeken op posities', function (check) {
+      const reeks = function (van, tot) { return E.TURBO_STAPPEN.slice(van - 1, tot); };
+      const dalend = function (xs, streng) { return xs.every(function (x, i) { return i === 0 || (streng ? x < xs[i - 1] : x <= xs[i - 1]); }); };
+      const een = reeks(2, 5), dutjes = reeks(6, 10), marges = reeks(12, 14), zoekers = reeks(15, 20);
+      check('2 tot en met 5: een halve zet, zonder boek',
+        een.every(function (st) { return st.diepte === 1 && !st.boek && !st.knopen; }));
+      check('2 tot en met 5: steeds minder vaak een zet zomaar', dalend(een.map(function (st) { return st.dut || 0; }), false));
+      check('6 tot en met 10: twee halve zetten met boek, en nog een zet zomaar, steeds minder vaak',
+        dutjes.every(function (st) { return st.diepte === 2 && st.boek && st.dut > 0 && !st.knopen; }) &&
+        dalend(dutjes.map(function (st) { return st.dut; }), true));
+      check('12 tot en met 14: twee halve zetten met boek, nooit zomaar, en een steeds kleinere marge onder die van Turbo (0,80)',
+        marges.every(function (st) { return st.diepte === 2 && st.boek && !st.dut && !st.knopen; }) &&
+        marges[0].marge < 80 && dalend(marges.map(function (st) { return st.marge; }), true));
+      check('15 tot en met 20: boek, dan zoeken op steeds meer posities, minder dan Super Turbo',
+        zoekers.every(function (st) { return st.knopen > 0 && st.boek && !st.dut; }) &&
+        dalend(zoekers.map(function (st) { return -st.knopen; }), true) && zoekers[5].knopen < E.SUPER_NODES);
+    });
+
+    /* wat pickMove speelt en altijd blijft spelen: per stelling en per niveau, voor de zaden
+       1, 7 en 8, de zet en hoe vaak hij een toevalsgetal trekt */
+    const PICKMOVE_ZETTEN = {
+      'beginstelling': ['b1c3/2 b1c3/2 e2e3/2', 'e2e4/1 e2e4/1 e2e4/1', 'e2e4/1 e2e4/1 e2e4/1'],
+      'na 1.e4': ['b8c6/2 a7a5/2 g7g6/2', 'e7e5/1 e7e5/1 e7e5/1', 'e7e5/1 e7e5/1 e7e5/1'],
+      'Italiaans': ['g8f6/2 c6e7/2 d8f6/2', 'g8f6/1 f8c5/1 f8c5/1', 'g8f6/1 f8c5/1 f8c5/1'],
+      '4 zetten zomaar': ['b1c3/2 b1c3/2 e2e4/2', 'c2c4/1 b1c3/1 d2d4/1', 'b1c3/0 b1c3/0 b1c3/0'],
+      '8 zetten zomaar': ['b1c3/2 c1b2/2 f2f3/2', 'a2a3/1 b1c3/1 f1d3/1', 'e4d5/0 e4d5/0 e4d5/0'],
+      '12 zetten zomaar': ['e2e4/2 c1d2/2 g2g3/2', 'e1f2/1 e2e4/1 e2e3/1', 'e2e4/0 e2e4/0 e2e4/0'],
+      '18 zetten zomaar': ['b4a5/2 b1d2/2 e2f3/2', 'e1f2/1 b4a5/1 b1d2/1', 'e2d1/0 e2d1/0 e2d1/0'],
+      '26 zetten zomaar': ['c3b4/2 b1a3/2 g2d5/2', 'c3b4/1 c3b4/1 c3b4/1', 'c3b4/0 c3b4/0 c3b4/0'],
+      'vrije dame': ['h5h4/2 h5h4/2 a2a4/3', 'h5h4/1 h5h4/1 h5h4/1', 'h5h4/0 h5h4/0 h5h4/0'],
+      'middenspel': ['d4e5/2 c1e3/2 f3g5/2', 'd4e5/1 d4e5/1 d4e5/1', 'c1d2/0 c1d2/0 c1d2/0'],
+      'kale koning': ['e8e7/2 d8f6/2 d8d4/2', 'd8d2/0 d8d2/0 d8d2/0', 'd8d2/0 d8d2/0 d8d2/0'],
+      'kale koning en toren': ['c3d2/2 h1f1/2 h1h8/2', 'h1e1/0 h1e1/0 h1e1/0', 'c3d2/0 c3d2/0 c3d2/0'],
+      'mat': ['-/0 -/0 -/0', '-/0 -/0 -/0', '-/0 -/0 -/0']
+    };
+    /* wat pickMove over deze stellingen en zaden speelt: met het eerste zaad zoals de app hem aanroept, met de andere met een keuze om te vullen */
+    let gespeeld = null;
+    const pickMoveSpeelt = function () {
+      if (gespeeld) return gespeeld;
+      gespeeld = [];
+      for (const [naam, S] of stellingen()) {
+        for (const niveau of [1, 2, 3]) {
+          ZADEN.forEach(function (zaad, i) {
+            const rng = geteld(vast(zaad)), keuze = {};
+            E.clearTT();
+            const m = i ? E.pickMove(S, niveau, rng, RUIM, keuze) : E.pickMove(S, niveau, rng, RUIM);
+            gespeeld.push({ naam: naam, S: S, niveau: niveau, zaad: zaad, zet: sleutel(m) + '/' + rng.n, hoe: keuze.hoe });
+          });
+        }
+      }
+      return gespeeld;
+    };
+
+    regel('[7.6.3] pickMove blijft dezelfde zet geven met even veel toevalsgetallen, ook met een keuze om te vullen', function (check) {
+      for (const r of pickMoveSpeelt()) {
+        const verwacht = PICKMOVE_ZETTEN[r.naam][r.niveau - 1].split(' ')[ZADEN.indexOf(r.zaad)];
+        check(r.naam + ', niveau ' + r.niveau + ', zaad ' + r.zaad + ': ' + r.zet + ' (verwacht ' + verwacht + ')', r.zet === verwacht);
+      }
+    });
+
+    regel('[7.6.4] stap 1, 11 en 21 spelen de zet van pickMove: dezelfde zet, dezelfde toevalsgetallen in dezelfde volgorde, en hetzelfde hoe', function (check) {
+      if (!bestaat(check)) return;
+      for (const r of pickMoveSpeelt()) {
+        const stap = [1, 11, 21][r.niveau - 1], rng = geteld(vast(r.zaad)), keuze = {};
+        E.clearTT();
+        const zet = sleutel(E.turboZet(r.S, stap, rng, RUIM, keuze)) + '/' + rng.n;
+        const wie = r.naam + ', stap ' + stap + ', zaad ' + r.zaad;
+        check(wie + ': ' + zet + ' (pickMove ' + r.zet + ')', zet === r.zet);
+        if (r.zet.charAt(0) !== '-' && r.zaad !== ZADEN[0]) check(wie + ': hoe ' + keuze.hoe + ' (pickMove ' + r.hoe + ')', !!r.hoe && keuze.hoe === r.hoe);
+      }
+    });
+
+    regel('[7.6.5] elke stap speelt uit elke stelling een legale zet, laat de stelling staan en zegt hoe hij koos; zonder zet geeft hij null', function (check) {
+      if (!bestaat(check)) return;
+      stellingen().forEach(function (x, i) {
+        const naam = x[0], S = x[1], legaal = E.legalMoves(S).map(E.moveKey), fen = E.toFEN(S), lengte = S.hist.length;
+        for (let stap = 1; stap <= 21; stap++) {
+          const keuze = {}, m = E.turboZet(S, stap, vast(ZADEN[(i + stap) % 3]), RUIM, keuze), wie = naam + ', stap ' + stap;
+          check(wie + ': de stelling blijft staan', E.toFEN(S) === fen && S.hist.length === lengte);
+          if (!legaal.length) { check(wie + ': geen zet, dus null', m === null); continue; }
+          check(wie + ': een legale zet (' + sleutel(m) + ')', !!m && legaal.indexOf(E.moveKey(m)) >= 0);
+          check(wie + ': hoe (' + keuze.hoe + ')', HOE.indexOf(keuze.hoe) >= 0);
+        }
+      });
+    });
+
+    /* twee stellingen waarin de eerste ronde van een halve zet alleen al meer posities kost dan stap 15 mag */
+    const RONDE_TE_GROOT = ['1nb1kb1r/r2p3p/5p1n/pP2pPp1/PPpPq2P/N5P1/1B2N2R/1R1QKB2 w - - 0 1',
+      '1r3bnr/3ppk2/1p1q2p1/p1n4p/p3PpPP/1PP2P2/4N3/R1B1K2b b - - 1 22'];
+
+    regel('[7.6.6] een stap die zoekt, kijkt naar hoogstens zijn grens plus 256 posities, en past de eerste ronde van een halve zet daar niet in, dan maakt hij die ronde er nog bij af; tegen een kale koning elke stap ertussen hoogstens 12.000 of zijn hogere grens, plus 256', function (check) {
+      if (!bestaat(check)) return;
+      const telt = function (S, stap) {
+        E.clearTT();
+        const n0 = E.nodesSearched();
+        E.turboZet(S, stap, vast(1), RUIM);
+        return E.nodesSearched() - n0;
+      };
+      const eersteRonde = function (S) { E.clearTT(); return E.think(S, RUIM, 1).nodes; };
+      const zoekStellingen = alleen(BUITEN_BOEK).concat(RONDE_TE_GROOT.map(function (fen) { return [fen, E.parseFEN(fen)]; }));
+      for (const [naam, S] of zoekStellingen) {
+        const ronde = eersteRonde(S);
+        for (let stap = 15; stap <= 21; stap++) {
+          const grens = stap === 21 ? E.SUPER_NODES : E.TURBO_STAPPEN[stap - 1].knopen, erbij = ronde > grens ? ronde : 0, n = telt(S, stap);
+          check(naam + ', stap ' + stap + ': ' + n + ' van ' + grens + (erbij ? ' plus de eerste ronde van ' + erbij : ''), n <= grens + 256 + erbij);
+        }
+      }
+      const grens15 = E.TURBO_STAPPEN[14].knopen;
+      for (const fen of RONDE_TE_GROOT) {
+        const S = E.parseFEN(fen), ronde = eersteRonde(S), n = telt(S, 15);
+        check(fen + ': de eerste ronde alleen kost ' + ronde + ' posities, meer dan de ' + grens15 + ' van stap 15', ronde > grens15);
+        check(fen + ', stap 15: ' + n + ' posities, meer dan de grens plus 256 en hoogstens de grens plus 256 plus de eerste ronde', n > grens15 + 256 && n <= grens15 + 256 + ronde);
+      }
+      for (const fen of [KALE_KONING, KALE_KONING_TOREN]) {
+        const S = E.parseFEN(fen);
+        for (let stap = 2; stap <= 20; stap++) {
+          const grens = Math.max(E.TURBO_STAPPEN[stap - 1].knopen || 0, E.TURBO_BARE_NODES), n = telt(S, stap);
+          check(fen + ', stap ' + stap + ': ' + n + ' van ' + grens, n <= grens + 256);
+        }
+      }
+    });
+
+    regel('[7.6.7] dezelfde stelling en hetzelfde zaad geven met een lege tabel twee keer dezelfde zet, bij elke stap', function (check) {
+      if (!bestaat(check)) return;
+      for (const [naam, S] of alleen(['Italiaans', '18 zetten zomaar', 'kale koning'])) {
+        for (let stap = 1; stap <= 21; stap++) {
+          for (const zaad of [7, 8]) {
+            E.clearTT();
+            const a = E.turboZet(S, stap, vast(zaad), RUIM);
+            E.clearTT();
+            const b = E.turboZet(S, stap, vast(zaad), RUIM);
+            check(naam + ', stap ' + stap + ', zaad ' + zaad + ': ' + sleutel(a) + ' en ' + sleutel(b), !!a && sleutel(a) === sleutel(b));
+          }
+        }
+      }
+    });
+
+    regel('[7.6.8] hoe een zet gekozen is: uit het boek, zomaar of door vooruit te kijken; een slag die Slaapkop Turbo met opzet kiest, is vooruitkijken', function (check) {
+      if (!bestaat(check)) return;
+      const metNiveau = function (S, niveau, rng) {
+        const keuze = {}, m = E.pickMove(S, niveau, rng, RUIM, keuze);
+        return { zet: sleutel(m), hoe: keuze.hoe };
+      };
+      const I = speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4']), boek = E.bookMoves(I), l = E.legalMoves(I);
+      for (const stap of [6, 10, 11, 12, 14, 15, 20, 21]) {
+        const r = metStap(I, stap, immer(0.99));
+        check('stap ' + stap + ' in het Italiaans: ' + r.zet + ' uit het boek (' + r.hoe + ')', r.hoe === 'boek' && boek.has(r.zet));
+      }
+      check('pickMove zegt het ook, bij Turbo en Super Turbo', metNiveau(I, 2, immer(0.99)).hoe === 'boek' && metNiveau(I, 3, immer(0.99)).hoe === 'boek');
+
+      const B = E.newGame();
+      let r = metStap(B, 1, rij([0.1, 0.5]));
+      check('Slaapkop Turbo trekt een zet zomaar: ' + r.zet + ' (' + r.hoe + ')', r.hoe === 'toeval' && r.zet === E.moveKey(E.legalMoves(B)[10]));
+      for (const stap of [2, 3, 6, 7, 8, 9, 10]) {
+        r = metStap(I, stap, rij([0.01, 0.5]));
+        check('stap ' + stap + ' doet een zet zomaar, ook als het boek een zet weet: ' + r.zet + ' (' + r.hoe + ')',
+          r.hoe === 'toeval' && r.zet === E.moveKey(l[Math.floor(0.5 * l.length)]));
+      }
+
+      const V = zomaar(42, 8);
+      if (!check('testopzet: de witte dame op h5 kan de vrije zwarte dame op h4 slaan',
+        E.toFEN(V) === 'rnb1kbnr/pp1p1p1p/2p1p1p1/7Q/7q/4P1PN/PPPP1P1P/RNB1KB1R w KQkq - 0 5')) return;
+      r = metStap(V, 1, rij([0.1, 0.2]));
+      check('Slaapkop Turbo slaat tussen zijn zetten zomaar met opzet de vrije dame: ' + r.zet + ' (' + r.hoe + ')', r.zet === 'h5h4' && r.hoe === 'zoek');
+      r = metStap(V, 1, rij([0.1, 0.7, 0]));
+      check('met het andere toeval een zet zomaar: ' + r.zet + ' (' + r.hoe + ')', r.zet === E.moveKey(E.legalMoves(V)[0]) && r.hoe === 'toeval');
+      check('pickMove zegt hetzelfde', metNiveau(V, 1, rij([0.1, 0.2])).hoe === 'zoek' && metNiveau(V, 1, rij([0.1, 0.7, 0])).hoe === 'toeval');
+
+      const Z = zomaar(18, 18);
+      for (let stap = 1; stap <= 21; stap++) {
+        r = metStap(Z, stap, immer(0.99));
+        check('stap ' + stap + ' buiten het boek, zonder zet zomaar: ' + r.zet + ' (' + r.hoe + ')', r.hoe === 'zoek');
+      }
+      const K = E.parseFEN(KALE_KONING);
+      for (let stap = 2; stap <= 20; stap++) {
+        r = metStap(K, stap, immer(0));
+        check('stap ' + stap + ' tegen een kale koning: ' + r.zet + ' (' + r.hoe + ')', r.hoe === 'zoek');
+      }
+    });
+
+    regel('[7.6.9] tegen een kale koning zoekt elke stap ertussen genoeg om mat te zetten, ook als het toeval een zet zomaar zegt; stap 12 zet mat', function (check) {
+      if (!bestaat(check)) return;
+      for (const fen of [KALE_KONING, KALE_KONING_TOREN]) {
+        const S = E.parseFEN(fen);
+        for (let stap = 2; stap <= 20; stap++) {
+          const knopen = Math.max(E.TURBO_STAPPEN[stap - 1].knopen || 0, E.TURBO_BARE_NODES);
+          E.clearTT();
+          const verwacht = sleutel(E.think(S, RUIM, 8, { nodes: knopen }).m);
+          E.clearTT();
+          const n0 = E.nodesSearched();
+          let zet = '';
+          try { zet = sleutel(E.turboZet(S, stap, rij([]), RUIM)); } catch (e) { zet = e.message; }
+          const n = E.nodesSearched() - n0;
+          check(fen + ', stap ' + stap + ': ' + zet + ', de zet van ' + knopen + ' posities zoeken zonder toeval (' + verwacht + ')', zet === verwacht);
+          if (knopen > E.TURBO_BARE_NODES) check(fen + ', stap ' + stap + ' zoekt op zijn eigen grens, verder dan 12.000 (' + n + ')', n > E.TURBO_BARE_NODES + 256);
+        }
+      }
+      /* beide kanten spelen stap 12; alleen wie tegen de kale koning speelt, zoekt extra */
+      const S = E.parseFEN('3qk3/8/8/8/4K3/8/8/8 w - - 0 1'), rng = vast(12);
+      let st = E.gameStatus(S);
+      for (let ply = 0; ply < 100 && !st.over; ply++) {
+        E.makeMove(S, E.turboZet(S, 12, rng, RUIM));
+        st = E.gameStatus(S);
+      }
+      check('stap 12 zet mat met een dame binnen 50 zetten (' + (st.reason || 'niet') + ')', st.over && st.reason === 'mat' && st.result === 'b');
+    });
+
+    regel('[7.6.10] een stap ertussen die zetten scoort, kiest met het toeval uit de zetten binnen zijn marge na zijn eigen aantal halve zetten', function (check) {
+      if (!bestaat(check)) return;
+      const keus = function (S, diepte, marge, x) {
+        const sc = E.rootScores(S, diepte), top = sc.filter(function (y) { return y.score >= sc[0].score - marge; });
+        return E.moveKey(top[Math.floor(x * top.length)].m);
+      };
+      /* de marge van de stap eronder, of die van Turbo */
+      const MARGE_ERONDER = { 5: E.TURBO_STAPPEN[3].marge, 12: 80, 13: E.TURBO_STAPPEN[11].marge, 14: E.TURBO_STAPPEN[12].marge };
+      const andereDiepte = {}, andereMarge = {};
+      for (const [naam, S] of [['14 zetten zomaar met zaad 3', zomaar(3, 14)], ['10 zetten zomaar met zaad 5', zomaar(5, 10)]]) {
+        check('testopzet: ' + naam + ' staat buiten het boek', E.bookMove(S, immer(0)) === null);
+        for (let stap = 2; stap <= 14; stap++) {
+          const st = E.TURBO_STAPPEN[stap - 1];
+          if (st.niveau) continue;
+          for (const x of [0, 0.999]) {
+            const verwacht = keus(S, st.diepte, st.marge, x);
+            let zet = '';
+            try { zet = sleutel(E.turboZet(S, stap, rij(st.dut ? [0.999, x] : [x]), RUIM)); } catch (e) { zet = e.message; }
+            check(naam + ', stap ' + stap + ', toeval ' + x + ': ' + zet + ' (' + verwacht + ')', zet === verwacht);
+            if (verwacht !== keus(S, 3 - st.diepte, st.marge, x)) andereDiepte[stap] = true;
+            if (MARGE_ERONDER[stap] !== undefined && verwacht !== keus(S, st.diepte, MARGE_ERONDER[stap], x)) andereMarge[stap] = true;
+          }
+        }
+      }
+      for (let stap = 2; stap <= 14; stap++) {
+        if (E.TURBO_STAPPEN[stap - 1].niveau) continue;
+        check('testopzet: bij stap ' + stap + ' kiest een halve zet meer of minder een andere zet', !!andereDiepte[stap]);
+        if (MARGE_ERONDER[stap] !== undefined) check('testopzet: bij stap ' + stap + ' kiest de marge van de stap eronder een andere zet', !!andereMarge[stap]);
+      }
+    });
+
+    regel('[7.6.11] een stap doet een zet zomaar precies als het toeval onder zijn eigen kans valt, en alleen een stap met boek speelt uit het boek', function (check) {
+      if (!bestaat(check)) return;
+      const Z = zomaar(18, 18), lz = E.legalMoves(Z), zomaarZet = E.moveKey(lz[Math.floor(0.5 * lz.length)]);
+      for (let stap = 2; stap <= 20; stap++) {
+        const st = E.TURBO_STAPPEN[stap - 1];
+        if (st.niveau) continue;
+        if (st.dut) {
+          /* net onder en net boven de eigen kans: elke buurstap heeft een kans buiten dat stukje */
+          let r = metStap(Z, stap, rij([st.dut - 0.001, 0.5]));
+          check('stap ' + stap + ', toeval net onder ' + st.dut + ': een zet zomaar (' + r.zet + ', ' + r.hoe + ')', r.hoe === 'toeval' && r.zet === zomaarZet);
+          r = metStap(Z, stap, rij([st.dut + 0.001, 0.5]));
+          check('stap ' + stap + ', toeval net boven ' + st.dut + ': geen zet zomaar (' + r.zet + ', ' + r.hoe + ')', r.hoe === 'zoek');
+        } else {
+          let r = { hoe: '' };
+          try { r = metStap(Z, stap, rij(st.knopen ? [] : [0])); } catch (e) { r.hoe = e.message; }
+          check('stap ' + stap + ' zonder kans: ook bij toeval 0 geen zet zomaar en geen toevalsgetal ervoor (' + r.hoe + ')', r.hoe === 'zoek');
+        }
+      }
+      const I = speel(E.newGame(), ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4']), boek = E.bookMoves(I);
+      for (let stap = 2; stap <= 20; stap++) {
+        const st = E.TURBO_STAPPEN[stap - 1];
+        if (st.niveau) continue;
+        const r = metStap(I, stap, immer(0.99));
+        if (st.boek) check('stap ' + stap + ' speelt in het Italiaans uit het boek (' + r.zet + ', ' + r.hoe + ')', r.hoe === 'boek' && boek.has(r.zet));
+        else check('stap ' + stap + ' heeft geen boek en kijkt in het Italiaans vooruit (' + r.zet + ', ' + r.hoe + ')', r.hoe === 'zoek');
+      }
+    });
+
+    regel('[7.6.12] een stap die zoekt, speelt met een lege tabel de zet van think met zijn eigen aantal posities en kijkt naar evenveel posities', function (check) {
+      if (!bestaat(check)) return;
+      for (const [naam, S] of alleen(['8 zetten zomaar', '12 zetten zomaar'])) {
+        const tellingen = [];
+        for (let stap = 15; stap <= 20; stap++) {
+          const knopen = E.TURBO_STAPPEN[stap - 1].knopen;
+          E.clearTT();
+          const t = E.think(S, RUIM, 8, { nodes: knopen });
+          E.clearTT();
+          const n0 = E.nodesSearched();
+          let zet = '';
+          try { zet = sleutel(E.turboZet(S, stap, rij([]), RUIM)); } catch (e) { zet = e.message; }
+          const n = E.nodesSearched() - n0;
+          check(naam + ', stap ' + stap + ': ' + zet + ' na ' + n + ' posities; think met ' + knopen + ': ' + sleutel(t.m) + ' na ' + t.nodes, zet === sleutel(t.m) && n === t.nodes);
+          tellingen.push(t.nodes);
+        }
+        check('testopzet: in ' + naam + ' kijken stappen naast elkaar naar verschillend veel posities (' + tellingen.join(', ') + ')',
+          tellingen.every(function (n, i) { return i === 0 || n !== tellingen[i - 1]; }));
+      }
+    });
+  }
+
   /* ---------- 5.8: het sleutelmoment van een potje ---------- */
 
   regel('[5.8] sleutelmoment: wie een paard laat hangen, krijgt "hang" bij die zet', function (check) {
