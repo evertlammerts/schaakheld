@@ -203,7 +203,8 @@ README.md voor de spelvormen en de opbouw.
   fout in een async-blok komt als `ASYNC EXCEPTION` in de uitvoer): de
   engine-tests, de flowtests en de tests met twee apparaten onder jsc, de
   PWA-checks, de woordlijst, de compatibiliteitspoort (node), de
-  layoutcontroles (`playwright-cli`; met `LAYOUT_POORT` als twee bomen
+  layoutcontroles (`playwright-cli`, verdeeld over vier browsers op de
+  poort en de poort plus 100, 200 en 300; met `LAYOUT_POORT` als twee bomen
   tegelijk draaien) en de Go-tests (met een go-toolchain, anders op de
   devbox). Alle suites moeten groen zijn voor een wijziging telt als af.
   Welk bestand wat test en hoe je een test schrijft: `test/README.md`.
