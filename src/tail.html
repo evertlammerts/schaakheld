@@ -7792,7 +7792,9 @@ function startPatience() {
 }
 function stopPatience() { cancelAnimationFrame(patRAF); }
 
-function neemTerug(n) {
+/* Na Zet terug, tijdens het potje en na het einde, gaat de regel over een stelling die er al eens stond voor de zin van Zet
+   terug: hij is waar op het bord en waarschuwt voor de zet die remise maakt. */
+function neemTerug(n, zin) {
   const S = session.S;
   for (let i = 0; i < n; i++) unmakeMove(S);
   session.laatsteVraag = null;
@@ -7804,13 +7806,14 @@ function neemTerug(n) {
   nieuweStand(S);
   renderBoard();
   updateTrays();
+  say(herhaalOpBeurt(S) || zin);
 }
 const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim? 🐢';
+const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢';
 function undoMove() {
   if (!session || session.kind !== 'game' || session.over || BD.mode !== 'move') return;
   if (session.S.hist.length < 2) return;
-  neemTerug(2);
-  say(TERUG_ZIN);
+  neemTerug(2, TERUG_ZIN);
   startPatience();
 }
 
@@ -8415,17 +8418,19 @@ function toonEindkaart(html, setup) {
   eindActies(false);
   if (setup) setup();
 }
-/* Zet terug staat alleen naast de kaart: wie het bord bekijkt, haalt eerst met Uitslag de kaart terug */
+/* Zet terug staat alleen naast de kaart: wie het bord bekijkt, haalt eerst met Uitslag de kaart terug. Hij staat waar Zet
+   terug van het potje staat, in de derde kolom van de hulpjes: de rij verandert onder de vinger, en zo raakt een tweede
+   snelle tik weer Zet terug en nooit de Speurbril. */
 function eindActies(opzij) {
   if (opzij) { setActions([{ label: 'Uitslag ▶', cls: 'sun', fn: toonUitslag, id: 'uitslag' }]); return; }
-  setActions([{ label: '👀 Bekijk het bord', cls: 'plain', fn: bekijkBord, id: 'bekijkBord' }].concat(kanTerugNaEinde() ?
-    [{ label: '↩ Zet terug', cls: 'plain', fn: zetTerugNaEinde, id: 'terugNaEinde' }] : []));
+  setActions([{ label: '👀 Bekijk het bord', cls: 'plain dubbel', fn: bekijkBord, id: 'bekijkBord' }].concat(kanTerugNaEinde() ?
+    [{ label: '↩\nZet terug', cls: 'plain small helper', fn: zetTerugNaEinde, id: 'terugNaEinde' }] : []));
 }
 function kanTerugNaEinde() {
   return !!session && session.kind === 'game' && !session.online && session.over && session.S.hist.length > 0;
 }
-/* Na het einde neemt Zet terug zoveel halve zetten terug dat het kind weer aan zet is, welk einde het ook was. Het potje
-   loopt dan door met zijn merk, dus een volgend einde telt niet nog eens. */
+/* Na het einde neemt Zet terug zoveel halve zetten terug dat het kind weer aan zet is, welk einde het ook was. Een einde
+   dat telde, laat zijn merk op het potje, dus dat telt geen tweede keer; een einde dat niets telde, liet geen merk. */
 function zetTerugNaEinde() {
   if (!kanTerugNaEinde()) return;
   sluitEindkaart();
@@ -8434,9 +8439,8 @@ function zetTerugNaEinde() {
   session.stap = (session.stap || 0) + 1;
   $('patience').classList.remove('hidden');
   gameActions();
-  neemTerug(session.S.turn === 'w' ? 2 : 1);
+  neemTerug(session.S.turn === 'w' ? 2 : 1, session.geteld ? TERUG_GETELD : TERUG_ZIN);
   kidTurn(true);
-  say(herhaalOpBeurt(session.S) || (session.geteld ? 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢' : TERUG_ZIN));
 }
 /* Het bord zoals het eindigde: de kaart gaat opzij en Uitslag haalt hem terug. Niet met hidden, want daaraan ziet de code
    dat er geen kaart is; een kaart die opzij ligt, krijgt zijn updates gewoon. */
