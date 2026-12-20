@@ -1818,6 +1818,534 @@
     check('een lijn die het potje niet beëindigt, zegt niets (' + einde(s) + ')', einde(s) === 'null null');
   });
 
+  /* 7.2: de les van een potje */
+
+  const lesBestaat = function (check) {
+    return check('de functies van de les bestaan', typeof E.rankLessons === 'function' && typeof E.lessonKind === 'function' &&
+      typeof E.lessonUsed === 'function' && typeof E.lessonTerug === 'function');
+  };
+  /* dezelfde stelling met het bord gespiegeld en de kleuren omgedraaid: zwart is aan zet waar wit het was */
+  const spiegelFen = function (fen) {
+    const d = fen.split(' ');
+    const om = function (s) { return s.replace(/[a-zA-Z]/g, function (c) { return c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase(); }); };
+    const rokade = d[2] === '-' ? '-' : om(d[2]).split('').sort(function (a, b) { return 'KQkq'.indexOf(a) - 'KQkq'.indexOf(b); }).join('');
+    return [om(d[0].split('/').reverse().join('/')), d[1] === 'w' ? 'b' : 'w', rokade, d[3] === '-' ? '-' : d[3][0] + (9 - +d[3][1]), d[4], d[5]].join(' ');
+  };
+  /* een veld of een zet op het gespiegelde bord */
+  const spiegel = function (x) {
+    const veld = function (v) { return v[0] + (9 - +v[1]); };
+    return x.length === 2 ? veld(x) : veld(x.slice(0, 2)) + veld(x.slice(2, 4)) + x.slice(4);
+  };
+  const zelf = function (x) { return x; };
+  const lesVan = function (fen, k, voor) {
+    const S = speel(E.parseFEN(fen), voor || []), m = zet(S, k), r = E.moveCost(S, m);
+    return { S: S, m: m, r: r, les: E.lessonKind(S, m, r) };
+  };
+  const isLes = function (r) { return E.rankLessons([{ ply: 0, r: r }]).length === 1; };
+  /* de velden van een les die een veld of een zet zijn, en voor zwart dus gespiegeld */
+  const VELDEN = ['sq', 'punish', 'mateWith', 'with', 'move'];
+  /* de les van zet k na de zetten voor, met het kind als wit en gespiegeld als zwart; verwacht is wat de les van wit
+     moet zijn. Met vooraf(x, w, naam) controleert een regel eerst dat de stelling is wat hij zegt. */
+  const soortBeide = function (check, fen, k, voor, verwacht, vooraf) {
+    for (const zwart of [false, true]) {
+      const w = zwart ? spiegel : zelf, x = lesVan(zwart ? spiegelFen(fen) : fen, w(k), (voor || []).map(w));
+      const naam = (zwart ? 'zwart ' : 'wit ') + w(k);
+      if (vooraf) vooraf(x, w, naam);
+      check(naam + ' is een les (' + JSON.stringify({ cost: x.r.cost, open: x.r.open }) + ')', isLes(x.r));
+      for (const s of Object.keys(verwacht)) {
+        const v = VELDEN.indexOf(s) >= 0 && verwacht[s] ? w(verwacht[s]) : verwacht[s];
+        check(naam + ': ' + s + ' is ' + JSON.stringify(v) + ' (' + JSON.stringify(x.les) + ')', Array.isArray(v) ? JSON.stringify(x.les[s]) === JSON.stringify(v) : x.les[s] === v);
+      }
+      check(naam + ': de les draagt de beste zet ' + x.r.b, x.les.best === x.r.b && x.les.move === w(k));
+    }
+  };
+  /* een potje vanaf fen: voor elke zet van wie eerst aan zet is de meting en de les */
+  const potje = function (fen, zetten) {
+    const S = E.parseFEN(fen), kind = S.turn, uit = [];
+    for (const k of zetten) {
+      const m = zet(S, k);
+      if (S.turn === kind) { const r = E.moveCost(S, m); uit.push({ ply: S.hist.length, zet: k, r: r, les: E.lessonKind(S, m, r) }); }
+      E.makeMove(S, m);
+    }
+    return { S: S, zetten: uit };
+  };
+  /* de truc die zet a na zet k zet, zoals de detector hem ziet */
+  const trucNa = function (S, k, a) {
+    E.makeMove(S, zet(S, k));
+    const i = E.patternsAfterMove(S, zet(S, a));
+    E.unmakeMove(S);
+    return { vork: i.fork.length >= 2, penning: !!i.pin, spies: !!i.skewer, aftrek: i.discovered.length > 0 };
+  };
+  const nep = function (s, e) { return { s: s, e: e }; };
+  /* kan het kind na zijn zet en het antwoord van Turbo met een zet die mag terugslaan op het veld van dat antwoord? */
+  const kanTerug = function (x) {
+    E.makeMove(x.S, x.m);
+    const a = zet(x.S, x.r.lz[0]);
+    E.makeMove(x.S, a);
+    const ja = E.legalMoves(x.S).some(function (y) { return y.to === a.to; });
+    E.unmakeMove(x.S);
+    E.unmakeMove(x.S);
+    return ja;
+  };
+
+  regel('[7.2.1] de drempels: een les kost minstens LES_MIN, 2,00, en een topzet hoogstens LES_TOP, 0,50; 2,00 is een les, 1,99 niet', function (check) {
+    if (!lesBestaat(check)) return;
+    check('LES_MIN is 200 en LES_TOP 50', E.LES_MIN === 200 && E.LES_TOP === 50);
+    const r = E.rankLessons([{ ply: 0, r: nep(300, 100) }, { ply: 2, r: nep(299, 100) }]);
+    check('2,00 wel, 1,99 niet (' + JSON.stringify(r) + ')', r.length === 1 && r[0].ply === 0);
+  });
+
+  regel('[7.2.2] de rangorde: de duurste eerst, bij gelijke kosten de vroegste, welke volgorde er ook in gaat; een zet zonder uitkomst staat er nooit in; de kosten komen uit de scores, ook van een bewaarde uitkomst', function (check) {
+    if (!lesBestaat(check)) return;
+    const zetten = [{ ply: 8, r: nep(500, 200) }, { ply: 2, r: nep(400, 100) }, { ply: 4, r: nep(900, 100) }, { ply: 6, r: null },
+      { ply: 10 }, { ply: 12, r: { s: '900', e: 0 } }, { ply: 0, r: nep(300, 0) }, { ply: 14, r: nep(100, 50) }, { ply: 16, r: { s: 900, e: null } },
+      { ply: 18, r: { s: 900 } }];
+    const r = E.rankLessons(zetten);
+    check('8,00, dan drie keer 3,00 van vroeg naar laat (' + r.map(function (x) { return x.ply; }).join(' ') + ')',
+      r.map(function (x) { return x.ply; }).join(' ') === '4 0 2 8');
+    check('de rangorde geeft de zetten zelf terug', r[0] === zetten[2]);
+    const om = E.rankLessons(zetten.slice().reverse());
+    check('omgekeerd erin, dezelfde rangorde (' + om.map(function (x) { return x.ply; }).join(' ') + ')', om.map(function (x) { return x.ply; }).join(' ') === '4 0 2 8');
+    /* een uitkomst met cost en open die niet bij de scores passen: de scores beslissen */
+    const s = E.rankLessons([{ ply: 0, r: { s: 300, e: 0, cost: 0, open: false } }, { ply: 2, r: { s: 100, e: 0, cost: 900, open: true } }]);
+    check('de kosten komen uit s en e (' + JSON.stringify(s) + ')', s.length === 1 && s[0].ply === 0);
+    /* mat geven telt als 10,00 en mat krijgen als min 10,00 */
+    const m = E.rankLessons([{ ply: 0, r: nep(E.MATE - 3, 900) }, { ply: 2, r: nep(500, -E.MATE + 2) }]);
+    check('afgekapt op 10,00 (' + m.map(function (x) { return x.ply; }).join(' ') + ')', m.map(function (x) { return x.ply; }).join(' ') === '2');
+    check('een leeg potje heeft geen les', E.rankLessons([]).length === 0);
+  });
+
+  regel('[7.2.3] de kosten beslissen, niet of Turbo het verlies gebruikte; een potje dat ver verloren is, heeft geen les', function (check) {
+    if (!lesBestaat(check)) return;
+    /* Ta3 laat de toren hangen en Turbo pakt hem niet; Pe5 laat het paard hangen en Turbo pakt het wel */
+    const p = potje('8/5pkp/6p1/8/2n5/5N2/5PPP/R5K1 w - - 0 1', ['a1a3', 'h7h6', 'a3a1', 'h6h5', 'f3e5', 'c4e5']);
+    const r = E.rankLessons(p.zetten);
+    check('de toren eerst, dan het paard (' + r.map(function (x) { return x.zet + ' ' + x.r.cost; }).join(', ') + ')',
+      r.length === 2 && r[0].zet === 'a1a3' && r[1].zet === 'f3e5');
+    check('de toren liet Turbo liggen, het paard pakte hij', r.length === 2 && !E.lessonUsed(r[0].les, p.S) && E.lessonUsed(r[1].les, p.S));
+    /* een gemiste mat van 10,00 gaat voor een verlies van 3,00 dat Turbo gebruikte, en het grootste verlies voor kleinere
+       die hij gebruikte */
+    const kies = E.rankLessons([{ ply: 0, r: nep(E.MATE - 1, 500) }, { ply: 2, r: nep(0, -300) }]);
+    check('de gemiste mat eerst', kies[0].ply === 0);
+    const groot = E.rankLessons([{ ply: 0, r: nep(0, -300) }, { ply: 2, r: nep(0, -900) }, { ply: 4, r: nep(0, -500) }]);
+    check('het grootste verlies eerst', groot.map(function (x) { return x.ply; }).join(' ') === '2 4 0');
+    /* wit heeft een koning en twee pionnen tegen een dame en twee torens */
+    const v = potje('1r1r3k/8/8/3q4/8/8/P6P/6K1 w - - 0 1', ['a2a3', 'h8g8', 'h2h3', 'g8h8', 'g1h2']);
+    check('ver verloren: geen zet is open (' + v.zetten.map(function (x) { return x.r.s; }).join(' ') + ')', v.zetten.every(function (x) { return !x.r.open; }));
+    check('en geen les', E.rankLessons(v.zetten).length === 0);
+  });
+
+  regel('[7.2.4] de vier nagekeken stellingen en Le2-f3 die een truc leek, staan niet in de rangorde', function (check) {
+    if (!lesBestaat(check)) return;
+    for (const [fen, k] of [['8/3k4/4NP2/4P3/3P4/1NP5/8/3K4 w - - 0 1', 'f6f7'], ['1n1q1b2/r2knpp1/pp1pr3/2p5/6p1/PN1Q1b2/1PP4P/R1BK1B1R w - - 0 1', 'd1d2'],
+      ['r1b1k1r1/4qp1p/ppnp2p1/8/P3P3/1P1p1NP1/7P/6Kn w - - 0 1', 'a4a5'], ['6k1/5p2/1pB3q1/2n3Qp/p5pr/P3B3/1P3PPP/4R1K1 w - - 0 1', 'g5d8'],
+      ['2r4k/8/3P4/p4p1p/PbP3pP/R7/1PKNB1PR/2B3N1 w - - 7 41', 'e2f3']]) {
+      const r = kosten(E.parseFEN(fen), k);
+      check(k + ' is geen les (' + r.cost + ')', E.rankLessons([{ ply: 0, r: r }]).length === 0);
+    }
+  });
+
+  regel('[7.2.5] mat: na de zet zet Turbo mat in de lijn, met het aantal van zijn zetten en zijn eerste zet, ook met zwart', function (check) {
+    if (!lesBestaat(check)) return;
+    soortBeide(check, E.START_FEN, 'g2g4', ['f2f3', 'e7e5'], { kind: 'mat', matIn: 1, punish: 'd8h4' });
+    /* Td2 laat de onderste rij gaan: Tb1+ Td1 Txd1 */
+    soortBeide(check, '1r4k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1', 'd1d2', [], { kind: 'mat', matIn: 2, punish: 'b8b1' });
+  });
+
+  regel('[7.2.6] gemist met mat: de lijn na de beste zet zet mat, met het aantal zetten van het kind en de eerste zet, ook met zwart', function (check) {
+    if (!lesBestaat(check)) return;
+    soortBeide(check, '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', 'h2h3', [], { kind: 'gemist', matIn: 1, mateWith: 'a1a8' });
+    /* Kb6, Pf7, Kc7, Pg5 en Ta1 zet mat; Th2 laat de koning ontsnappen */
+    soortBeide(check, 'k7/8/2K5/6n1/8/8/8/7R w - - 0 1', 'h1h2', [], { kind: 'gemist', matIn: 3, mateWith: 'c6b6' });
+    /* na Th2 zet het kind zelf mat in drie: een lijn die met mat eindigt, is pas een mat van Turbo als het kind mat staat */
+    const zelf3 = lesVan('k7/8/2K5/8/8/8/8/7R w - - 0 1', 'h1h2');
+    check('Th2: de lijn eindigt in mat van het kind (' + zelf3.r.lz.join(' ') + ')', zelf3.r.einde.z === 'mat' && zelf3.r.lz.length % 2 === 0);
+    check('Th2: geen mat van Turbo maar een gemiste mat in twee (' + JSON.stringify(zelf3.les) + ')',
+      zelf3.les.kind === 'gemist' && zelf3.les.matIn === 2 && zelf3.les.mateWith === 'c6b6');
+  });
+
+  regel('[7.2.7] remise: de lijn na de zet eindigt in remise en de zet scoort 0; pat door de zet zelf, of later in de lijn; een pat die de zoektocht niet zag, is geen remise', function (check) {
+    if (!lesBestaat(check)) return;
+    /* Dc7 geeft pat waar Dc8 mat gaf: een les van 10,00 */
+    soortBeide(check, 'k7/8/1K6/8/8/8/8/2Q5 w - - 0 1', 'c1c7', [], { kind: 'remise', pat: true, reden: 'pat', punish: null },
+      function (x, w, naam) { check(naam + ' kost 10,00 (' + x.r.cost + ')', x.r.cost === 1000); });
+    /* Df1 laat Txf1+ toe, en na Kxf1 staat zwart pat */
+    soortBeide(check, '8/8/8/8/8/3Q4/5K1p/r6k w - - 0 1', 'd3f1', [], { kind: 'remise', pat: false, reden: 'pat', punish: 'a1f1' });
+    /* de honderdste halve zet zonder slag; Txh2 had het paard gewonnen */
+    soortBeide(check, 'k7/8/8/8/8/8/7n/K6R w - - 99 80', 'h1g1', [], { kind: 'remise', pat: false, reden: '50', punish: null });
+    soortBeide(check, HERHAAL_FEN, 'f3g1', ['g8f6', 'g1f3', 'f6g8', 'f3g1', 'g8f6', 'g1f3', 'f6g8'], { kind: 'remise', pat: false, reden: 'herhaling', punish: null });
+    /* na Kg1 eten beide koningen de pion van de ander: te weinig materiaal, waar d7 de pion liet promoveren */
+    soortBeide(check, '8/8/3P2k1/8/8/4p3/8/5K2 w - - 0 1', 'f1g1', [], { kind: 'remise', pat: false, reden: 'materiaal', punish: 'g6f6' });
+    /* na Kb5 staat zwart aan het eind van de lijn pat, maar de score is die van een gewonnen stelling; met zwart als kind
+       na Kd1 net zo */
+    for (const [fen, k] of [['k7/8/1K6/8/8/8/8/2Q5 w - - 0 1', 'b6b5'], ['8/8/8/8/8/8/3q4/K1k5 b - - 0 1', 'c1d1']]) {
+      const x = lesVan(fen, k);
+      check(k + ': de lijn eindigt pat met een score van ' + x.r.e, x.r.einde.z === 'pat' && x.r.e > 0);
+      check(k + ': geen remise (' + JSON.stringify(x.les) + ')', x.les.kind !== 'remise');
+    }
+  });
+
+  regel('[7.2.8] ruil: Turbo slaat terug op het veld waar het kind sloeg, en alleen als de ruil daar het hele verlies is', function (check) {
+    if (!lesBestaat(check)) return;
+    soortBeide(check, '4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1', 'd1d5', [], { kind: 'ruil', sq: 'd5', verlies: 800, punish: 'c6d5' });
+    /* Dxh7 Txh7: de ruil kost 8 punten, maar Lxd4 haalt er een terug */
+    soortBeide(check, 'r1bqkb1r/pppn1ppp/3p4/3N4/3p4/3QB3/PPP1PPPP/1R1K1B1R w kq - 0 11', 'd3h7', [], { kind: 'hang', sq: 'h7', piece: 'dame', verlies: 700, punish: 'h8h7' },
+      function (x, w, naam) { check(naam + ': Turbo slaat terug op het veld', x.r.lz[0] === w('h8h7')); });
+  });
+
+  regel('[7.2.9] hang: Turbo pakt een stuk dat niemand dekt, met waar het stond, wat het dekte en wie het dekte; niet als dat stuk het kleinste deel van het verlies is', function (check) {
+    if (!lesBestaat(check)) return;
+    soortBeide(check, '6k1/8/8/4n3/8/8/1B6/5RK1 w - - 0 1', 'f1f3', [],
+      { kind: 'hang', self: true, defender: null, moved: false, sq: 'f3', piece: 'toren', points: 5, verlies: 500, punish: 'e5f3' });
+    soortBeide(check, '4r1k1/8/8/4N3/5B2/8/8/6K1 w - - 0 1', 'f4c1', [],
+      { kind: 'hang', self: false, defender: 'loper', moved: true, sq: 'e5', piece: 'paard', points: 3, verlies: 300, punish: 'e8e5' });
+    soortBeide(check, '4r1k1/8/8/4N3/8/8/8/2B1R1K1 w - - 0 1', 'c1e3', [], { kind: 'hang', self: false, defender: 'toren', moved: false, sq: 'e5', piece: 'paard' });
+    /* Dxh5 slaat zelf, maar Turbo pakt elders het paard dat de dame dekte: geen ruil */
+    soortBeide(check, '5rk1/8/8/2b4p/3N4/8/8/3Q2K1 w - - 0 1', 'd1h5', [],
+      { kind: 'hang', self: false, defender: 'dame', moved: true, sq: 'd4', piece: 'paard', points: 3, verlies: 200, punish: 'c5d4' });
+    /* 4.f3 laat de loper op c4 hangen; vroeger heette dit de vork Dh4+ */
+    soortBeide(check, E.START_FEN, 'f2f3', ['g1h3', 'e7e6', 'e2e3', 'b8a6', 'f1c4', 'd7d5'],
+      { kind: 'hang', self: false, defender: null, moved: false, sq: 'c4', piece: 'loper', points: 3, verlies: 300, punish: 'd5c4' });
+    /* Pxc2+ pakt een pion, maar de vork wint de toren */
+    soortBeide(check, '4k2r/8/8/8/1n6/8/2P5/2R1K3 w - - 0 1', 'c1a1', [], { kind: 'truc', sq: 'c2', piece: 'pion', points: 1, verlies: 600, punish: 'b4c2' });
+    /* de grens: een pion van 2 punten verlies is precies de helft en een hang; een pion van 3 punten verlies is minder */
+    soortBeide(check, '3kr1n1/2n1p1b1/2p3qp/p2p4/1pPP1P2/P4QPB/RP1K4/2N5 w - - 8 28', 'f3e2', [],
+      { kind: 'hang', self: false, defender: 'dame', moved: true, sq: 'g3', piece: 'pion', points: 1, verlies: 200, punish: 'g6g3' },
+      function (x, w, naam) { check(naam + ': niemand kan terugslaan', !kanTerug(x)); });
+    soortBeide(check, 'r1bqkb1r/1p2p2p/2pp1ppn/1Bn5/N3PPP1/P1P4P/3P4/1RBQK1NR w Kkq - 0 12', 'e1f1', [], { kind: 'verlies', verlies: 300, punish: 'c5e4' },
+      function (x, w, naam) {
+        E.makeMove(x.S, x.m);
+        const slaat = E.isCapture(x.S, zet(x.S, x.r.lz[0]));
+        E.unmakeMove(x.S);
+        check(naam + ': Pxe4 pakt een pion die niemand dekt', slaat && !kanTerug(x));
+      });
+  });
+
+  regel('[7.2.10] slag: Turbo wint een ruil op een gedekt stuk, en alleen als die ruil het hele verlies is', function (check) {
+    if (!lesBestaat(check)) return;
+    soortBeide(check, '6k1/8/b7/8/8/8/2P5/3Q2K1 w - - 0 1', 'd1d3', [],
+      { kind: 'slag', by: 'loper', sq: 'd3', piece: 'dame', points: 9, verlies: 600, punish: 'a6d3' });
+    /* bxc2 slaat een pion die de loper dekt; de ruil kost niets, de toren pakt daarna de loper */
+    soortBeide(check, 'k7/7r/8/8/8/1p6/2P5/1B4K1 w - - 0 1', 'g1f2', [], { kind: 'verlies', verlies: 300, punish: 'b3c2' },
+      function (x, w, naam) { check(naam + ': de pion op c2 is gedekt', kanTerug(x)); });
+    /* Lxd3 cxd3: een ruil van 6 punten, maar Pd6 en dxe4 halen er een paard van terug */
+    soortBeide(check, '6k1/8/8/8/2n1n2K/8/2P5/3Q1b2 w - - 0 1', 'd1d3', [], { kind: 'verlies', verlies: 400, punish: 'f1d3' },
+      function (x, w, naam) { check(naam + ': de dame is gedekt', kanTerug(x)); });
+  });
+
+  regel('[7.2.11] truc: het antwoord van Turbo is een vork, een penning, een spies of een aftrekaanval die in de lijn een stuk wint', function (check) {
+    if (!lesBestaat(check)) return;
+    const is = function (soort) {
+      return function (x, w, naam) {
+        const t = trucNa(x.S, x.les.move, x.r.lz[0]), aan = Object.keys(t).filter(function (k) { return t[k]; });
+        check(naam + ': alleen een ' + soort + ' (' + aan.join(', ') + ')', aan.join(' ') === soort);
+      };
+    };
+    soortBeide(check, '6k1/8/8/8/3n4/R7/5K2/8 w - - 0 1', 'f2e3', [], { kind: 'truc', verlies: 500, punish: 'd4c2', sq: undefined }, is('vork'));
+    soortBeide(check, '3r2k1/8/8/8/4N3/8/P7/3K4 w - - 0 1', 'd1e1', [], { kind: 'truc', verlies: 300, punish: 'd8e8' }, is('penning'));
+    soortBeide(check, '7k/7b/3K4/8/8/1R6/8/8 w - - 0 1', 'd6e6', [], { kind: 'truc', verlies: 500, punish: 'h7g8' }, is('spies'));
+    /* Ld4+ geeft schaak en zet de toren op de dame: wat de truc wint, staat op het veld van de aftrekaanval */
+    soortBeide(check, '4r1k1/6pp/8/4b3/8/8/6PP/4Q1K1 w - - 0 1', 'h2h3', [], { kind: 'truc', verlies: 400, punish: 'e5d4' }, is('aftrek'));
+    /* exd3 en passant vorkt paard en toren: het geslagen stuk is de pion op d4, niet het veld waar de slag landt */
+    for (const zwart of [false, true]) {
+      const w = zwart ? spiegel : zelf, x = lesVan(zwart ? spiegelFen('8/7k/8/8/4p3/8/2NPR1PP/6K1 w - - 0 1') : '8/7k/8/8/4p3/8/2NPR1PP/6K1 w - - 0 1', w('d2d4'));
+      check(w('d2d4') + ': een truc met de pion op ' + w('d4') + ' (' + JSON.stringify(x.les) + ')', x.les.kind === 'truc' && x.les.punish === w('e4d3') &&
+        x.les.sq === w('d4') && x.les.piece === 'pion' && x.les.points === 1);
+    }
+    /* cxd5 vorkt c4 en e4, maar de loper slaat terug: de vork wint niets, de toren pakt daarna de pion op a2 */
+    soortBeide(check, 'r4rk1/5ppp/2p5/3p4/2N1B3/8/P4PPP/3Q2K1 w - - 0 1', 'd1d5', [], { kind: 'verlies', verlies: 800, punish: 'c6d5' }, is('vork'));
+  });
+
+  regel('[7.2.12] verlies: het antwoord van Turbo is niets van dat alles, zoals een promotie, of de lijn heeft geen antwoord; 2 punten verlies is al een verlies en 2 punten winst al een winst', function (check) {
+    if (!lesBestaat(check)) return;
+    soortBeide(check, '7k/8/8/8/8/8/2p5/1R3K2 w - - 0 1', 'b1b7', [], { kind: 'verlies', verlies: 800, punish: 'c2c1q', sq: undefined });
+    /* een zoektocht van een halve zet heeft geen antwoord van Turbo in de lijn: het verlies zit in de slagen erna */
+    const S = E.parseFEN('6k1/8/8/4n3/8/8/1B6/5RK1 w - - 0 1'), m = zet(S, 'f1f3'), kort = E.moveCost(S, m, 50), les = E.lessonKind(S, m, kort);
+    check('Tf3 met 50 posities: een ronde, geen lijn en 5 punten verlies (' + JSON.stringify(kort) + ')', kort.d === 1 && kort.lz.length === 0 && kort.punten.verlies === 5);
+    check('een verlies zonder antwoord (' + JSON.stringify(les) + ')', les.kind === 'verlies' && les.verlies === 500 && les.punish === null);
+    /* de grenzen: 2 punten verlies is een verlies, 2 punten winst een winst, ook waar de kosten onder 2,00 blijven */
+    const twee = lesVan('6k1/2p5/3b4/8/8/8/5PPP/3R2K1 w - - 0 1', 'd1d6'), winst = lesVan('2q3k1/8/2B5/7r/8/8/5PPP/3Q2K1 w - - 0 1', 'c6e4');
+    check('Txd6 cxd6: 2 punten verlies (' + JSON.stringify(twee.les) + ')', twee.r.punten.verlies === 2 && twee.les.kind === 'ruil' && twee.les.verlies === 200);
+    check('Le4: 2 punten winst gemist (' + JSON.stringify(winst.les) + ')', winst.r.punten.winst === 2 && winst.r.punten.verlies === 0 &&
+      winst.les.kind === 'beter' && winst.les.winst === 200);
+  });
+
+  regel('[7.2.13] gemist met een stuk: de beste zet slaat en de ruil daar wint minstens 2 punten en niet meer dan de winst; niet als het kind zelf op dat veld sloeg', function (check) {
+    if (!lesBestaat(check)) return;
+    /* Dxh5 naast het vrije paard op a4: vroeger geen moment, nu 3,60 */
+    soortBeide(check, '1k6/8/8/7p/n7/8/8/3Q2K1 w - - 0 1', 'd1h5', [], { kind: 'gemist', sq: 'a4', piece: 'paard', points: 3, winst: 300, with: 'd1a4' },
+      function (x, w, naam) { check(naam + ' kost 3,60 (' + x.r.cost + ')', x.r.cost === 360); });
+    /* gxf6 Dxf6: een paard voor een pion, een ruil van precies 2 punten */
+    soortBeide(check, 'r2qk2r/ppp2ppp/2n2n2/2bpp1P1/P3P3/7b/1PPP1P1P/RNBQKBR1 w Qkq - 0 7', 'd1f3', [],
+      { kind: 'gemist', sq: 'f6', piece: 'paard', points: 3, winst: 200, with: 'g5f6' });
+    /* Txc5 bxc5: dxc5 had de toren gewonnen, maar het kind sloeg zelf op c5 */
+    soortBeide(check, '6k1/8/1p6/2r5/3P4/8/8/2R3K1 w - - 0 1', 'c1c5', [], { kind: 'beter', winst: 500, sq: undefined });
+    /* exd5 slaat een pion en vorkt de paarden: de ruil op d5 is maar 1 punt */
+    soortBeide(check, '6k1/8/2n1n3/3p4/4P3/8/8/6K1 w - - 0 1', 'g1f1', [], { kind: 'beter', winst: 300 },
+      function (x, w, naam) { check(naam + ': de beste zet slaat de pion', x.r.b === w('e4d5')); });
+    /* exd6 en passant had paard en toren gevorkt: de ruil op d5, waar de pion stond, is maar 1 punt */
+    soortBeide(check, '6k1/2n1r2p/8/3pP3/8/8/6PP/6K1 w - d6 0 1', 'h2h3', [], { kind: 'beter', winst: 300 },
+      function (x, w, naam) { check(naam + ': de beste zet slaat en passant', x.r.b === w('e5d6') && zet(x.S, x.r.b).flags === 'e'); });
+    /* Pxa5 slaat de dame, maar Lxd1 pakt de toren: de ruil op a5 is 9 punten, de winst 4 */
+    soortBeide(check, '6k1/8/8/q7/6b1/1N5P/5PP1/3R2K1 w - - 0 1', 'd1d3', [], { kind: 'beter', winst: 400 },
+      function (x, w, naam) { check(naam + ': de beste zet slaat de dame', x.r.b === w('b3a5')); });
+  });
+
+  regel('[7.2.14] beter: de winst is minstens 2 punten op een andere manier; stil: geen getal', function (check) {
+    if (!lesBestaat(check)) return;
+    soortBeide(check, 'r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', 'e1d2', [], { kind: 'beter', winst: 500 },
+      function (x, w, naam) { check(naam + ': de beste zet is de vork Pc7+', x.r.b === w('b5c7')); });
+    /* Te8 laat een pion gaan, Txe4 had per saldo een punt gewonnen */
+    soortBeide(check, '2kr4/1ppn1Npp/p2b4/4r3/n1P1B3/8/PPP2PPP/2R3KR b - - 0 21', 'e5e8', [], { kind: 'stil', verlies: undefined, winst: undefined, punish: undefined },
+      function (x, w, naam) { check(naam + ': 1 punt verlies en 1 punt winst', x.r.punten.verlies === 1 && x.r.punten.winst === 1); });
+  });
+
+  regel('[7.2.15] de volgorde waar twee soorten passen: mat, remise, een gemiste mat, een verlies, een winst; ruil voor hang, hang voor truc, ruil en slag voor truc', function (check) {
+    if (!lesBestaat(check)) return;
+    /* Ta3 laat Dc1 mat toe terwijl Ta8 mat gaf */
+    soortBeide(check, '6k1/5ppp/8/8/8/8/1q3PPP/R5K1 w - - 0 1', 'a1a3', [], { kind: 'mat', matIn: 1, punish: 'b2c1' },
+      function (x, w, naam) { check(naam + ': ook de beste zet zet mat', x.r.einde.b === 'mat'); });
+    /* Df1 geeft na Txf1+ Kxf1 pat, terwijl De4+ mat gaf en Txf1 ook 4 punten wint */
+    soortBeide(check, '8/8/8/8/8/3Q4/5K1p/r6k w - - 0 1', 'd3f1', [], { kind: 'remise' },
+      function (x, w, naam) { check(naam + ': ook mat en 4 punten verlies', x.r.einde.b === 'mat' && x.r.punten.verlies === 4); });
+    /* Th3 geeft de toren aan het paard, terwijl Kb6 mat in drie gaf */
+    soortBeide(check, 'k7/8/2K5/6n1/8/8/8/7R w - - 0 1', 'h1h3', [], { kind: 'gemist', matIn: 3 },
+      function (x, w, naam) { check(naam + ': ook 5 punten verlies', x.r.punten.verlies === 5); });
+    /* Pg4 geeft het paard, Lxe5 had er een gewonnen: 3 tegen 3 */
+    soortBeide(check, '6k1/8/8/4n3/8/8/1B5N/6K1 w - - 0 1', 'h2g4', [], { kind: 'hang', sq: 'g4' },
+      function (x, w, naam) { check(naam + ': verlies en winst even groot', x.r.punten.verlies === 3 && x.r.punten.winst === 3); });
+    /* Pe4 geeft het paard, Lxe5 had de toren gewonnen: 3 tegen 5 */
+    soortBeide(check, '6k1/8/8/4r3/8/6N1/1B6/6K1 w - - 0 1', 'g3e4', [], { kind: 'gemist', sq: 'e5', piece: 'toren', winst: 500, with: 'b2e5' },
+      function (x, w, naam) { check(naam + ': 3 verlies, 5 winst', x.r.punten.verlies === 3 && x.r.punten.winst === 5); });
+    /* de dame op d5 staat na de slag onbeschermd, maar de ruil is het hele verlies */
+    soortBeide(check, '4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1', 'd1d5', [], { kind: 'ruil' },
+      function (x, w, naam) { check(naam + ': de dame staat onbeschermd', !kanTerug(x)); });
+    /* cxd5 pakt de onbeschermde dame en vorkt de paarden, en de lijn pakt er een */
+    soortBeide(check, 'r4rk1/5ppp/2p5/3p4/2N1N3/8/P4PPP/3Q2K1 w - - 0 1', 'd1d5', [], { kind: 'hang', sq: 'd5', piece: 'dame', points: 9 },
+      function (x, w, naam) { check(naam + ': ook een vork die wint', trucNa(x.S, x.les.move, x.r.lz[0]).vork && x.r.lz[2] === w('d5e4')); });
+    /* Dxb4 Lxb4 is een ruil van 8 punten, en de loper pent daar de pion e7 voor de loper f8 en slaat de loper erachter */
+    soortBeide(check, '1k2rbr1/1ppnppp1/pq3n1p/8/1P1PpN1P/2B1P3/P1P1KPP1/R2Q1B1R b - h3 0 21', 'b6b4', [], { kind: 'ruil', sq: 'b4', verlies: 800, punish: 'c3b4' },
+      function (x, w, naam) { check(naam + ': ook een penning die wint', trucNa(x.S, x.les.move, x.r.lz[0]).penning && x.r.lz[2] === w('b4f8')); });
+    /* een slag en een truc die allebei passen kwam in zoektochten niet voor: een gemaakte uitkomst. Pxd3 wint 2 punten op de
+       gedekte toren en vorkt daar dame en toren, en de lijn slaat de dame; met een verlies van 3 is het de truc */
+    for (const zwart of [false, true]) {
+      const w = zwart ? spiegel : zelf, S = E.parseFEN(zwart ? spiegelFen('6k1/8/8/4n3/8/3R4/P1P2R2/4Q1K1 w - - 0 1') : '6k1/8/8/4n3/8/3R4/P1P2R2/4Q1K1 w - - 0 1');
+      const m = zet(S, w('a2a3'));
+      const r = function (v) {
+        return { z: w('a2a3'), b: w('g1h1'), s: 0, e: -100 * v, lz: [w('e5d3'), w('g1h1'), w('d3e1')], lb: [], einde: { z: null, b: null }, d: 4,
+          punten: { verlies: v, winst: 0, verschil: v } };
+      };
+      const slag = E.lessonKind(S, m, r(2)), truc = E.lessonKind(S, m, r(3));
+      check((zwart ? 'zwart' : 'wit') + ': de slag gaat voor de truc (' + JSON.stringify(slag) + ')', slag.kind === 'slag' && slag.sq === w('d3') && slag.verlies === 200);
+      check((zwart ? 'zwart' : 'wit') + ': zonder de slag is het de vork (' + JSON.stringify(truc) + ')', truc.kind === 'truc' && truc.truc === 'vork' &&
+        JSON.stringify(truc.doelen) === JSON.stringify(['dame', 'toren']));
+    }
+  });
+
+  regel('[7.2.16] elke les draagt de beste zet en bij een verlies het antwoord van Turbo; de les zoekt niets en laat het bord zoals het was', function (check) {
+    if (!lesBestaat(check)) return;
+    const VERLIES = ['mat', 'remise', 'ruil', 'hang', 'slag', 'truc', 'verlies'];
+    for (const [fen, k, voor] of [[E.START_FEN, 'g2g4', ['f2f3', 'e7e5']], ['k7/8/1K6/8/8/8/8/2Q5 w - - 0 1', 'c1c7'], ['8/8/8/8/8/3Q4/5K1p/r6k w - - 0 1', 'd3f1'],
+      ['6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', 'h2h3'], ['4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1', 'd1d5'], ['6k1/8/8/4n3/8/8/1B6/5RK1 w - - 0 1', 'f1f3'],
+      ['6k1/8/b7/8/8/8/2P5/3Q2K1 w - - 0 1', 'd1d3'], ['6k1/8/8/8/3n4/R7/5K2/8 w - - 0 1', 'f2e3'], ['7k/8/8/8/8/8/2p5/1R3K2 w - - 0 1', 'b1b7'],
+      ['1k6/8/8/7p/n7/8/8/3Q2K1 w - - 0 1', 'd1h5'], ['r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', 'e1d2'], ['2kr4/1ppn1Npp/p2b4/4r3/n1P1B3/8/PPP2PPP/2R3KR b - - 0 21', 'e5e8']]) {
+      const S = speel(E.parseFEN(fen), voor || []), m = zet(S, k), r = E.moveCost(S, m), bord = E.toFEN(S), n = S.hist.length, n0 = E.nodesSearched();
+      const les = E.lessonKind(S, m, r);
+      check(k + ': geen positie gezocht (' + (E.nodesSearched() - n0) + ')', E.nodesSearched() === n0);
+      check(k + ': het bord blijft zoals het was', E.toFEN(S) === bord && S.hist.length === n);
+      check(k + ': de beste zet ' + r.b + ' (' + JSON.stringify(les) + ')', les.best === r.b && les.move === k && les.ply === n && les.moveNo === S.full);
+      if (VERLIES.indexOf(les.kind) >= 0) check(k + ': het antwoord van Turbo ' + r.lz[0], les.punish === (r.lz[0] || null));
+      else check(k + ': geen antwoord bij een kans', les.punish === undefined);
+    }
+  });
+
+  regel('[7.2.17] gebruikt: Turbo speelde het antwoord van de lijn, of sloeg op het veld van het stuk, en een truc alleen met de zet van de truc; teruggeslagen: het kind sloeg op dat veld terug', function (check) {
+    if (!lesBestaat(check)) return;
+    /* de les van zet k na de zetten voor, en het potje dat daarna verder ging met de zetten na */
+    const metLes = function (fen, voor, k) {
+      const x = lesVan(fen, k, voor);
+      return { les: x.les, r: x.r, na: function (na) { return speel(E.parseFEN(fen), voor.concat([k], na)); } };
+    };
+    /* 2.La6: Pxa6 is het antwoord van de lijn, bxa6 slaat op hetzelfde veld, Pf6 laat de loper staan */
+    const la6 = metLes(E.START_FEN, ['e2e4', 'e7e5'], 'f1a6');
+    check('het antwoord van de lijn ' + la6.les.punish + ': gebruikt', la6.les.punish === 'b8a6' && E.lessonUsed(la6.les, la6.na(['b8a6'])));
+    check('een ander stuk op hetzelfde veld: gebruikt', E.lessonUsed(la6.les, la6.na(['b7a6'])));
+    check('iets anders: niet gebruikt', !E.lessonUsed(la6.les, la6.na(['g8f6'])));
+    const vork = metLes('6k1/8/8/8/3n4/R7/5K2/8 w - - 0 1', [], 'f2e3');
+    check('een truc met de zet van de truc: gebruikt', E.lessonUsed(vork.les, vork.na(['d4c2'])));
+    check('een truc zonder: niet gebruikt', !E.lessonUsed(vork.les, vork.na(['g8g7'])));
+    /* dxe5 vorkt dame en paard; Lxe5 slaat op hetzelfde veld, maar is de truc niet */
+    const t = metLes('r1bk1b1r/pppn1ppp/3qpn2/3p4/3PPB2/2N2BN1/PPP2PPP/R2Q1RK1 b - - 13 14', [], 'd7e5');
+    check('een truc die slaat: een ander stuk op dat veld telt niet (' + JSON.stringify(t.les) + ')', t.les.kind === 'truc' && t.les.sq === 'e5' &&
+      E.lessonUsed(t.les, t.na(['d4e5'])) && !E.lessonUsed(t.les, t.na(['f4e5'])));
+    const mat = metLes(E.START_FEN, ['f2f3', 'e7e5'], 'g2g4');
+    check('mat: het antwoord van de lijn', E.lessonUsed(mat.les, mat.na(['d8h4'])) && !E.lessonUsed(mat.les, mat.na(['g8f6'])));
+    const pat = metLes('k7/8/1K6/8/8/8/8/2Q5 w - - 0 1', [], 'c1c7');
+    check('pat door de zet zelf: gebeurd, ook zonder zet van Turbo', E.lessonUsed(pat.les, pat.na([])));
+    /* na Df1+ moet Turbo wel terugslaan: een ander antwoord in de lijn staat hier voor een potje waarin hij iets anders deed */
+    const later = metLes('8/8/8/8/8/3Q4/5K1p/r6k w - - 0 1', [], 'd3f1'), na = later.na(['a1f1']);
+    check('remise later: het antwoord van de lijn', later.les.kind === 'remise' && E.lessonUsed(later.les, na) &&
+      !E.lessonUsed(Object.assign({}, later.les, { punish: 'a1a2' }), na));
+    const promotie = metLes('7k/8/8/8/8/8/2p5/1R3K2 w - - 0 1', [], 'b1b7');
+    check('verlies: alleen het antwoord van de lijn', E.lessonUsed(promotie.les, promotie.na(['c2c1q'])) && !E.lessonUsed(promotie.les, promotie.na(['c2c1r'])));
+    for (const [fen, k] of [['6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', 'h2h3'], ['1k6/8/8/7p/n7/8/8/3Q2K1 w - - 0 1', 'd1h5'], ['r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', 'e1d2'],
+      ['2kr4/1ppn1Npp/p2b4/4r3/n1P1B3/8/PPP2PPP/2R3KR b - - 0 21', 'e5e8']]) {
+      const x = metLes(fen, [], k);
+      check(k + ': een kans van het kind was er, hoe Turbo ook speelde (' + x.les.kind + ')', E.lessonUsed(x.les, x.na([])));
+    }
+    /* Dd3 Lxd3: cxd3 slaat terug, Kxh3 slaat ergens anders, Kg7 liet Turbo de dame staan */
+    const slag = metLes('6k1/8/b7/8/6K1/7p/2P5/3Q4 w - - 0 1', [], 'd1d3');
+    const terug = slag.na(['a6d3', 'c2d3']), elders = slag.na(['a6d3', 'g4h3']), nee = slag.na(['g8g7', 'g4h3']);
+    check('de slag is een les', slag.les.kind === 'slag' && isLes(slag.r));
+    check('cxd3: gebruikt en teruggeslagen', E.lessonUsed(slag.les, terug) && E.lessonTerug(slag.les, terug));
+    check('Kxh3: gebruikt, niet teruggeslagen', E.lessonUsed(slag.les, elders) && !E.lessonTerug(slag.les, elders));
+    check('Kg7: niet gebruikt en niet teruggeslagen', !E.lessonUsed(slag.les, nee) && !E.lessonTerug(slag.les, nee));
+    check('een potje zonder zet van Turbo na de les: niet gebruikt', !E.lessonUsed(slag.les, slag.na([])));
+    /* Dxd4 exd4 Pxd4: het kind slaat terug op het veld, maar een ruil kent geen terugslaan */
+    const ruil = metLes('4k3/8/8/4p3/3n4/5N2/8/3QK3 w - - 0 1', [], 'd1d4'), rna = ruil.na(['e5d4', 'f3d4']);
+    check('alleen een slag kent terugslaan (' + JSON.stringify(ruil.les) + ')', ruil.les.kind === 'ruil' && E.lessonUsed(ruil.les, rna) && !E.lessonTerug(ruil.les, rna));
+  });
+
+  regel('[7.2.18] open is geen tweede toets: met beide scores afgekapt op 10,00 kost een zet in een stelling die niet open is hoogstens 1,00, en haalt hij LES_MIN nooit', function (check) {
+    if (!lesBestaat(check)) return;
+    const scores = [-E.MATE + 1, -E.MATE + 40, -110000, 110000, E.MATE - 40, E.MATE - 1];
+    for (let x = -1500; x <= 1500; x += 25) scores.push(x);
+    let dicht = 0, fout = null;
+    for (const s of scores) for (const e of scores) {
+      const k = E.lessonCost(s, e);
+      if (k.open) continue;
+      dicht++;
+      if (k.cost >= E.LES_MIN && !fout) fout = [s, e, k.cost];
+    }
+    check('scores die niet open zijn, nagekeken (' + dicht + ')', dicht > 1000);
+    check('geen daarvan kost LES_MIN of meer (' + JSON.stringify(fout) + ')', fout === null);
+    check('en de rangorde laat ze weg', E.rankLessons([{ ply: 0, r: nep(-900, -1000) }, { ply: 2, r: nep(-950, -E.MATE + 2) }]).length === 0);
+  });
+
+  regel('[7.2.19] niemand dekt een stuk als het kind na de slag van Turbo niet kan terugslaan met een zet die mag: een stuk dat aan zijn koning vastzit dekt niets, en een lijn door het slaande stuk heen dekt wel; een verdediger heet zo alleen als hij voor de zet had mogen terugslaan', function (check) {
+    if (!lesBestaat(check)) return;
+    /* Dh2-e5? Lxe5 Lxe5: de loper op b2 slaat terug door c3 heen, dus een ruil van 6 punten, geen onbeschermde dame */
+    soortBeide(check, '6k1/8/8/8/1p6/2b5/1B5Q/6K1 w - - 0 1', 'h2e5', [], { kind: 'slag', by: 'loper', sq: 'e5', piece: 'dame', points: 9, verlies: 600, punish: 'c3e5' },
+      function (x, w, naam) { check(naam + ': de loper op ' + w('b2') + ' kan terugslaan', kanTerug(x) && x.r.lz[1] === w('b2e5')); });
+    /* Dd1-d4? Lxd4: het paard op e2 zit vast aan de koning en mag niet terugslaan */
+    soortBeide(check, '4r1k1/8/5b2/8/8/8/4N3/3QK3 w - - 0 1', 'd1d4', [], { kind: 'hang', self: true, defender: null, sq: 'd4', piece: 'dame', points: 9, verlies: 900, punish: 'f6d4' },
+      function (x, w, naam) {
+        E.makeMove(x.S, x.m);
+        check(naam + ': het paard staat op de lijn naar ' + w('d4'), E.findAttacker(x.S, E.sqFromAlg(w('d4')), x.S.turn === 'w' ? 'b' : 'w') >= 0);
+        E.unmakeMove(x.S);
+        check(naam + ': maar niemand mag terugslaan', !kanTerug(x));
+      });
+    /* Df3? Txf3 Kxf3: alleen de koning slaat terug, en ook dat is dekken */
+    soortBeide(check, '6k1/5r1p/8/8/8/8/P5K1/3Q4 w - - 0 1', 'd1f3', [], { kind: 'slag', by: 'toren', sq: 'f3', piece: 'dame', points: 9, verlies: 400, punish: 'f7f3' },
+      function (x, w, naam) {
+        E.makeMove(x.S, x.m);
+        E.makeMove(x.S, zet(x.S, x.r.lz[0]));
+        const terug = E.legalMoves(x.S).filter(function (y) { return y.to === E.sqFromAlg(w('f3')); });
+        check(naam + ': alleen de koning kan terugslaan', terug.length === 1 && x.S.board[terug[0].from].toLowerCase() === 'k');
+        E.unmakeMove(x.S);
+        E.unmakeMove(x.S);
+      });
+    /* exd3 en passant: dekken is het stuk terugslaan dat sloeg, dus op d3, waar c2 dat kan; een gemaakte uitkomst */
+    for (const zwart of [false, true]) {
+      const w = zwart ? spiegel : zelf, S = E.parseFEN(zwart ? spiegelFen('6k1/8/4n3/8/4p3/8/2PP3P/6K1 w - - 0 1') : '6k1/8/4n3/8/4p3/8/2PP3P/6K1 w - - 0 1');
+      const r = { z: w('d2d4'), b: w('h2h3'), s: 0, e: -200, lz: [w('e4d3'), w('c2d3'), w('e6d4')], lb: [], einde: { z: null, b: null }, d: 4, punten: { verlies: 2, winst: 0, verschil: 2 } };
+      const les = E.lessonKind(S, zet(S, w('d2d4')), r);
+      check((zwart ? 'zwart' : 'wit') + ': de pion die en passant viel, was gedekt op ' + w('d3') + ' (' + JSON.stringify(les) + ')', les.kind === 'verlies');
+    }
+    /* h3? Lxd4: het paard dat d4 lijkt te dekken, zat voor en na de zet vast aan de koning: niemand dekte de loper, ook niet voor h3 */
+    soortBeide(check, '4r1k1/8/5b2/8/3B4/8/4N2P/4K3 w - - 0 1', 'h2h3', [], { kind: 'hang', self: false, defender: null, moved: false, sq: 'd4', piece: 'loper', points: 3, punish: 'f6d4' },
+      function (x, w, naam) {
+        check(naam + ': het paard staat op de lijn naar ' + w('d4'), E.findAttacker(x.S, E.sqFromAlg(w('d4')), x.S.turn) >= 0);
+        check(naam + ': maar niemand mag terugslaan', !kanTerug(x));
+      });
+    /* Le3 laat het paard los en sluit de toren af: voor de zet dekten loper en toren het paard, de loper die wegging is de verdediger */
+    soortBeide(check, '4r1k1/8/8/4N3/5B2/8/8/4R1K1 w - - 0 1', 'f4e3', [], { kind: 'hang', self: false, defender: 'loper', moved: true, sq: 'e5', piece: 'paard', punish: 'e8e5' });
+  });
+
+  regel('[7.2.20] de truc die wint, met zijn naam en zijn stukken: Turbo slaat later met het stuk van de truc, terwijl dat nog staat, een stuk waar de truc op mikte; bij een penning mag ook een ander stuk het voorste slaan; anders is het een verlies', function (check) {
+    if (!lesBestaat(check)) return;
+    /* elke truc apart, met de stukken die een zin noemt */
+    soortBeide(check, '6k1/8/8/8/3n4/R7/5K2/8 w - - 0 1', 'f2e3', [], { kind: 'truc', truc: 'vork', stukTurbo: 'paard', doelen: ['koning', 'toren'] });
+    /* een vork op drie stukken: het geslagen stuk en het belangrijkste andere */
+    soortBeide(check, '6k1/8/8/8/3n4/R7/5K2/4B3 w - - 0 1', 'f2e3', [], { kind: 'truc', truc: 'vork', stukTurbo: 'paard', doelen: ['koning', 'toren'] },
+      function (x, w, naam) {
+        E.makeMove(x.S, x.m);
+        const i = E.patternsAfterMove(x.S, zet(x.S, x.r.lz[0]));
+        E.unmakeMove(x.S);
+        check(naam + ': de vork valt drie stukken aan (' + i.fork.length + ')', i.fork.length === 3);
+      });
+    soortBeide(check, '3r2k1/8/8/8/4N3/8/P7/3K4 w - - 0 1', 'd1e1', [], { kind: 'truc', truc: 'penning', stukTurbo: 'toren', doelen: ['paard', 'koning'] });
+    /* Lb4 pent de toren die de koning dekt en slaat hem: het voorste stuk was gedekt en is geen doel van een vork */
+    soortBeide(check, '5bk1/5ppp/8/8/8/8/3R1PPP/4K3 w - - 0 1', 'g2g3', [], { kind: 'truc', truc: 'penning', stukTurbo: 'loper', doelen: ['toren', 'koning'] },
+      function (x, w, naam) {
+        const t = trucNa(x.S, x.les.move, x.r.lz[0]);
+        check(naam + ': alleen een penning, en de loper slaat de toren', t.penning && !t.vork && x.r.lz[2] === w('b4d2'));
+      });
+    /* Te8 pent de loper die f3 dekt; na Kf1 slaat de pion d5 hem: een ander stuk op het voorste stuk */
+    soortBeide(check, 'r5k1/6pp/2p5/3p4/4B3/5P2/P6P/4K3 w - - 0 1', 'a2a3', [], { kind: 'truc', truc: 'penning', stukTurbo: 'toren', doelen: ['loper', 'koning'] },
+      function (x, w, naam) { check(naam + ': de pion slaat het voorste stuk', x.r.lz[2] === w('d5e4')); });
+    soortBeide(check, '7k/7b/3K4/8/8/1R6/8/8 w - - 0 1', 'd6e6', [], { kind: 'truc', truc: 'spies', stukTurbo: 'loper', doelen: ['koning', 'toren'] });
+    soortBeide(check, '4r1k1/6pp/8/4b3/8/8/6PP/4Q1K1 w - - 0 1', 'h2h3', [], { kind: 'truc', truc: 'aftrekaanval', stukTurbo: 'toren', doelen: ['dame'] });
+    /* Dh5+ is voor de detector ook een vork van pion en koning, maar de lijn wint de dame achter de koning: een spies */
+    soortBeide(check, '3r1rk1/1p3ppp/p1p5/3pp1q1/P3P3/2PP1K2/B1P2P1P/1R1Q4 w - - 0 23', 'b1b7', [], { kind: 'truc', truc: 'spies', stukTurbo: 'dame', doelen: ['koning', 'dame'] },
+      function (x, w, naam) { const t = trucNa(x.S, x.les.move, x.r.lz[0]); check(naam + ': de detector ziet vork en spies', t.vork && t.spies); });
+    /* Dxd8+ is ook een penning van loper en toren, maar de lijn wint de dame achter de koning: een spies */
+    soortBeide(check, '1rbb1qnr/1p1knNp1/p3p3/4P2p/2B5/P3BN2/1P3PPP/R2Q1RK1 b - - 0 16', 'd7e8', [],
+      { kind: 'truc', truc: 'spies', stukTurbo: 'dame', doelen: ['koning', 'dame'], sq: 'd8', piece: 'loper' },
+      function (x, w, naam) { const t = trucNa(x.S, x.les.move, x.r.lz[0]); check(naam + ': de detector ziet penning en spies', t.penning && t.spies); });
+    /* Lxf6+ wordt meteen geslagen en de dame valt later door de vork Pc6+: wat Lxf6+ deed, won niets */
+    soortBeide(check, 'r2qk2r/2p2ppp/p4nb1/2p1N1B1/4P1P1/2PP3P/P1P5/R2Q1RK1 b kq - 1 15', 'e8e7', [], { kind: 'verlies', verlies: 600, punish: 'g5f6', truc: undefined },
+      function (x, w, naam) { check(naam + ': de lijn slaat de loper meteen terug', x.r.lz[1] === w('g7f6')); });
+    /* Pxf2 valt de toren op h1 aan en de loper op d1, die de toren dekt en evenveel punten waard is als het paard: geen vork. Wat
+       de toren kost, is het aftrekschaak van de toren op d8 */
+    soortBeide(check, 'r1br2k1/ppp1nppp/8/8/P7/2PnB3/1P3P1P/RN1BK2R w KQ - 3 16', 'e1d2', [], { kind: 'verlies', verlies: 600, punish: 'd3f2', truc: undefined },
+      function (x, w, naam) { check(naam + ': de detector ziet een vork', trucNa(x.S, x.les.move, x.r.lz[0]).vork && x.r.lz[2] === w('f2h1')); });
+    /* Dc3 vorkt het paard op c2 en de koning, maar de koning van Turbo slaat het paard, niet de dame: geen truc */
+    soortBeide(check, 'r1kq1br1/1p2p1pp/p3pn2/6B1/3nP3/3P4/PPP2PPP/R2KQB1R b - - 3 16', 'd4c2', [], { kind: 'verlies', verlies: 200, punish: 'e1c3', truc: undefined },
+      function (x, w, naam) { check(naam + ': een vork, en een ander stuk slaat zijn doel', trucNa(x.S, x.les.move, x.r.lz[0]).vork && x.r.lz[4] === w('d1c2')); });
+    /* Dg5+ vorkt koning en loper; de detector ziet ook een spies van loper en paard, maar die zijn evenveel punten waard */
+    soortBeide(check, '1k1r1b1r/ppp2ppp/5q2/3pp3/3n4/P4N1P/1PPKPPBP/1R1Q3R w - - 0 14', 'f3g1', [], { kind: 'truc', truc: 'vork', stukTurbo: 'dame', doelen: ['koning', 'loper'] },
+      function (x, w, naam) { const t = trucNa(x.S, x.les.move, x.r.lz[0]); check(naam + ': de detector ziet vork en spies', t.vork && t.spies && x.r.lz[2] === w('g5g2')); });
+    /* Lijnen waarin een doel of het stuk van de truc eerst verzet, of het stuk van de truc eerst geslagen wordt, kwamen in
+       zoektochten niet voor: gemaakte uitkomsten, met het kind als wit en gespiegeld als zwart. */
+    const gemaakt = function (fen, k, b, lz, v, verwacht) {
+      for (const zwart of [false, true]) {
+        const w = zwart ? spiegel : zelf, S = E.parseFEN(zwart ? spiegelFen(fen) : fen);
+        const r = { z: w(k), b: w(b), s: 0, e: -100 * v, lz: lz.map(w), lb: [], einde: { z: null, b: null }, d: 4, punten: { verlies: v, winst: 0, verschil: v } };
+        const les = E.lessonKind(S, zet(S, w(k)), r);
+        for (const x of Object.keys(verwacht)) {
+          check((zwart ? 'zwart ' : 'wit ') + lz.map(w).join(' ') + ': ' + x + ' is ' + JSON.stringify(verwacht[x]) + ' (' + JSON.stringify(les) + ')',
+            JSON.stringify(les[x]) === JSON.stringify(verwacht[x]));
+        }
+      }
+    };
+    /* Pc2 vorkt toren en loper; de loper vlucht naar d4, waar het paard hem toch slaat */
+    gemaakt('6k1/8/8/2b5/1n6/R1P1B3/7P/6K1 w - - 0 1', 'h2h3', 'g1f1', ['b4c2', 'e3d4', 'c2d4'], 3, { kind: 'truc', truc: 'vork', doelen: ['toren', 'loper'] });
+    /* Pc2 vorkt twee torens; de loper van Turbo slaat die op e3 en het kind slaat daar terug: wie op een doelveld slaat, is niet
+       het paard */
+    gemaakt('6k1/8/8/2b5/1n6/R3R3/5P1P/6K1 w - - 0 1', 'h2h3', 'g1f1', ['b4c2', 'g1h1', 'c5e3', 'f2e3'], 3, { kind: 'verlies', truc: undefined });
+    /* daarna slaat het paard de pion op e3, niet de toren die daar stond: een doel dat een ander stuk sloeg, is geen doel meer */
+    gemaakt('6k1/8/8/2b5/1n6/R3R3/5P1P/6K1 w - - 0 1', 'h2h3', 'g1f1', ['b4c2', 'g1h1', 'c5e3', 'f2e3', 'c2e3'], 3, { kind: 'verlies', truc: undefined });
+    /* of het paard zet zonder te slaan: een zet die niets slaat, wint nooit een truc */
+    gemaakt('6k1/8/8/2b5/1n6/R3R3/5P1P/6K1 w - - 0 1', 'h2h3', 'g1f1', ['b4c2', 'g1h1', 'c5e3', 'f2e3', 'c2d4'], 3, { kind: 'verlies', truc: undefined });
+    /* de loper van de spies gaat eerst naar f7 en slaat dan de toren */
+    gemaakt('7k/7b/3K4/8/8/1R6/8/8 w - - 0 1', 'd6e6', 'b3b8', ['h7g8', 'e6e5', 'g8f7', 'e5e4', 'f7b3'], 5, { kind: 'truc', truc: 'spies', stukTurbo: 'loper', doelen: ['koning', 'toren'] });
+    /* Lb4 pent het paard, het kind slaat de loper, en daarna slaat de pion het paard: de penning staat dan niet meer */
+    gemaakt('5bk1/8/8/8/3p4/P1N5/1P5P/4K3 w - - 0 1', 'h2h3', 'c3e2', ['f8b4', 'a3b4', 'd4c3'], 3, { kind: 'verlies', truc: undefined });
+    /* De5 vorkt toren en paard en pent de toren voor de koning; de dame slaat de toren, het doel van allebei: de vork gaat voor */
+    gemaakt('6kN/8/8/q7/8/4R3/3N3P/4K3 w - - 0 1', 'h2h3', 'e3e8', ['a5e5', 'h3h4', 'e5e3'], 5, { kind: 'truc', truc: 'vork', stukTurbo: 'dame', doelen: ['toren', 'paard'] });
+    /* Ld5 vorkt dame en paard en spiest de dame voor de toren; de loper slaat de dame: de vork gaat voor de spies */
+    gemaakt('6k1/5b1p/8/8/2Q5/5N2/R6P/6K1 w - - 0 1', 'h2h3', 'c4c8', ['f7d5', 'g1h1', 'd5c4'], 9, { kind: 'truc', truc: 'vork', stukTurbo: 'loper', doelen: ['dame', 'paard'] });
+    /* Ld4 pent het paard voor de koning en zet de toren vrij op het paard; de toren slaat het: de penning gaat voor de aftrekaanval */
+    gemaakt('4r1k1/8/8/4b3/8/4N3/P6P/6K1 w - - 0 1', 'a2a3', 'e3d5', ['e5d4', 'h2h3', 'e8e3'], 3, { kind: 'truc', truc: 'penning', stukTurbo: 'loper', doelen: ['paard', 'koning'] });
+    /* een paard en een loper zijn evenveel punten: een paard voor een loper is geen penning, een loper voor een paard geen spies */
+    gemaakt('r5k1/8/8/8/4N3/8/4B3/6K1 w - - 0 1', 'g1h1', 'e2d3', ['a8e8', 'h1g1', 'e8e4'], 3, { kind: 'verlies', truc: undefined });
+    gemaakt('r5k1/8/8/8/4B3/8/4N3/6K1 w - - 0 1', 'g1h1', 'e2d4', ['a8e8', 'e4f3', 'e8e2'], 3, { kind: 'verlies', truc: undefined });
+    /* aftrekschaak: het paard dat wegging pakt de dame, de toren die vrijkwam gaf alleen schaak */
+    soortBeide(check, '4r1k1/8/8/Q3n3/8/8/7P/4K3 w - - 0 1', 'h2h3', [], { kind: 'verlies', verlies: 900, punish: 'e5c4', truc: undefined },
+      function (x, w, naam) { check(naam + ': een aftrekaanval die schaak geeft', trucNa(x.S, x.les.move, x.r.lz[0]).aftrek && x.r.lz[2] === w('c4a5')); });
+  });
+
   console.log('\nengine-orakel: ' + nogNietN + ' nog niet gebouwd, ' + gebouwdN + ' gebouwd');
   if (fouten) { console.log(fouten + ' ENGINE ORACLE FAILURES'); throw new Error('engine-orakel: ' + fouten + ' fouten'); }
   console.log('ALL ENGINE ORACLE TESTS PASSED');
