@@ -968,6 +968,22 @@ async function orakelFlow() {
         a.get('!!session.cloud && session.S.hist.length === 1 && session.cloud.realS.hist.length === 4'));
     } finally { spion.terug(); }
   });
+  /* session.stap is de teller waarmee later() de timers van een eerdere taak laat vallen */
+  await regel('[7.7.1] de teller van de taken (session.stap) ophogen in een lopend potje verandert de stap van Turbo niet, en ook niet waar het potje bewaard wordt', async function (check) {
+    const spion = bespiedTurbo();
+    try {
+      const a = await opentPotje(opslagOpStap(14, ['e2e4', 'e7e5']));
+      check('testopzet: het potje loopt', opSpeelscherm(a) && a.get('!!session && session.S.hist.length === 2'));
+      a.ev('session.stap = (session.stap || 0) + 1');
+      await zetEnWacht(a, 'g1f3');
+      check('Turbo koos met stap 14 en zette (' + JSON.stringify(spion.keuzes) + ')', spion.keuzes.length === 1 && spion.keuzes[0].stap === 14 &&
+        a.get('session.S.hist.length') === 4);
+      const g = (opgeslagen(a, POTJE) || {}).games || {};
+      check('bewaard onder stap14, met stap 14 (' + JSON.stringify(Object.keys(g)) + ')', Object.keys(g).join() === 'stap14' && g.stap14.stap === 14 &&
+        g.stap14.moves.length === 4);
+      check('de balk noemt nog Turbo +3 (' + balkNaam(a) + ')', balkNaam(a) === 'Turbo +3');
+    } finally { spion.terug(); }
+  });
 
   await regel('[7.7.2] de naam van elke stap: Slaapkop Turbo, Slaapkop Turbo +1 tot +9, Turbo, Turbo +1 tot +9, Super Turbo', async function (check) {
     const a = nieuwKind();
@@ -1009,8 +1025,8 @@ async function orakelFlow() {
   await regel('[7.7.3] het merk van een stap: 1 tot en met 10 Slaapkop Turbo, 11 tot en met 20 Turbo', async function (check) {
     for (const [stap, merk] of [[2, 1], [10, 1], [12, 2], [20, 2]]) {
       const a = await opentPotje(opslagOpStap(stap, ['e2e4', 'e7e5']));
-      check('stap ' + stap + ' heeft merk ' + merk + ' (' + a.get('session && [session.stap, session.level]') + ')',
-        a.get('!!session && session.stap === ' + stap + ' && session.level === ' + merk));
+      check('stap ' + stap + ' heeft merk ' + merk + ' (' + a.get('session && [session.sterkte, session.level]') + ')',
+        a.get('!!session && session.sterkte === ' + stap + ' && session.level === ' + merk));
     }
   });
   await regel('[7.7.3] het blunderalarm op stap 14 noemt het stuk, zoals tegen Turbo', async function (check) {
@@ -1062,7 +1078,8 @@ async function orakelFlow() {
     ['een keer gewonnen op stap 14 en een keer op 21, nu op 14', 14, { stap14: 1, 3: 1 }, 15, MOE_STERKER],
     ['een keer gewonnen op stap 13 en een keer op 14, nu op 14', 14, { stap13: 1, stap14: 1 }, 100 + 25, null],
     ['al twee keer gewonnen op Turbo (stap 11), nu op Slaapkop Turbo (stap 1): lager speelt niet vol uit', 1, { 2: 2 }, 15, MOE_STERKER],
-    ['al twee keer gewonnen op stap 21, nu weer op 21: de zin zonder een sterkere Turbo', 21, { 3: 2 }, 15, MOE]
+    ['al twee keer gewonnen op stap 21, nu weer op 21: de zin zonder een sterkere Turbo', 21, { 3: 2 }, 15, MOE],
+    ['al twee keer gewonnen op stap 21, nu op 11: geen sterkere stap speelt nog vol uit, dus de zin zonder een sterkere Turbo', 11, { 3: 2 }, 15, MOE]
   ];
   for (const [naam, stap, vandaag, xp, zin] of VANDAAG) {
     await regel('[7.7.5] ' + naam + ': ' + xp + ' XP, en de winst van vandaag staat bij de stap', async function (check) {
@@ -1077,6 +1094,25 @@ async function orakelFlow() {
       check('de strook (' + r.strook + ')', r.strook === (zin || 'Gewonnen!'));
     });
   }
+  await regel('[7.7.5] twee winsten van vandaag op stap 14 staan na een herlading nog bij die stap: de derde winst daar geeft 15 XP', async function (check) {
+    zetDatum('2026-11-16T09:00:00');
+    const e = eindeVan('het kind zet mat');
+    const a = nieuwKind({ opslag: opslagOpStap(14, e.zetten) });
+    await wacht();
+    a.ev('ensureDay(); P.day.winsByLvl.stap14 = 2; saveP()');
+    const b = herlaad(a);
+    await wacht();
+    check('na de herlading staan de twee winsten bij stap 14 (' + b.get('JSON.stringify(P.day && P.day.winsByLvl)') + ')',
+      b.get('!!P.day && P.day.date === todayStr() && P.day.winsByLvl.stap14 === 2'));
+    b.tik('verderKaart');
+    await wacht();
+    check('testopzet: het potje op stap 14 loopt', b.get('!!session && session.sterkte === 14 && session.S.hist.length === 4'));
+    const voor = verdiendNu(b);
+    await zetEnWacht(b, 'd1h5');
+    await wacht(2000);
+    const v = verschilVerdiend(voor, verdiendNu(b));
+    check('15 XP, en de derde winst van vandaag op stap 14 (' + alsTekst(v) + ')', v.xp === 15 && v.vandaagstap14 === 1 && b.get('P.day.winsByLvl.stap14') === 3);
+  });
 
   await regel('[7.7.6] het profiel telt winsten per stap tussen de merken (c.stap.2 tot en met c.stap.20); de merken volgen uit de tellers die er al waren', async function (check) {
     const o = maakOpslag();
@@ -1102,7 +1138,7 @@ async function orakelFlow() {
 
   await regel('[7.7.7] een potje op stap 14 staat na een zet bewaard onder stap14, met stap 14 en zijn merk als niveau', async function (check) {
     const a = await opentPotje(opslagOpStap(14, ['e2e4', 'e7e5']));
-    check('testopzet: het potje op stap 14 loopt', a.get('!!session && session.stap === 14'));
+    check('testopzet: het potje op stap 14 loopt', a.get('!!session && session.sterkte === 14'));
     await zetEnWacht(a, 'g1f3');
     const d = opgeslagen(a, POTJE), r = d && d.games ? d.games.stap14 : null;
     check('onder stap14 (' + JSON.stringify(r) + ')', !!r && r.stap === 14 && r.level === 2 && r.moves.length === 4);
@@ -1121,7 +1157,7 @@ async function orakelFlow() {
       ['onder 2 met stap 14', opslagMetRecord(2, zetten, { stap: 14 }), 11], ['onder stap14 met stap 15', opslagOpStap(14, zetten, { stap: 15 }), 14],
       ['onder stap14 met stap "14"', opslagOpStap(14, zetten, { stap: '14' }), 14]]) {
       const a = await opentPotje(opslag);
-      check(wat + ': het potje loopt op stap ' + stap + ' (' + a.get('session && session.stap') + ')', opSpeelscherm(a) && a.get('!!session && session.stap === ' + stap));
+      check(wat + ': het potje loopt op stap ' + stap + ' (' + a.get('session && session.sterkte') + ')', opSpeelscherm(a) && a.get('!!session && session.sterkte === ' + stap));
       await zetEnWacht(a, 'g1f3');
       const d = opgeslagen(a, POTJE), r = d && d.games ? d.games[sleutelVan(stap)] : null;
       check(wat + ': daarna bewaard met stap ' + stap + ' (' + JSON.stringify(r) + ')', !!r && r.stap === stap && r.moves.length === 4 &&
@@ -1151,17 +1187,59 @@ async function orakelFlow() {
     const o = opslagOpStap(14, ['e2e4', 'e7e5'], { updated: 1794700009000 });
     opslagOpStap(11, ['d2d4', 'd7d5'], { stap: undefined }, o);
     const a = await opentPotje(o);
-    check('Verder opent het laatst gespeelde, op stap 14', a.get('!!session && session.stap === 14') && zettenVan(a) === JSON.stringify(['e2e4', 'e7e5']));
+    check('Verder opent het laatst gespeelde, op stap 14', a.get('!!session && session.sterkte === 14') && zettenVan(a) === JSON.stringify(['e2e4', 'e7e5']));
     await zetEnWacht(a, 'g1f3');
     a.tik('backBtn');
     await wacht();
     thuisVenstersWeg(a);
     await startPotje(a, 2);
-    check('Turbo opent het potje op stap 11', a.get('!!session && session.stap === 11') && zettenVan(a) === JSON.stringify(['d2d4', 'd7d5']));
+    check('Turbo opent het potje op stap 11', a.get('!!session && session.sterkte === 11') && zettenVan(a) === JSON.stringify(['d2d4', 'd7d5']));
     await zetEnWacht(a, 'c2c4');
     const d = opgeslagen(a, POTJE) || {}, g = d.games || {};
     check('allebei bewaard, elk met zijn eigen zetten (' + JSON.stringify(Object.keys(g)) + ')', !!g.stap14 && !!g['2'] && g.stap14.moves.length === 4 &&
       g.stap14.moves[2] === 'g1f3' && g['2'].moves.length === 4 && g['2'].moves[2] === 'c2c4');
+  });
+  /* een potje op een stap dat leeg wordt, gaat weg op zijn eigen stap: na het einde, met Revanche, met Pauze voor de eerste
+     zet en als alles teruggenomen is */
+  await regel('[7.7.7] met een potje op stap 11 en een op stap 14: Revanche op 14, Pauze voor de eerste zet van dat nieuwe potje en alles terugnemen op 14 laten het potje op 11 staan', async function (check) {
+    const OP_11 = JSON.stringify(['d2d4', 'd7d5']);
+    const metTwee = function (zetten14) { return opslagOpStap(14, zetten14, { updated: 1794700009000 }, opslagOpStap(11, JSON.parse(OP_11), { stap: undefined })); };
+    const potjes = function (a) { return (opgeslagen(a, POTJE) || {}).games || {}; };
+    const elf = function (a) { const g = potjes(a); return g['2'] ? JSON.stringify(g['2'].moves) : 'weg'; };
+    const e = eindeVan('het kind zet mat');
+    const r = await speelEinde(e, { opslag: metTwee(e.zetten) });
+    check('testopzet: het potje op stap 14 laadde en is uit', r.geladen && r.over && r.a.get('session.sterkte === 14'));
+    check('na het einde staat het potje op stap 11 er nog (' + elf(r.a) + ')', elf(r.a) === OP_11);
+    tikTekst(r.a, 'Revanche');
+    await wacht();
+    check('testopzet: een nieuw potje op stap 14', opSpeelscherm(r.a) && r.a.fen() === START_FEN_O && r.a.get('session.sterkte === 14'));
+    check('na Revanche staat het potje op stap 11 er nog (' + elf(r.a) + ')', elf(r.a) === OP_11);
+    r.a.tik('backBtn');
+    await wacht();
+    thuisVenstersWeg(r.a);
+    check('na Pauze voor de eerste zet ook, en op stap 14 staat niets (' + JSON.stringify(Object.keys(potjes(r.a))) + ')', elf(r.a) === OP_11 && !potjes(r.a).stap14);
+    const a = await opentPotje(metTwee(['e2e4', 'e7e5']));
+    check('testopzet: het potje op stap 14 loopt', a.get('!!session && session.sterkte === 14 && session.S.hist.length === 2'));
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('alles teruggenomen op stap 14: dat potje is weg, het potje op stap 11 staat er nog (' + JSON.stringify(Object.keys(potjes(a))) + ')',
+      a.get('session.S.hist.length === 0') && !potjes(a).stap14 && elf(a) === OP_11);
+  });
+  await regel('[7.7.7] lukt bewaren op stap 14 niet meer, dan noemt Pauze de zet van het potje op stap 14, niet die van het potje op stap 11', async function (check) {
+    const o = opslagOpStap(14, ['e2e4', 'e7e5'], { updated: 1794700009000 },
+      opslagOpStap(11, ['d2d4', 'd7d5', 'c2c4', 'e7e6', 'b1c3', 'g8f6'], { stap: undefined }));
+    const schrijf = o.setItem;
+    o.weiger = false;
+    o.setItem = function (k, v) { if (k === POTJE && o.weiger) throw new Error('vol'); return schrijf.call(this, k, v); };
+    const a = await opentPotje(o);
+    check('testopzet: het potje op stap 14 loopt', a.get('!!session && session.sterkte === 14 && session.S.hist.length === 2'));
+    o.weiger = true;
+    await zetEnWacht(a, 'g1f3');
+    check('testopzet: de balk zegt niet bewaard', zichtbaar(a, 'bewaard') && /niet/.test(tekstVan(a, 'bewaard')));
+    a.tik('backBtn');
+    await wacht(500);
+    check('Pauze noemt zet 2, waar het potje op stap 14 bewaard staat (' + toastTekst(a) + ')',
+      toastTekst(a) === 'Niet alles kon ik bewaren. Je kunt later verder bij zet 2.');
   });
 
   await regel('[7.7.8] bij elke zet van Turbo staat in het bewaarde potje hoe hij koos, zoals de engine het zei', async function (check) {
@@ -1247,7 +1325,7 @@ async function orakelFlow() {
       try {
         const a = nieuwKind();
         await startPotje(a, niveau);
-        check('stap ' + stap + ' met merk ' + niveau + ' (' + a.get('session && [session.stap, session.level]') + ')', a.get('!!session && session.stap === ' + stap + ' && session.level === ' + niveau));
+        check('stap ' + stap + ' met merk ' + niveau + ' (' + a.get('session && [session.sterkte, session.level]') + ')', a.get('!!session && session.sterkte === ' + stap + ' && session.level === ' + niveau));
         check('de balk: ' + STAPNAMEN[stap - 1] + ' (' + balkNaam(a) + ')', balkNaam(a) === STAPNAMEN[stap - 1]);
         await zetEnWacht(a, 'e2e4');
         check('Turbo koos met stap ' + stap + ' (' + JSON.stringify(spion.keuzes) + ')', spion.keuzes.length === 1 && spion.keuzes[0].stap === stap &&
@@ -1262,7 +1340,7 @@ async function orakelFlow() {
     check('het afgelopen potje staat niet meer bewaard', opgeslagen(r.a, POTJE) === null);
     tikTekst(r.a, 'Revanche');
     await wacht();
-    check('een nieuw potje op stap 14 (' + balkNaam(r.a) + ')', opSpeelscherm(r.a) && r.a.fen() === START_FEN_O && r.a.get('!!session && session.stap === 14') &&
+    check('een nieuw potje op stap 14 (' + balkNaam(r.a) + ')', opSpeelscherm(r.a) && r.a.fen() === START_FEN_O && r.a.get('!!session && session.sterkte === 14') &&
       balkNaam(r.a) === 'Turbo +3');
     await zetEnWacht(r.a, 'e2e4');
     const p = ((opgeslagen(r.a, POTJE) || {}).games || {}).stap14;
@@ -1281,7 +1359,7 @@ async function orakelFlow() {
       check(wat + ': testopzet, de kaart (' + tekstVan(b, 'verderKaart') + ')', !b.open() && /Potje tegen/.test(tekstVan(b, 'verderKaart')));
       b.tik('verderKaart');
       await wacht();
-      check(wat + ': stap ' + stap + ' (' + b.get('session && session.stap') + ')', opSpeelscherm(b) && b.get('!!session && session.stap === ' + stap) &&
+      check(wat + ': stap ' + stap + ' (' + b.get('session && session.sterkte') + ')', opSpeelscherm(b) && b.get('!!session && session.sterkte === ' + stap) &&
         balkNaam(b) === STAPNAMEN[stap - 1]);
     }
   });
@@ -1301,7 +1379,7 @@ async function orakelFlow() {
         check('de kaart noemt ' + naam, tekstVan(a, 'verderKaart').indexOf('Verder: je potje tegen ' + naam + ' ') === 0);
         a.tik('verderKaart');
         await wacht();
-        check('stap ' + stap + ', in de balk ' + naam + ' (' + a.get('session && session.stap') + ', ' + balkNaam(a) + ')', a.get('!!session && session.stap === ' + stap) && balkNaam(a) === naam);
+        check('stap ' + stap + ', in de balk ' + naam + ' (' + a.get('session && session.sterkte') + ', ' + balkNaam(a) + ')', a.get('!!session && session.sterkte === ' + stap) && balkNaam(a) === naam);
         check('na het openen onveranderd', a.opslag.getItem(POTJE) === ruw);
         a.tik('backBtn');
         await wacht();

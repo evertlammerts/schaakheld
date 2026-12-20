@@ -4870,7 +4870,7 @@ function hoeInPotje(S) {
 /* een potje zonder zet is er nog niet: dan staat er ook niets */
 function potjeInhoud() {
   const S = session.cloud ? session.cloud.realS : session.S;
-  const inhoud = { level: session.level, stap: session.stap, moves: S.hist.map(h => moveKey(h.m)), tips: session.tips,
+  const inhoud = { level: session.level, stap: session.sterkte, moves: S.hist.map(h => moveKey(h.m)), tips: session.tips,
     drawAsked: session.drawAsked == null ? null : session.drawAsked, started: session.started, patXP: session.patXP || 0,
     herhaalGezegd: session.herhaalGezegd == null ? null : session.herhaalGezegd, hoe: hoeInPotje(S) };
   if (session.geteld) inhoud.geteld = { xp: session.geteld.xp };
@@ -4950,7 +4950,7 @@ function pauze() {
   let melding = null;
   if (session && session.kind === 'game' && !session.over) {
     bewaarPotje();
-    const eerder = session.nietBewaard ? leesPotje(session.stap) : null;
+    const eerder = session.nietBewaard ? leesPotje(session.sterkte) : null;
     melding = !session.S.hist.length ? 'Dit potje was nog niet begonnen.' :
       !session.nietBewaard ? '✔ Bewaard. Je kunt later verder bij zet ' + zetNummer(session.S) + '.' :
       eerder && !eerder.kapot ? POTJE_DEELS_BEWAARD(zetNummer(eerder.S)) : POTJE_NIET_BEWAARD;
@@ -6827,12 +6827,13 @@ function stapXP(stap) {
   const merk = Math.min(merkVan(stap), 2), van = MERK_STAP[merk], tot = MERK_STAP[merk + 1];
   return Math.round((WIN_XP[merk] + (WIN_XP[merk + 1] - WIN_XP[merk]) * (stap - van) / (tot - van)) / 5) * 5;
 }
-function gameWinXP(stap) {
+function winstenVandaagVanaf(stap) {
   ensureDay();
-  let vandaag = 0;
-  for (let s = stap; s <= TURBO_STAPPEN.length; s++) vandaag += +P.day.winsByLvl[sterkteSleutel(s)] || 0;
-  return vandaag >= 2 ? TIRED_XP : stapXP(stap);
+  let n = 0;
+  for (let s = stap; s <= TURBO_STAPPEN.length; s++) n += +P.day.winsByLvl[sterkteSleutel(s)] || 0;
+  return n;
 }
+function gameWinXP(stap) { return winstenVandaagVanaf(stap) >= 2 ? TIRED_XP : stapXP(stap); }
 
 /* Eén potje per stap: een knop met een potje gaat verder, een knop zonder begint er een. Nooit een vraag: een nieuw
    potje op een stap met een potje komt alleen na het einde, met Revanche. De drie knoppen zijn de merken. */
@@ -6864,7 +6865,9 @@ function startGameFlow() {
 
 function startGame(stap, bewaard) {
   gezien();
-  session = { kind: 'game', S: bewaard ? bewaard.S : newGame(), stap, level: merkVan(stap), tips: bewaard ? bewaard.r.tips : 3, over: false,
+  /* de stap van het potje heet in de sessie sterkte: session.stap is de teller waarmee later() de timers van een eerdere
+     taak laat vallen */
+  session = { kind: 'game', S: bewaard ? bewaard.S : newGame(), sterkte: stap, level: merkVan(stap), tips: bewaard ? bewaard.r.tips : 3, over: false,
     pending: null, drawAsked: bewaard ? bewaard.r.drawAsked : null, started: bewaard ? bewaard.r.started : Date.now(),
     patXP: bewaard ? bewaard.r.patXP || 0 : 0, herhaalGezegd: bewaard ? bewaard.r.herhaalGezegd : null,
     geteld: bewaard ? bewaard.r.geteld || null : null, hoe: bewaard && bewaard.r.hoe ? bewaard.r.hoe.slice() : [] };
@@ -7140,7 +7143,7 @@ function cloudMoveDone() {
 
 function cloudTurbo() {
   if (!session || !session.cloud || session.cloud.over || BD.mode !== 'cloud') return;
-  const m = turboZet(session.S, session.stap);
+  const m = turboZet(session.S, session.sterkte);
   if (!m) return;
   BD.mode = 'off';
   say('Dit zou ík hier doen! 🐢 Kijk maar.');
@@ -7500,7 +7503,7 @@ function turboTurn() {
   later(() => {
     if (!session || session.kind !== 'game' || session.over) return;
     bewaarMoment(S);
-    const keuze = {}, m = turboZet(S, session.stap, undefined, undefined, keuze);
+    const keuze = {}, m = turboZet(S, session.sterkte, undefined, undefined, keuze);
     if (!m) { const st = gameStatus(S); if (st.over) endGame(st); return; }
     session.turboHoe = keuze.hoe || null;
     if (voorspelVraag(S, m)) { session.laatsteVraag = S.full; askPredict(m); }
@@ -8034,13 +8037,15 @@ function telTurboEinde(st) {
     if (session.level === 2) bump('c.winsL2', 1);
     if (session.level === 3) bump('c.winsL3', 1);
     /* een winst op een merk staat al in de tellers hierboven; een stap ertussen krijgt een eigen teller */
-    if (session.stap !== MERK_STAP[session.level]) bump('c.stap.' + session.stap, 1);
+    if (session.sterkte !== MERK_STAP[session.level]) bump('c.stap.' + session.sterkte, 1);
     ensureDay();
-    xp = gameWinXP(session.stap);
-    /* Turbo die moe is, zegt dat in de strook: op de kaart past het niet meer naast het moment en de trofeeën */
+    xp = gameWinXP(session.sterkte);
+    /* Turbo die moe is, zegt dat in de strook: op de kaart past het niet meer naast het moment en de trofeeën. Een
+       sterkere stap speelt alleen vol uit zolang de sterkste dat doet, want elke stap telt de winsten op de sterkste mee */
+    const sterkerVol = session.sterkte < TURBO_STAPPEN.length && winstenVandaagVanaf(TURBO_STAPPEN.length) < 2;
     if (xp === TIRED_XP) moe = 'Ik ben moe van al dat verliezen. Vandaag krijg je voor deze Turbo nog ' + TIRED_XP + ' XP per winst.' +
-      (session.stap < TURBO_STAPPEN.length ? ' Probeer een sterkere Turbo!' : '');
-    const dag = sterkteSleutel(session.stap);
+      (sterkerVol ? ' Probeer een sterkere Turbo!' : '');
+    const dag = sterkteSleutel(session.sterkte);
     P.day.winsByLvl[dag] = (+P.day.winsByLvl[dag] || 0) + 1;
     bumpWeek('wins' + session.level, 1);
   } else xp = st.result === 'b' ? 15 : 30;
@@ -8053,7 +8058,7 @@ function endGame(st, stil) {
      of een laat relay-bericht mag geen tweede einde inluiden */
   if (!session || session.kind !== 'game' || session.over) return;
   session.over = true;
-  if (!session.online) wisPotje(session.stap);
+  if (!session.online) wisPotje(session.sterkte);
   BD.mode = 'off';
   /* opgeven kan terwijl de voorspelvraag openstaat */
   session.pending = null;
@@ -8123,7 +8128,7 @@ function endGame(st, stil) {
   if (stil) return;
   const xpRegel = eerder ? '<p>Dit potje telde de eerste keer al.' + (eerder.xp ? ' Die ' + eerder.xp + '\u00a0XP heb je nog!' : '') + '</p>' :
     tel ? '<p class="ek-xp">+' + tel.xp + '\u00a0XP</p>' : '<p>Dit potje telt niet mee: het was korter dan tien zetten.</p>';
-  const stap = session.stap, km = sleutelMoment(session.S), mt = momentTekst(km);
+  const stap = session.sterkte, km = sleutelMoment(session.S), mt = momentTekst(km);
   later(() => {
     say((tel && tel.moe) || h);
     toonEindkaart('<div class="ek-turbo">🐢</div><h2>' + h + '</h2><p>' + p + '</p>' +
