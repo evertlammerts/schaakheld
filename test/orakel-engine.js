@@ -1586,6 +1586,12 @@
       check(reden + ': het bord blijft zoals het was', E.toFEN(S) === voor);
     }
   });
+  regel('[7.4.15] ook een andere zet dan de gespeelde waarna het potje in remise is, heeft de score 0 en geen lijn erna', function (check) {
+    if (!bestaat(check)) return;
+    /* Lxb2 laat een loper tegen een kale koning over; Ke3 laat de pion promoveren */
+    const S = E.parseFEN('8/8/7k/4B3/8/8/1p3K2/8 w - - 0 1'), r = E.moveCost(S, zet(S, 'f2e3'));
+    check('de beste zet Lxb2 is remise: score 0, geen lijn (' + r.b + ' ' + r.s + ' ' + r.lb.join(' ') + ')', r.b === 'e5b2' && r.s === 0 && r.lb.length === 0 && r.einde.b === 'materiaal');
+  });
 
   /* 7.2: de les van een potje */
 
