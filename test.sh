@@ -9,6 +9,8 @@
 #   node test/test-engine.js
 set -e
 cd "$(dirname "$0")"
+# De suites lezen index.html en sw.js: zonder eerst te bouwen testen ze de vorige build, niet de wijziging.
+./build.sh
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 if [ ! -x "$JSC" ]; then
   echo "jsc niet gevonden op $JSC" >&2

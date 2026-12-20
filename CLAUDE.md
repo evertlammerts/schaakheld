@@ -154,7 +154,8 @@ README.md voor de spelvormen en de opbouw.
 
 ## Testen
 
-- `./test.sh` draait alles en faalt als een suite rood is of afbreekt (een
+- `./test.sh` bouwt eerst de app uit `src/` (de suites lezen `index.html`
+  en `sw.js`), draait dan alles en faalt als een suite rood is of afbreekt (een
   fout in een async-blok komt als `ASYNC EXCEPTION` in de uitvoer): de
   engine-tests, de flowtests en de tests met twee apparaten onder jsc, de
   PWA-checks, de woordlijst, de compatibiliteitspoort (node), de
