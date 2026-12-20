@@ -182,8 +182,14 @@ iOS mag die opslag leegmaken, als de telefoon vol raakt of de app lang niet
 open was. Daarom houdt de app zelf een kopie bij van alles wat de pagina
 bewaart (`ios/App/Kopie.swift`), en zet hij die terug als de opslag leeg is.
 Is de telefoon helemaal vol, dan blijft de kopie staan zoals ze was.
-De opslag en de kopie gaan niet mee in een reservekopie van de telefoon: op
-een nieuwe telefoon begint een kind opnieuw.
+
+De kopie gaat mee in een reservekopie van de telefoon. Op een nieuwe telefoon
+die daarmee wordt ingesteld, gaat een kind dus verder waar het was. Die
+telefoon telt onder een eigen id en met een eigen merk per vriend: anders raakt
+er XP kwijt, of telt een potje dubbel, als de oude telefoon ook nog speelt. Aan
+het bestand `toestel`, dat niet meegaat, en de id die iOS per telefoon geeft,
+ziet de app dat ze op een andere telefoon staat. In de kopie staan ook de
+geheimen van vriendschappen en van het koppelen.
 
 ## Techniek
 
