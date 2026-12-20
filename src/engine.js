@@ -1902,30 +1902,61 @@ function moveCost(S, m, nodes) {
 /* een zet is een les vanaf 2,00, en een topzet kost hoogstens 0,50 */
 const LES_MIN = 200, LES_TOP = 50;
 /* De zetten van het kind die een les zijn, de duurste eerst en bij gelijke kosten de vroegste. zetten is een lijst van
-   {ply, r}, r de uitkomst van moveCost of wat ervan bewaard is: de kosten komen uit s en e. */
+   {ply, r}, r de uitkomst van moveCost of wat ervan bewaard is: de kosten komen uit s en e. Een zet in een stelling die
+   niet open is, kost met beide scores afgekapt hoogstens 1,00 en haalt de drempel dus nooit. */
 function rankLessons(zetten) {
   return zetten.filter(x => x && x.r && typeof x.r.s === 'number' && typeof x.r.e === 'number')
-    .map(x => ({ x, k: lessonCost(x.r.s, x.r.e) }))
-    .filter(y => y.k.open && y.k.cost >= LES_MIN)
-    .sort((a, b) => b.k.cost - a.k.cost || a.x.ply - b.x.ply)
+    .map(x => ({ x, cost: lessonCost(x.r.s, x.r.e).cost }))
+    .filter(y => y.cost >= LES_MIN)
+    .sort((a, b) => b.cost - a.cost || a.x.ply - b.x.ply)
     .map(y => y.x);
 }
 const REMISE = ['pat', 'herhaling', '50', 'materiaal'];
-/* Wint de truc van zet lz[0] in de lijn: wordt later een stuk geslagen op een veld waar de truc op mikte? Daar staan stukken
-   van het kind, dus alleen Turbo slaat daar. S staat voor lz[0]. */
-function trucWint(S, info, lz) {
-  if (!isPattern(info)) return false;
-  const doelen = info.fork.concat(info.discovered.map(x => x.target));
-  for (const x of [info.pin, info.skewer]) if (x) doelen.push(x.front, x.back);
-  let n = 0, wint = false;
-  for (const k of lz) {
-    const x = legalMoves(S).find(y => moveKey(y) === k);
-    if (isCapture(S, x) && doelen.includes(slagVeld(S, x))) wint = true;
+/* De truc van zet a = lz[0] die in de lijn wint, of null. Hij wint als Turbo later slaat met het stuk van de truc, terwijl
+   dat nog staat, op een stuk waar de truc op mikte; bij een penning mag ook een ander stuk het voorste stuk slaan. Stukken
+   worden gevolgd als ze verzetten. Met de naam van de truc, het stuk van Turbo (bij een aftrekaanval het stuk dat vrijkwam)
+   en de stukken waar hij op mikte: bij een vork de twee die hij aanviel, het geslagen stuk erbij; bij een penning en een
+   spies het voorste en het achterste; bij een aftrekaanval het doel. Past een slag bij twee trucs, dan telt de eerste van
+   vork, penning, spies en aftrekaanval. S staat voor a. */
+function trucWint(S, a, lz) {
+  const info = patternsAfterMove(S, a);
+  makeMove(S, a);
+  const doel = sq => ({ sq, naam: NAME_NL[S.board[sq].toLowerCase()], waarde: VAL[S.board[sq].toLowerCase()] });
+  /* meer waard in de punten van de kinderen: een paard tegen een loper is geen vork, penning of spies */
+  const pt = sq => TABEL[S.board[sq].toLowerCase()], kid = S.turn;
+  const vork = info.fork.filter(sq => pt(sq) > pt(a.to) || findAttacker(S, sq, kid) < 0);
+  const trucs = [];
+  if (vork.length >= 2) trucs.push({ truc: 'vork', stuk: a.to, doelen: vork.map(doel) });
+  if (info.pin && pt(info.pin.back) > pt(info.pin.front)) trucs.push({ truc: 'penning', stuk: a.to, doelen: [doel(info.pin.front), doel(info.pin.back)] });
+  if (info.skewer && pt(info.skewer.front) > pt(info.skewer.back)) trucs.push({ truc: 'spies', stuk: a.to, doelen: [doel(info.skewer.front), doel(info.skewer.back)] });
+  for (const x of info.discovered) trucs.push({ truc: 'aftrekaanval', stuk: x.from, doelen: [doel(x.target)] });
+  for (const t of trucs) { t.stukTurbo = NAME_NL[S.board[t.stuk].toLowerCase()]; t.voor = t.truc === 'penning' ? t.doelen[0] : null; }
+  let n = 1, wint = null, raak = null;
+  for (let i = 1; i < lz.length && !wint; i++) {
+    const x = legalMoves(S).find(y => moveKey(y) === lz[i]), q = isCapture(S, x) ? slagVeld(S, x) : -1;
+    for (const t of trucs) {
+      if (t.stuk < 0) continue;
+      const d = t.doelen.find(y => y.sq === q);
+      if (i % 2 === 0) {
+        if (d && (x.from === t.stuk || d === t.voor) && !wint) { wint = t; raak = d; }
+        if (x.from === t.stuk) t.stuk = x.to;
+        if (d) d.sq = -1;
+      } else {
+        if (q === t.stuk) t.stuk = -1;
+        for (const y of t.doelen) if (y.sq === x.from) y.sq = x.to;
+      }
+    }
     makeMove(S, x);
     n++;
   }
   for (let i = 0; i < n; i++) unmakeMove(S);
-  return wint;
+  if (!wint) return null;
+  let doelen = wint.doelen;
+  if (wint.truc === 'vork') {
+    const ander = doelen.filter(y => y !== raak).reduce((p, y) => y.waarde > p.waarde ? y : p);
+    doelen = [raak, ander].sort((p, y) => y.waarde - p.waarde);
+  }
+  return { truc: wint.truc, stukTurbo: wint.stukTurbo, doelen: doelen.map(y => y.naam) };
 }
 /* Wat voor les zet m van wie aan zet is, uit de stelling S ervoor en r = moveCost(S, m). De eerste soort die past: mat
    (Turbo zet mat in de lijn na de zet), remise, gemist met mat, een verlies (ruil, hang, slag, truc of verlies), een
@@ -1953,15 +1984,21 @@ function lessonKind(S, m, r) {
     const ruilVerlies = t => voor - (pointsOf(S) * kant - seeSquare(S, t, TABEL));
     let uit = null, hang = -1, stuk = {};
     if (isCapture(S, a)) {
-      const t = slagVeld(S, a), p = S.board[t].toLowerCase(), gedekt = findAttacker(S, t, kid) >= 0, ruil = ruilVerlies(t);
+      const t = slagVeld(S, a), p = S.board[t].toLowerCase(), ruil = ruilVerlies(t);
       stuk = { sq: alg(t), piece: NAME_NL[p], points: POINTS[p] };
+      /* gedekt is wat het kind kan: na de slag terugslaan met een zet die mag; een stuk dat aan zijn koning vastzit, dekt
+         niets, en een lijn door het slaande stuk heen dekt wel */
+      makeMove(S, a);
+      const gedekt = legalMoves(S).some(x => x.to === a.to);
+      unmakeMove(S);
       /* "na het terugslaan was je X kwijt" klopt alleen als de ruil het hele verlies is; een stuk dat niemand dekte, is
          de les als het minstens de helft van het verlies is, anders is wat erna komt de les */
       if (sloeg && a.to === m.to && ruil === v * 100) uit = les('ruil', Object.assign({ sq: alg(m.to) }, verlies));
       else if (!gedekt && 2 * ruil >= v * 100) hang = t;
       else if (ruil === v * 100) uit = les('slag', Object.assign({ by: NAME_NL[S.board[a.from].toLowerCase()] }, verlies, stuk));
     }
-    if (!uit && hang < 0 && trucWint(S, patternsAfterMove(S, a), lz)) uit = les('truc', Object.assign({}, verlies, stuk));
+    const truc = !uit && hang < 0 ? trucWint(S, a, lz) : null;
+    if (truc) uit = les('truc', Object.assign(truc, verlies, stuk));
     unmakeMove(S);
     if (hang >= 0) {
       /* genomen waar het zelf heen ging: geen dekking van dat veld ging weg */
