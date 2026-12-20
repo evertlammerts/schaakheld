@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -2286,6 +2286,131 @@ for (const [W, H] of KLEIN) {
         const a = JSON.stringify(beelden.zonder[wat]), b = JSON.stringify(beelden.met[wat]);
         check(n, wat + ': met en zonder kosten hetzelfde' + (a === b ? '' : ' (' + a + ' / ' + b + ')'), a === b);
       }` });
+}
+
+/* Terugkijken na een potje tegen Turbo: het bord blijft staan als het terugkijken opengaat en bij elke stap, de knoppen staan
+   in beeld, minstens 44 hoog en breed en met hun tekst heel, de grafiek blijft in de balk bij 20 en bij 200 halve zetten, de
+   langste zinnen passen in de strook, en niets scrolt. De twintig halve zetten hebben slagen van beide kanten. */
+const SLAGEN_20 = ['e2e4', 'd7d5', 'a2a3', 'd5e4', 'b1c3', 'g8f6', 'd2d3', 'e4d3', 'f1d3', 'd8d3', 'c2d3', 'e7e5',
+  'c1g5', 'f8a3', 'a1a3', 'b8c6', 'g5f6', 'g7f6', 'c3d5', 'h8g8'];
+const ZETTEN_200 = `(() => { let z = 11; const r = n => { z = (z * 16807) % 2147483647; return z % n; };
+  const S = newGame(), uit = [], eindigt = m => { makeMove(S, m); const o = gameStatus(S).over; unmakeMove(S); return o; };
+  while (uit.length < 200) {
+    const ms = legalMoves(S).filter(m => !eindigt(m)); if (!ms.length) break;
+    const m = ms[r(ms.length)]; makeMove(S, m); uit.push(moveKey(m));
+  }
+  return uit; })()`;
+const LANGSTE_KIJKZINNEN = ['Zet 250, jouw zet: <b>Pion b7 → a8, slaat toren, promotie</b>. Bij dit potje keek ik nog niet mee.',
+  'Zet 250, jouw zet: <b>lange rokade (O-O-O)</b>. Bij dit potje keek ik nog niet mee.',
+  'Zet 250, mijn zet: <b>Pion b2 → a1, slaat toren, promotie</b>.',
+  'Zet 250: er was een zet die 13 punten beter was.', 'Zet 250: hier had je een betere zet.'];
+for (const [W, H] of KLEIN.concat([[1024, 748]])) {
+  const n = '[7.11.12] ' + W + 'x' + H + ': terugkijken: het bord blijft staan, de knoppen staan in beeld en zijn minstens 44 hoog en breed, de grafiek blijft in de balk onder de naam en vrij van ⋯ bij 0, 20 en 200 halve zetten, zonder vakje zonder maat, de langste zinnen passen, en niets scrolt';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      const scrolt = () => page.evaluate(() => { const p = document.getElementById('play');
+        return p.scrollHeight > p.clientHeight + 0.5 || document.scrollingElement.scrollHeight > innerHeight + 0.5; });
+      const strookPast = () => page.evaluate(() => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5; });
+      const knoppen = () => page.evaluate(() => [...document.querySelectorAll('#actionRow .btn')].filter(b => b.getClientRects().length).map(b => {
+        const r = b.getBoundingClientRect();
+        return { t: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1 }; }));
+      const tik = t => page.locator('#actionRow .btn', { hasText: t }).first().click({ timeout: 3000 });
+      const grafiek = () => page.evaluate(() => {
+        const g = document.getElementById('grafiek'), balk = document.querySelector('.play-bar');
+        const r = e => { const x = e.getBoundingClientRect(); return { top: x.top, bottom: x.bottom, left: x.left, right: x.right, w: x.width, h: x.height }; };
+        const naam = document.getElementById('modeTitle'), nr = r(naam), boven = document.elementFromPoint((nr.left + nr.right) / 2, (nr.top + nr.bottom) / 2);
+        return { g: g.getClientRects().length ? r(g) : null, balk: r(balk), kolommen: [...g.querySelectorAll('.gk-k')].map(r), anders: [...g.querySelectorAll('.gk-stip, .gk-lijn')].map(r),
+          gekleurd: [...g.querySelectorAll('.gk-k.voor, .gk-k.achter')].map(r), naam: nr, naamTekst: naam.textContent, naamBoven: boven === naam || naam.contains(boven),
+          meer: r(document.getElementById('meerBtn')), verschil: document.getElementById('verschil').getClientRects().length > 0,
+          voor: [...g.querySelectorAll('.gk-k.voor')].map(k => getComputedStyle(k).backgroundColor),
+          achter: [...g.querySelectorAll('.gk-k.achter')].map(k => getComputedStyle(k).backgroundColor) }; });
+      const in_ = (a, b) => a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5 && a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
+      /* de balk bij het terugkijken: de naam heel in beeld en boven de grafiek, de grafiek en wat erin staat vrij van ⋯ (in de
+         zijkolom staat ⋯ een rij hoger), en niets zonder maat; een kolom van een gelijke stand is plat */
+      const balkKlopt = (m, g) => {
+        check(n, m + 'de naam staat heel in beeld, boven de grafiek en door niets bedekt (' + g.naamTekst + ')', !!g.g && g.naam.w > 0 && g.naam.h >= 10 &&
+          in_(g.naam, g.balk) && g.naam.bottom <= g.g.top + 0.5 && g.naamBoven && g.naamTekst.length > 0);
+        const vrij = x => g.meer.left - x.right >= 1 || x.left - g.meer.right >= 1 || x.top - g.meer.bottom >= 1 || g.meer.top - x.bottom >= 1;
+        check(n, m + 'de grafiek, de stippen en de lijn raken ⋯ niet', !!g.g && [g.g].concat(g.anders, g.kolommen).every(vrij));
+        check(n, m + 'geen vakje zonder maat: de grafiek minstens 16 hoog, elke kolom breed, elke gekleurde kolom hoog, de stippen en de lijn', !!g.g && g.g.w > 0 && g.g.h >= 16 &&
+          g.kolommen.every(k => k.w > 0) && g.gekleurd.every(k => k.h > 0) && g.anders.every(k => k.w > 0 && k.h > 0));
+      };
+      await vers(${W}, ${H});
+      await startPotje();
+      const voor0 = await rect('#board');
+      await page.evaluate(() => endGame({ over: true, result: 'b', reason: 'opgave' }));
+      await page.waitForTimeout(1600);
+      await klikTekst(/Bekijk het bord/);
+      await page.waitForTimeout(300);
+      await foto('7.11.12-${W}x${H}-0');
+      const m0 = 'zonder halve zet: ', rij0 = await knoppen(), g0 = await grafiek();
+      check(n, m0 + 'het bord bleef staan, en onder het bord ◀ ▶ Uitslag (' + rij0.map(x => x.t).join(' | ') + ')', gelijk(voor0, await rect('#board')) &&
+        rij0.map(x => x.t).join('|') === '◀|▶|Uitslag');
+      for (const x of rij0) check(n, m0 + x.t + ' in beeld, minstens 44 hoog en breed, en de tekst past', binnen(x, ${W}, ${H}) && x.h >= 44 && x.w >= 44 && x.past);
+      check(n, m0 + 'een lege grafiek in de balk', !!g0.g && in_(g0.g, g0.balk) && g0.kolommen.length === 0 && g0.anders.length === 0 && !g0.verschil);
+      balkKlopt(m0, g0);
+      check(n, m0 + 'niets scrolt en de strook past', !(await scrolt()) && await strookPast());
+      await tik('Uitslag');
+      await page.waitForTimeout(300);
+      check(n, m0 + 'Uitslag: de kaart is terug', await page.evaluate(() => !!document.getElementById('eindkaart').getClientRects().length));
+      for (const lengte of [20, 200]) {
+        await vers(${W}, ${H});
+        const zetten = lengte === 20 ? ${JSON.stringify(SLAGEN_20)} : await page.evaluate(${JSON.stringify(ZETTEN_200)});
+        check(n, 'testopzet: een potje van ' + lengte + ' halve zetten (' + zetten.length + ')', zetten.length === lengte);
+        await startPotje();
+        const voor = await rect('#board');
+        await page.evaluate(zetten => { const S = session.S;
+          for (const k of zetten) makeMove(S, legalMoves(S).find(x => moveKey(x) === k));
+          for (const p of [4, 8, 12]) session.kosten[p] = { s: 300, e: 0, punten: { verschil: 13 } };
+          nieuweStand(S); renderBoard();
+          endGame({ over: true, result: 'b', reason: 'opgave' }); }, zetten);
+        await page.waitForTimeout(1600);
+        await klikTekst(/Bekijk het bord/);
+        await page.waitForTimeout(300);
+        await foto('7.11.12-${W}x${H}-' + lengte);
+        const m = lengte + ' halve zetten: ';
+        check(n, m + 'de kaart ligt opzij', await page.evaluate(() => !document.getElementById('eindkaart').getClientRects().length));
+        check(n, m + 'het bord bleef staan toen het terugkijken opende', gelijk(voor, await rect('#board')));
+        const rij = await knoppen();
+        check(n, m + 'onder het bord ◀ ▶ ⏭ Stip Uitslag (' + rij.map(x => x.t).join(' | ') + ')', rij.map(x => x.t).join('|') === '◀|▶|⏭ Stip|Uitslag');
+        for (const x of rij) check(n, m + x.t + ' in beeld, minstens 44 hoog en breed, en de tekst past (' + Math.round(x.w) + 'x' + Math.round(x.h) + ')',
+          binnen(x, ${W}, ${H}) && x.h >= 44 && x.w >= 44 && x.past);
+        const g = await grafiek();
+        check(n, m + 'de grafiek staat in de balk, het puntenverschil niet', !!g.g && in_(g.g, g.balk) && !g.verschil);
+        check(n, m + 'elke kolom in de grafiek (' + g.kolommen.length + ')', g.kolommen.length === lengte && !!g.g && g.kolommen.every(k => in_(k, g.g)));
+        check(n, m + 'de stippen en de lijn in de balk', g.anders.length === 4 && g.anders.every(k => in_(k, g.balk)));
+        balkKlopt(m, g);
+        check(n, m + 'groen als het kind voor staat en koraal eronder (' + g.voor[0] + ', ' + g.achter[0] + ')', g.voor.length > 0 && g.achter.length > 0 &&
+          g.voor.every(c => c === 'rgb(70, 180, 102)') && g.achter.every(c => c === 'rgb(255, 111, 89)'));
+        check(n, m + 'niets scrolt en de strook past', !(await scrolt()) && await strookPast());
+        const fout = [];
+        for (let i = 0; i < 19; i++) {
+          await tik('◀');
+          if (!gelijk(voor, await rect('#board')) || !(await strookPast()) || await scrolt()) fout.push(i);
+        }
+        await tik('⏭ Stip');
+        if (!gelijk(voor, await rect('#board')) || !(await strookPast()) || await scrolt()) fout.push('stip');
+        await tik('▶');
+        if (!gelijk(voor, await rect('#board')) || !(await strookPast()) || await scrolt()) fout.push('▶');
+        await foto('7.11.12-${W}x${H}-' + lengte + '-stap');
+        check(n, m + 'bij elke stap blijft het bord staan, past de zin en scrolt niets (' + fout.join(', ') + ')', !fout.length);
+        check(n, m + 'na het stappen staan de knoppen nog in beeld', (await knoppen()).every(x => binnen(x, ${W}, ${H}) && x.h >= 44 && x.w >= 44));
+        const g2 = await grafiek();
+        check(n, m + 'de grafiek staat nog in de balk', !!g2.g && in_(g2.g, g2.balk) && g2.anders.every(k => in_(k, g2.balk)));
+        balkKlopt(m + 'na het stappen: ', g2);
+        await tik('Uitslag');
+        await page.waitForTimeout(300);
+        check(n, m + 'Uitslag: de kaart is terug en het bord staat op zijn plek', await page.evaluate(() => !!document.getElementById('eindkaart').getClientRects().length) &&
+          gelijk(voor, await rect('#board')) && !(await scrolt()));
+      }
+      await klikTekst(/Bekijk het bord/);
+      await page.waitForTimeout(200);
+      const lang = await page.evaluate(zinnen => {
+        const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return zinnen.map(p => { say(p); return { p, past: st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; });
+      }, ${JSON.stringify(LANGSTE_KIJKZINNEN)});
+      for (const x of lang) check(n, 'past heel in de strook: ' + x.p, x.past);` });
 }
 
 function draai(geval) {

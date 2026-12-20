@@ -32,7 +32,8 @@ geladen is.
   profiel van de vorige release en van nu laden.
 - `orakel-flow.js`: één apparaat. Bewaren en hervatten, de afgelopen
   potjes tegen Turbo die het apparaat bewaart en de voorraad met de
-  stellingen van hun gemarkeerde zetten, het speelscherm, Thuis en
+  stellingen van hun gemarkeerde zetten, terugkijken op een afgelopen
+  potje, het speelscherm, Thuis en
   de kaart Verder, het weekdoel, Ik en de instellingen, en de schermen
   voor vrienden zonder vriend erbij.
 - `orakel-flow-5.js`: de schaakinhoud zoals een kind hem ziet. De

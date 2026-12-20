@@ -625,6 +625,16 @@
   .tegen-sub #verschil.knopje::before { content: none; }
   .tegen-sub #verschil.knopje::after { content: '›'; }
   .tegen-sub > span:not(:empty):not(.hidden) ~ #verschil.knopje { margin-left: 6px; }
+  .tegen-sub #verschil.hidden { display: none; }
+  /* bij het terugkijken staat onder de naam een grafiek van wie er voor stond, op de plek van het puntenverschil */
+  .grafiek { position: relative; align-self: stretch; flex: none; height: calc(var(--bar-h) - 22px); border-radius: 4px; background: var(--track); }
+  .grafiek.hidden { display: none; }
+  .grafiek::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid rgba(23, 69, 111, .3); }
+  .grafiek i { position: absolute; }
+  .grafiek .voor { background: var(--leaf); }
+  .grafiek .achter { background: var(--coral); }
+  .grafiek .gk-lijn { top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+  .grafiek .gk-stip { top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 0 1.5px var(--ink); }
   .meer-btn {
     flex: none; width: 44px; height: 44px; border: 1.5px solid rgba(23, 69, 111, .25); border-radius: 50%;
     background: var(--surface); font-size: 20px; font-weight: 700; cursor: pointer;
@@ -728,6 +738,10 @@
   @media (max-height: 659px) and (orientation: portrait) { .play-bottom { gap: 6px; padding-bottom: 6px; } }
   .play-bottom .action-row { margin-top: auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
   .play-bottom .action-row .btn { min-height: 48px; padding: 0 10px; white-space: nowrap; }
+  /* bij het terugkijken: de pijltjes smaller dan Stip en de laatste knop, maar ook in de smalle zijkolom 44 breed */
+  .play-bottom .action-row .btn.pijl { grid-column: span 2; }
+  .play-bottom .action-row .btn.breed { grid-column: span 3; }
+
   .play-bottom .action-row .btn.dubbel { grid-column: span 2; }
   .play-bottom #optionsBox { order: -1; }
   /* de zin die de opdracht uitlegt, een hint of een poging: onder het bord, boven de knoppen */
@@ -1102,6 +1116,7 @@
         <button id="materiaal" class="tegen" type="button">
           <span id="modeTitle" class="tegen-naam"></span>
           <span class="tegen-sub"><span id="roundChip"></span><span id="drillStars" class="hidden"></span><span id="bewaard" class="bewaard hidden">✔ bewaard</span><span id="verschil"></span></span>
+          <span id="grafiek" class="grafiek hidden" aria-hidden="true"></span>
         </button>
         <button id="meerBtn" class="meer-btn" aria-label="Meer: remise, opgeven, puntenwijzer">⋯</button>
       </div>
