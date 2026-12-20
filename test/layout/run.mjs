@@ -1001,12 +1001,12 @@ for (const [W, H] of [[375, 553], [360, 640], [375, 647]]) {
       }` });
 }
 
-/* de eindkaart van een potje dat al telde: in plaats van de XP de langste zin die daar kan staan (een merk van drie
-   cijfers), met de knop naar het moment, drie nieuwe trofeeën en een level */
+/* de eindkaart van een potje dat al telde: in plaats van de XP de langste zin die daar kan staan (het grootste merk dat
+   te lezen is, 999 XP), met de knop naar het moment, drie nieuwe trofeeën en een level */
 for (const [W, H] of [[375, 553], [360, 640], [375, 647]]) {
   const n = '[7.5.4] ' + W + 'x' + H + ': de eindkaart van een potje dat al telde past: de uitslag, de knop naar het moment, de zin dat het potje al telde, trofeeën en beide knoppen in beeld';
   const potje = JSON.stringify({ v: 2, games: { 3: { level: 3, moves: ['e2e4', 'f7f6', 'd2d4', 'g7g5'], tips: 3, drawAsked: null,
-    started: Date.now() - 600000, updated: Date.now() - 60000, patXP: 0, herhaalGezegd: null, geteld: { xp: 180 } } } });
+    started: Date.now() - 600000, updated: Date.now() - 60000, patXP: 0, herhaalGezegd: null, geteld: { xp: 999 } } } });
   GEVALLEN.push({ regels: [n], code: `
       const n = ${JSON.stringify(n)};
       const rustig = JSON.parse(DOC);
@@ -1033,7 +1033,7 @@ for (const [W, H] of [[375, 553], [360, 640], [375, 647]]) {
         return { sh: e.scrollHeight, ch: e.clientHeight, kaart: r(e), titel: r(e.querySelector('h2')), knoppen: [...e.querySelectorAll('.ek-btns .btn')].map(r),
           leer: leer ? r(leer) : null, zin: zin ? r(zin) : null, zinTekst: zin ? zin.textContent : '', trofeeen: e.querySelectorAll('.ek-badge').length }; });
       check(n, 'testopzet: de eindkaart met vier dingen erop en de knop', !!k && k.trofeeen === 4 && !!k.leer);
-      check(n, 'de zin dat het potje al telde (' + (k ? k.zinTekst : '') + ')', !!k && /^Dit potje telde de eerste keer al\\. Die 180\\sXP heb je nog!$/.test(k.zinTekst));
+      check(n, 'de zin dat het potje al telde (' + (k ? k.zinTekst : '') + ')', !!k && /^Dit potje telde de eerste keer al\\. Die 999\\sXP heb je nog!$/.test(k.zinTekst));
       if (k) {
         const binnenKaart = x => !!x && x.top >= k.kaart.top - 0.5 && x.bottom <= k.kaart.bottom + 0.5;
         check(n, 'niets scrolt in de kaart (' + k.sh + ' in ' + k.ch + ')', k.sh <= k.ch + 1);
