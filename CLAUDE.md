@@ -136,6 +136,16 @@ README.md voor de spelvormen en de opbouw.
   "een potje in de kamer door al zijn gebeurtenissen" en "een potje op de
   staat door al zijn gebeurtenissen" in `test/orakel-twee-6.js` lezen elke
   sleutel van `MP` en falen op een veld zonder plek.
+- Na het einde van een potje tegen Turbo staat het potje niet meer bewaard.
+  Zolang de eindkaart er ligt, staat Zet terug naast Bekijk het bord (niet
+  als de kaart opzij ligt, niet in de stappen van de les, nooit na een potje
+  met een ander kind). Het neemt terug tot het kind weer aan zet is: twee
+  halve zetten als Turbo de laatste deed, anders een. Het potje loopt dan
+  verder en staat weer bewaard met zijn merk, dus een volgend einde telt
+  niet nog eens. Een herlading terwijl de kaart er ligt, sluit de kaart en
+  neemt Zet terug mee; dat is gewild. Zet terug tijdens en na het potje
+  delen `neemTerug`, en alleen `eindActies` bouwt de rij onder het bord na
+  het einde.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
   tellerpaden en velden komen erbij, oude blijven staan, en elke verandering
   aan wat bewaard wordt krijgt een migratie en een compat-test (zie Testen).
