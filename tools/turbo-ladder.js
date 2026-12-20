@@ -17,7 +17,10 @@
    Elke speler heeft een eigen engine, met een eigen tabel die aan het begin
    van een potje leeg is. De zoektochten tellen posities, geen tijd, en elk
    potje heeft een eigen zaad: hetzelfde zaad geeft dezelfde tabel, met
-   hoeveel werkers ook en met welke andere paren erbij. */
+   hoeveel werkers ook en met welke andere paren erbij.
+
+   Na vier halve zetten zomaar staat geen stelling meer in het openingsboek:
+   wat het boek een stap oplevert, zit dus niet in deze getallen. */
 'use strict';
 const path = require('path');
 const os = require('os');
@@ -154,8 +157,7 @@ function hoofd(args) {
     if (volgende < taken.length) w.send(taken[volgende++]);
   };
   const tabel = () => {
-    const kop = ['Zaad ' + zaad + ', ' + potjes + ' potjes per paar' + (Object.keys(waarden).length ? ', met ' + JSON.stringify(waarden) : '') + ', ' +
-      Math.round((Date.now() - t0) / 1000) + ' s', '',
+    const kop = ['Zaad ' + zaad + ', ' + potjes + ' potjes per paar' + (Object.keys(waarden).length ? ', met ' + JSON.stringify(waarden) : ''), '',
       '| Paar | Potjes | Winst | Remise | Verlies | Score | 95% | Halve zetten | Na 300 |', '|-|-|-|-|-|-|-|-|-|'];
     return kop.concat(stand.slice().sort((a, b) => a.hoog - a.laag - (b.hoog - b.laag) || a.hoog - b.hoog).map(regel)).join('\n');
   };
@@ -175,6 +177,7 @@ function hoofd(args) {
       }
       if (klaar === taken.length) {
         process.stdout.write(tabel() + '\n');
+        process.stderr.write('klaar in ' + Math.round((Date.now() - t0) / 1000) + ' s\n');
         werkers.forEach(x => x.kill());
       } else geef(w);
     });
