@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.11.12', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.11.12', '7.12.7', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -2350,6 +2350,86 @@ for (const [W, H] of KLEIN.concat([[1024, 748]])) {
         return zinnen.map(p => { say(p); return { p, past: st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; });
       }, ${JSON.stringify(LANGSTE_KIJKZINNEN)});
       for (const x of lang) check(n, 'past heel in de strook: ' + x.p, x.past);` });
+}
+
+/* Waarom bij een stip in het terugkijken: de knop naast de langste zin van een stip, de stappen van de les in het
+   terugkijken met de langste zinnen die een les heeft, het bord dat blijft staan van het terugkijken naar de stappen en
+   terug, en niets dat scrolt. Het potje van de flowregels: drie lessen, de eerste een verlies met vier stappen. */
+const WAAROM_21 = ['e2e4', 'e7e5', 'g1f3', 'd7d6', 'f3g5', 'd8g5', 'd2d3', 'a7a6', 'a2a3', 'b7b6', 'c1g5', 'a6a5', 'h2h3', 'g8f6',
+  'b1c3', 'f6g8', 'c3b1', 'g8f6', 'b1c3', 'f6g8', 'c3b1'];
+const LANGSTE_STIPZINNEN = LANGSTE_KIJKZINNEN.filter(z => !/jouw zet|mijn zet/.test(z));
+for (const [W, H] of KLEIN) {
+  const n = '[7.12.7] ' + W + 'x' + H + ': Waarom: de knop staat in de strook naast de langste zin van een stip, minstens 44 hoog en breed; in de stappen passen de langste zinnen van een les; het bord blijft staan van het terugkijken naar de stappen en terug, en niets scrolt';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      const scrolt = () => page.evaluate(() => { const p = document.getElementById('play');
+        return p.scrollHeight > p.clientHeight + 0.5 || document.scrollingElement.scrollHeight > innerHeight + 0.5; });
+      const strookPast = () => page.evaluate(() => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5; });
+      const zegt = zinnen => page.evaluate(zinnen => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
+        return zinnen.map(p => { say(p);
+          return { p, past: !/undefined/.test(p) && st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; }); }, zinnen);
+      const knop = () => page.evaluate(() => { const b = document.getElementById('waarom'), q = document.getElementById('strook').getBoundingClientRect();
+        if (!b.getClientRects().length) return null;
+        const r = b.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1,
+          inStrook: r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5 }; });
+      const knopGoed = k => !!k && binnen(k, ${W}, ${H}) && k.h >= 44 && k.w >= 44 && k.past && k.inStrook;
+      const knoppen = () => page.evaluate(() => [...document.querySelectorAll('#actionRow .btn')].filter(b => b.getClientRects().length).map(b => {
+        const r = b.getBoundingClientRect();
+        return { t: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1 }; }));
+      const rijGoed = rij => rij.length > 0 && rij.every(x => binnen(x, ${W}, ${H}) && x.h >= 44 && x.w >= 44 && x.past);
+      const tik = t => page.locator('#actionRow .btn', { hasText: t }).first().click({ timeout: 3000 });
+      await vers(${W}, ${H});
+      await startPotje();
+      const voor = await rect('#board');
+      await page.evaluate(zetten => { const S = session.S;
+        for (const z of zetten) { const m = legalMoves(S).find(x => moveKey(x) === z);
+          if (S.turn === 'w') session.kosten[S.hist.length] = kostVan(moveCost(S, m));
+          makeMove(S, m); }
+        nieuweStand(S); renderBoard();
+        endGame(gameEnd(S)); }, ${JSON.stringify(WAAROM_21)});
+      await page.waitForTimeout(1600);
+      await klikTekst(/Bekijk het bord/);
+      await page.waitForTimeout(300);
+      check(n, 'testopzet: het terugkijken met drie stippen, en nog geen Waarom', await page.evaluate(() => !!kijk && kijk.stippen.join() === '5,9,21') && !(await knop()));
+      await tik('⏭ Stip');
+      await page.waitForTimeout(200);
+      await foto('7.12.7-${W}x${H}-stip');
+      const k1 = await knop();
+      check(n, 'bij de stip: Waarom in de strook en in beeld, minstens 44 hoog en breed, en de tekst past (' + JSON.stringify(k1) + ')', knopGoed(k1));
+      check(n, 'bij de stip: de zin past naast de knop, het bord staat en niets scrolt', await strookPast() && gelijk(voor, await rect('#board')) && !(await scrolt()));
+      for (const x of await zegt(${JSON.stringify(LANGSTE_STIPZINNEN)})) check(n, 'past heel naast Waarom: ' + x.p, x.past);
+      check(n, 'met de langste zin staat Waarom er nog goed', knopGoed(await knop()));
+      await page.locator('#waarom').click({ timeout: 3000 });
+      await page.waitForTimeout(300);
+      check(n, 'testopzet: de stappen staan open, zonder Waarom in de strook', await page.evaluate(() => !!momentLoop) && !(await knop()));
+      const fout = [];
+      let stappen = 0;
+      for (let i = 0; i < 6; i++) {
+        stappen++;
+        const rij = await knoppen();
+        if (!gelijk(voor, await rect('#board')) || !(await strookPast()) || await scrolt() || rij.length !== 2 || !rijGoed(rij)) fout.push(i + 1);
+        if (i === 1) await foto('7.12.7-${W}x${H}-stap2');
+        if (!rij.some(x => /Verder/.test(x.t))) break;
+        await tik('Verder');
+        await page.waitForTimeout(500);
+      }
+      check(n, 'testopzet: vier stappen (' + stappen + ')', stappen === 4);
+      check(n, 'bij elke stap blijft het bord staan, past de zin, staan beide knoppen in beeld, minstens 44 hoog en breed, en scrolt niets (' + fout.join(', ') + ')', !fout.length);
+      const les = await page.evaluate(([lessen, zet]) => {
+        const zinnen = ['Zet 123, jouw zet: <b>' + zet + '</b>.', 'Beter was: <b>' + zet + '</b>.'];
+        for (const k of lessen) { const t = momentTekst(k); zinnen.push(k.kind === 'goed' ? t.tekst : t.zin); if (t.volgende) zinnen.push(t.volgende); }
+        return zinnen;
+      }, [${JSON.stringify(LANGSTE_LESSEN)}, ${JSON.stringify(LANGE_ZET)}]);
+      check(n, 'testopzet: een zin voor elke stap en elke soort les (' + les.length + ')', les.length >= 60);
+      for (const x of await zegt(les)) check(n, 'past heel in de strook in de stappen: ' + x.p, x.past);
+      await tik('Terug');
+      await page.waitForTimeout(300);
+      await foto('7.12.7-${W}x${H}-terug');
+      check(n, 'Terug: het terugkijken met Waarom, het bord op zijn plek, de zin past, de knoppen staan in beeld en niets scrolt', knopGoed(await knop()) &&
+        gelijk(voor, await rect('#board')) && await strookPast() && !(await scrolt()) && rijGoed(await knoppen()) &&
+        (await knoppen()).map(x => x.t).join('|') === '◀|▶|⏭ Stip|Uitslag');` });
 }
 
 function draai(geval) {
