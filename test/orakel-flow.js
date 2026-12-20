@@ -3848,6 +3848,19 @@ async function orakelFlow() {
     check('testopzet: uit', r.over && r.kaart);
     check('één stelling, die van de eerste van de rangorde (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON(verwachtVan(p)));
   });
+  await regel('[7.15.1] twee verschillende gemarkeerde zetten in dezelfde stelling: de duurste telt', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    /* Turbo zet zijn paard twee keer naar e5; het kind laat het liggen, eerst met Ph3, dan met h3 */
+    const zetten = ['d2d4', 'b8c6', 'a2a3', 'c6e5', 'g1h3', 'e5c6', 'h3g1', 'c6e5', 'h2h3', 'e5c6', 'b1c3', 'a7a6', 'e2e3', 'h7h6',
+      'f1d3', 'a8a7', 'g1f3', 'a7a8', 'c1d2', 'a8a7'];
+    const p = { zetten: zetten, n: 20, plies: [2, 4, 6, 8], merk: [8] };
+    check('testopzet: halve zet 4 en 8 zijn lessen in dezelfde stelling met een andere zet, 8 de duurste, 2 en 6 geen les (' + kostenTekst(p) + ')',
+      lesKost(zetten, 4) >= LES_MIN && lesKost(zetten, 8) > lesKost(zetten, 4) && lesKost(zetten, 2) < LES_MIN && lesKost(zetten, 6) < LES_MIN &&
+      verwachtePost(zetten, 4).fen === verwachtePost(zetten, 8).fen && vastJSON(verwachtePost(zetten, 4)) !== vastJSON(verwachtePost(zetten, 8)));
+    const r = await potjeEinde(p);
+    check('testopzet: uit', r.over && r.kaart);
+    check('één stelling, die van halve zet 8 (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON(verwachtVan(p)));
+  });
   await regel('[7.15.1] met vier gemarkeerde zetten alleen de eerste drie van de rangorde: de duurste, niet de eerste', async function (check) {
     zetDatum(KLAAR_DATUM);
     check('testopzet: vier lessen, op volgorde van de kosten 20, 14, 4 en 10 (' + kostenTekst(VIER) + ')', lessenKloppen(VIER));
