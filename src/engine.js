@@ -1707,11 +1707,13 @@ function repetitionHash(S) {
 /* Wat zet m van wie aan zet is kostte, uit een zoektocht van de stelling ervoor die een halve zet per ronde dieper
    gaat, tot hoogstens `nodes` posities (LES_NODES) en zonder tijdgrens, zodat elk apparaat hetzelfde geeft. In elke
    ronde gaat m eerst en helemaal, zodat beide scores uit de diepste afgemaakte ronde komen. Geeft null voor een zet
-   die niet kan, anders {z, b, s, e, lz, lb, d, cost, open, punten, nodes}: z de zet en b de beste zet; s en e hun
-   scores, van wie aan zet is, een mat als MATE min de halve zetten; lz en lb de lijnen die de zoektocht na z en na b
-   verwacht, de zet van de ander eerst; d de diepte van de ronde; cost en open uit lessonCost; punten {verlies, winst,
-   verschil} in hele punten van de tabel van de kinderen: de stand voor de zet tegen die aan het eind van elke lijn,
-   met de slagen uitgespeeld, nooit onder nul, en null waar een lijn in mat eindigt; nodes de posities van de zoektocht. */
+   die niet kan, anders {z, b, s, e, lz, lb, einde, d, cost, open, punten, nodes}: z de zet en b de beste zet; s en e
+   hun scores, van wie aan zet is, een mat als MATE min de halve zetten; lz en lb de lijnen die de zoektocht na z en
+   na b verwacht, de zet van de ander eerst; einde {z, b} hoe elke lijn het potje beëindigt, met de reden van gameEnd
+   ('mat', 'pat', 'herhaling', '50', 'materiaal'), of null; d de diepte van de ronde; cost en open uit lessonCost;
+   punten {verlies, winst, verschil} in hele punten van de tabel van de kinderen: de stand voor de zet tegen die aan
+   het eind van elke lijn, met de slagen uitgespeeld, nooit onder nul, en null waar een lijn in mat eindigt; nodes de
+   posities van de zoektocht. */
 function moveCost(S, m, nodes) {
   const maxNodes = nodes || LES_NODES;
   const legal = legalMoves(S), z = legal.find(x => moveKey(x) === moveKey(m));
@@ -1819,25 +1821,27 @@ function moveCost(S, m, nodes) {
   };
   for (let d = 1; d <= 30; d++) {
     if (!round(d)) break;
-    if (Math.abs(found.s) >= MATE - 100) break;
+    /* een mat stopt alleen als hij van de gespeelde zet is: elke andere gespeelde zet moet even diep bekeken worden,
+       anders telt een zet die pat geeft waar mat kon nog met de slagen na een ronde */
+    if (Math.abs(found.s) >= MATE - 100 && found.b === z) break;
     /* zoals think: na een ronde over de helft van de posities past de volgende er niet meer in */
     if (count >= maxNodes / 2) break;
   }
   if (!done) { aborted = false; finish = true; round(1); }
   const kant = S.turn === 'w' ? 1 : -1, voor = pointsOf(S) * kant;
-  const stand = (x, line) => {
+  const eind = (x, line) => {
     makeMove(S, x);
     for (const y of line) makeMove(S, y);
     const st = gameEnd(S);
     const v = st.over && st.reason === 'mat' ? null : (st.over ? pointsOf(S) : forcedPoints(S)) * kant;
     for (let i = 0; i <= line.length; i++) unmakeMove(S);
-    return v;
+    return { v, einde: st.over ? st.reason : null };
   };
-  const nz = stand(z, found.lz), nb = stand(found.b, found.lb), punt = v => Math.max(0, v) / 100;
+  const nz = eind(z, found.lz), nb = eind(found.b, found.lb), punt = v => Math.max(0, v) / 100;
   return Object.assign({ z: moveKey(z), b: moveKey(found.b), s: found.s, e: found.e, lz: found.lz.map(moveKey),
-    lb: found.lb.map(moveKey), d: done }, lessonCost(found.s, found.e), {
-    punten: { verlies: nz === null ? null : punt(voor - nz), winst: nb === null ? null : punt(nb - voor),
-      verschil: nz === null || nb === null ? null : punt(nb - nz) },
+    lb: found.lb.map(moveKey), einde: { z: nz.einde, b: nb.einde }, d: done }, lessonCost(found.s, found.e), {
+    punten: { verlies: nz.v === null ? null : punt(voor - nz.v), winst: nb.v === null ? null : punt(nb.v - voor),
+      verschil: nz.v === null || nb.v === null ? null : punt(nb.v - nz.v) },
     nodes: count });
 }
 
