@@ -199,6 +199,14 @@
   .card-title { font-size: 15px; font-weight: bold; color: var(--ink-soft); margin-bottom: 10px; letter-spacing: .3px; }
   .card-sub { font-weight: normal; font-size: 12px; }
   .card-uitleg { margin: -4px 0 10px; font-size: var(--fs-cap); line-height: 1.35; color: var(--text-quiet); }
+  .home-card.hidden { display: none; }
+  .klaar-rij {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+    min-height: var(--tap-main); padding: 4px 0; border: 0; border-top: var(--border); background: none;
+    font: inherit; font-size: var(--fs-sm); color: var(--text); text-align: left; white-space: nowrap; cursor: pointer;
+  }
+  .klaar-rij:first-child { border-top: 0; }
+  .klaar-pijl { font-size: 24px; color: var(--text-quiet); }
 
   .level-path { display: flex; align-items: flex-start; }
   .lp-node {
@@ -671,6 +679,9 @@
   #cloudBar.hidden, #predictBar.hidden, #patience.hidden { display: none; }
   #predictBar { flex: none; align-self: center; }
   #predictSkip { min-height: 44px; padding: 0 14px; }
+  #kijkBar { flex: none; align-self: center; }
+  #kijkBar.hidden { display: none; }
+  #kijkKnop { min-height: 44px; padding: 0 12px; white-space: nowrap; }
   #patience { position: absolute; left: 12px; right: 12px; bottom: 2px; }
   .pat-track { position: relative; height: 6px; background: var(--track); border-radius: 999px; }
   .pat-track i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--leaf); border-radius: 999px; }
@@ -1110,6 +1121,10 @@
         <div class="card-title">📖 Trucenboekje <span class="card-sub">(spot ze in het echt!)</span></div>
         <div id="patBook"></div>
       </div>
+      <div class="home-card hidden" id="ikPotjes">
+        <div class="card-title">📜 Je laatste potjes</div>
+        <div id="klaarLijst"></div>
+      </div>
     </div>
 
     <nav class="tabbar">
@@ -1134,6 +1149,7 @@
         <span class="mascot" id="mascotFace">🐢</span>
         <div class="s-txt"><div id="bubble">…</div><div id="cloudBar" class="hidden">☁️ <b>DENKWOLK</b> <span id="cloudDepth"></span><br>Hier mag alles: schuif ook Turbo's stukken. Niks telt echt!</div></div>
         <div id="predictBar" class="hidden"><button id="predictSkip" class="btn plain small">▶ Speel maar</button></div>
+        <div id="kijkBar" class="hidden"><button id="kijkKnop" class="btn plain small" type="button"></button></div>
         <div id="patience" class="hidden"><div class="pat-track" id="patTrack"><i id="patFill"></i><span class="pat-turtle" id="patTurtle">🐢</span></div></div>
       </div>
       <div class="play-board">

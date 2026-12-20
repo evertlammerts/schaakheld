@@ -235,9 +235,39 @@ README.md voor de spelvormen en de opbouw.
   strook verandert pas bij de eerste stap; de zin van de zet in beeld maakt
   alleen `kijkStrook`. Een potje zonder kosten heeft geen stippen.
   `terugkijken` leest geen sessie, zodat het ook een bewaard afgelopen
-  potje uit `leesKlaar()` kan tonen, met een eigen laatste knop. Na een
+  potje uit `leesKlaar()` kan tonen, met een eigen laatste knop. Dat doet
+  de kaart "📜 Je laatste potjes" onderaan Ik (`kijkKlaar`): een tik op een
+  rij opent het terugkijken zonder sessie, met de stap in de balk, de
+  kosten via `leesKosten` alleen bij `maat === MAAT`, de strook met de zin
+  van de laatste zet, en Klaar, dat terug op Ik brengt met de kaart in
+  beeld; de terugknop doet dan wat Klaar doet. Kijken schrijft niets in de
+  opslag en laat geen potje lopen. `leesKlaar()` speelt elk potje na: de
+  kaart leest de lijst alleen als Ik in beeld komt (`showHomeTab('ik')`),
+  nooit in `renderHome`. Na een
   potje met een ander kind en na een openingsles is Bekijk het bord zoals
   voorheen.
+- Bij een zet van Turbo waarvan het potje weet hoe hij hem koos (`hoe`), zet
+  `kijkStrook` naast de zin "💭 Je plan?" (`kijkVraag`, de knop `#kijkKnop`
+  in de strook; eerst de knop, dan de zin, zodat `say` de letter kiest bij de
+  breedte die de zin dan heeft). Uit het boek en zomaar zijn vaste zinnen.
+  Vooruitgekeken rekent pas na de tik, achter de spinner:
+  `turboPlan(S, m, stap)` in de engine, met S de stelling voor de zet, kijkt
+  zoals de stap van het potje in S kiest (een halve zet, twee, of zoeken met
+  de grens van de stap, tegen een kale koning zoals `turboZet`, in de
+  stelling voor de zet), vanaf de stelling na de zet, met een eigen tabel en
+  zonder klok. Het geeft hoe de zet zelf het potje beëindigt (`einde`), de
+  lijn die hij verwacht, wat Turbo aan het eind ervan meer heeft dan voor
+  zijn zet (in punten van de tabel, met de slagen uitgespeeld; in een potje
+  dat daar uit is, het bord zoals het staat), en na hoeveel halve zetten hij
+  mat zet (`mat`) of zelf mat staat (`turboMat`). Beëindigt een vooruitgekeken
+  zet zelf het potje, dan is het antwoord één zin, zonder de laatste zin. Het
+  getal is dat van het eind van de hele lijn, ook als het bord alleen de twee
+  genoemde zetten laat zien; daarom zegt de zin "Zo ver als ik kijk". De
+  zinnen staan zin voor zin in de strook met hun pijl, de lijn even op het
+  bord van het terugkijken, en Oké zet het terugkijken terug op dezelfde zet;
+  niets ervan verandert het potje of de tabel van een potje dat loopt. Een
+  andere knop in de strook zet `kijkStrook` met `kijkVraag({label, fn})` voor
+  de zin; `kijkVraag(null)` haalt hem weg.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
   tellerpaden en velden komen erbij, oude blijven staan, en elke verandering
   aan wat bewaard wordt krijgt een migratie en een compat-test (zie Testen).
@@ -310,7 +340,9 @@ README.md voor de spelvormen en de opbouw.
   regels over schaken die in de engine wonen (de voorraden, het
   blunder-alarm, herhaling, de knopenbudgetten, wat een zet kostte, de
   rangorde en de soorten van de les, en de topzet) staan in
-  `test/orakel-engine.js`.
+  `test/orakel-engine.js`. `think` met `opts.tabel` (een eigen tabel) of
+  `opts.lijn` (ook de lijn van de diepste afgemaakte ronde) zoekt precies
+  zoals zonder: `[7.13.6]` houdt zet, score, diepte en posities gelijk.
 - Alles wat pas misgaat als beide kanten echt draaien (samen spelen,
   vrienden, uitnodigen, potjes over dagen, koppelen en sync) hoort in de
   tests met twee apparaten: twee (of meer) volledige app-instanties met
@@ -345,7 +377,10 @@ README.md voor de spelvormen en de opbouw.
   waarom een ruil wel of niet gunstig is), en wat de app zegt is waar op
   het bord dat er staat.
 - Puntentaal consistent houden: pion 1, paard 3, loper 3, toren 5, dame 9.
-  Punten zijn de waarde van stukken; wat een kind verdient heet XP.
+  Punten zijn de waarde van stukken; wat een kind verdient heet XP. Een
+  afgelopen potje tegen Turbo heet in een lijst "🏆 Gewonnen", "🤝 Remise"
+  of "🐢 Turbo won", nooit "verloren"; het aantal zetten is het nummer van
+  de laatste zet.
 - Schaaktermen kloppen: opgeven (niet stoppen), remise aanbieden, rokade.
 - Motivatie is het weekdoel plus het level; geen dagenreeks die kapot kan,
   geen klok op het potje (langzaam denken is snel winnen), en geen XP kwijt

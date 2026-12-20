@@ -212,6 +212,14 @@
   .card-title { font-size: 15px; font-weight: bold; color: var(--ink-soft); margin-bottom: 10px; letter-spacing: .3px; }
   .card-sub { font-weight: normal; font-size: 12px; }
   .card-uitleg { margin: -4px 0 10px; font-size: var(--fs-cap); line-height: 1.35; color: var(--text-quiet); }
+  .home-card.hidden { display: none; }
+  .klaar-rij {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+    min-height: var(--tap-main); padding: 4px 0; border: 0; border-top: var(--border); background: none;
+    font: inherit; font-size: var(--fs-sm); color: var(--text); text-align: left; white-space: nowrap; cursor: pointer;
+  }
+  .klaar-rij:first-child { border-top: 0; }
+  .klaar-pijl { font-size: 24px; color: var(--text-quiet); }
 
   .level-path { display: flex; align-items: flex-start; }
   .lp-node {
@@ -1114,6 +1122,10 @@
       <div class="home-card">
         <div class="card-title">📖 Trucenboekje <span class="card-sub">(spot ze in het echt!)</span></div>
         <div id="patBook"></div>
+      </div>
+      <div class="home-card hidden" id="ikPotjes">
+        <div class="card-title">📜 Je laatste potjes</div>
+        <div id="klaarLijst"></div>
       </div>
     </div>
 
@@ -5666,7 +5678,7 @@ function vriendMenu(fid) {
 function friendSince(f) {
   if (!f.since) return 'kort geleden';
   const d = new Date(f.since);
-  return d.getDate() + ' ' + ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'][d.getMonth()];
+  return d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
 }
 function friendTrio(k) { return mpEmojiTrio('vriend:' + k); }
 
@@ -8682,6 +8694,8 @@ const POTJE_DEELS_BEWAARD = zet => 'Niet alles kon ik bewaren. Je kunt later ver
 const RONDJE_DEELS_BEWAARD = k => 'Niet alles kon ik bewaren. Je kunt later verder bij opdracht ' + k + '.';
 /* Pauze: nooit een vraag, het potje of rondje blijft staan */
 function pauze() {
+  /* een bewaard afgelopen potje bekijkt het kind zonder sessie: terug is dan wat de laatste knop van het terugkijken doet */
+  if (!session && kijk) { kijk.laatste.fn(); return; }
   if (session && session.cloud) exitCloud();
   let melding = null;
   if (session && session.kind === 'game' && !session.over) {
@@ -11589,8 +11603,8 @@ function puntenwijzer() {
 }
 /* ⋯: wat je maar af en toe nodig hebt */
 function openMeer() {
-  if (!session) return;
-  const potje = session.kind === 'game' && !session.over;
+  if (!session && !kijk) return;
+  const potje = !!session && session.kind === 'game' && !session.over;
   const knoppen = (potje ? [['meerRemise', '🤝 Remise aanbieden'], ['meerOpgeven', '🏳️ Opgeven']] : [])
     .concat([['meerPunten', '🏅 Puntenwijzer']])
     .concat(potje && !session.online ? [['meerHulp', '⚙️ Hulp aan of uit']] : [])
@@ -12628,6 +12642,43 @@ function renderIkBewaard() {
     '<small>Een potje blijft hier staan vanaf de eerste zet, een rondje vanaf het eerste antwoord.</small>';
   if ($('ikKoppel')) $('ikKoppel').addEventListener('click', linkShareFlow);
 }
+/* De afgelopen potjes op Ik, een rij per potje. leesKlaar speelt elk potje na om het te controleren: daarom pas als Ik in
+   beeld komt, niet bij elke renderHome. */
+const KLAAR_WOORD = { gewonnen: '🏆 Gewonnen', remise: '🤝 Remise', verloren: '🐢 Turbo won' };
+const MAAND_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+function renderLaatstePotjes() {
+  const potjes = leesKlaar(), lijst = $('klaarLijst');
+  $('ikPotjes').classList.toggle('hidden', !potjes.length);
+  lijst.innerHTML = potjes.map((p, i) => '<button class="klaar-rij" data-klaar="' + i + '"><span>' + klaarRegel(p) +
+    '</span><span class="klaar-pijl">›</span></button>').join('');
+  lijst.querySelectorAll('.klaar-rij').forEach(b => b.addEventListener('click', () => kijkKlaar(potjes[+b.dataset.klaar])));
+}
+/* het aantal zetten is het nummer van de laatste zet, zoals het terugkijken hem noemt */
+function klaarRegel(p) {
+  const d = new Date(p.eind);
+  return KLAAR_WOORD[p.uitslag] + ' · ' + Math.ceil(p.moves.length / 2) + ' zetten · ' + d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
+}
+/* Zonder sessie: er loopt geen potje, dus niets valt terug te nemen of te bewaren. De kosten kijkt pas het openen na,
+   zoals bij een bewaard potje dat verder gaat. Wat een oefening onder het bord en in de balk liet staan, haalt naar huis
+   gaan niet weg. */
+function kijkKlaar(p) {
+  showScreen('play');
+  /* hier valt niets te pauzeren: de knop brengt terug naar de lijst */
+  $('backBtn').textContent = '‹ Terug';
+  $('modeTitle').textContent = stapNaam(p.stap);
+  $('roundChip').textContent = '';
+  $('drillStars').classList.add('hidden');
+  setTask(null);
+  setOptions(null);
+  hulpZin(null);
+  terugkijken({ moves: p.moves, kosten: p.maat === MAAT ? leesKosten(p.kosten, p.moves) : {}, stap: p.stap, hoe: p.hoe },
+    { label: 'Klaar', id: 'klaar', fn: naarLaatstePotjes });
+  kijkStrook();
+}
+function naarLaatstePotjes() {
+  goHome('ik');
+  $('ikPotjes').scrollIntoView({ block: 'start' });
+}
 
 function renderHome() {
   /* na de vensters van thuis zelf, zoals een trofee */
@@ -12654,6 +12705,7 @@ function showHomeTab(name) {
     $(HOME_TABS[t]).classList.toggle('on', t === name);
   }
   if (name !== 'spelen') renderHome(); /* inhoud vers, voortgang kan net veranderd zijn */
+  if (name === 'ik') renderLaatstePotjes();
   if (name === 'vrienden') renderFriends();
   /* Ik zegt of alles alleen hier staat: dan eerst kijken of een ander apparaat intussen koppelde */
   if (name === 'ik' && ACC && !anderApparaat()) leesProfiel();

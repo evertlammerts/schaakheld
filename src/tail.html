@@ -2121,7 +2121,7 @@ function vriendMenu(fid) {
 function friendSince(f) {
   if (!f.since) return 'kort geleden';
   const d = new Date(f.since);
-  return d.getDate() + ' ' + ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'][d.getMonth()];
+  return d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
 }
 function friendTrio(k) { return mpEmojiTrio('vriend:' + k); }
 
@@ -5143,6 +5143,8 @@ const POTJE_DEELS_BEWAARD = zet => 'Niet alles kon ik bewaren. Je kunt later ver
 const RONDJE_DEELS_BEWAARD = k => 'Niet alles kon ik bewaren. Je kunt later verder bij opdracht ' + k + '.';
 /* Pauze: nooit een vraag, het potje of rondje blijft staan */
 function pauze() {
+  /* een bewaard afgelopen potje bekijkt het kind zonder sessie: terug is dan wat de laatste knop van het terugkijken doet */
+  if (!session && kijk) { kijk.laatste.fn(); return; }
   if (session && session.cloud) exitCloud();
   let melding = null;
   if (session && session.kind === 'game' && !session.over) {
@@ -8270,8 +8272,8 @@ function puntenwijzer() {
 }
 /* ⋯: wat je maar af en toe nodig hebt */
 function openMeer() {
-  if (!session) return;
-  const potje = session.kind === 'game' && !session.over;
+  if (!session && !kijk) return;
+  const potje = !!session && session.kind === 'game' && !session.over;
   const knoppen = (potje ? [['meerRemise', '🤝 Remise aanbieden'], ['meerOpgeven', '🏳️ Opgeven']] : [])
     .concat([['meerPunten', '🏅 Puntenwijzer']])
     .concat(potje && !session.online ? [['meerHulp', '⚙️ Hulp aan of uit']] : [])
@@ -8960,6 +8962,9 @@ function kijkNaar(k, zeg) {
 }
 function kijkStrook() {
   const p = kijk.k - 1, zet = 'Zet ' + (Math.floor(p / 2) + 1), vanKind = p % 2 === 0;
+  /* eerst de knop en dan de zin: say kiest de kleinere letter met de breedte die de zin dan heeft */
+  const hoe = vanKind ? null : (kijk.potje.hoe || [])[(p - 1) / 2];
+  kijkVraag(HOE.includes(hoe) ? { label: '💭 Je plan?', fn: () => kijkPlan(hoe) } : null);
   if (kijk.stippen.includes(kijk.k)) {
     const v = kijk.kosten[p].punten.verschil;
     say(zet + (v ? ': er was een zet die ' + punten(v) + ' beter was.' : ': hier had je een betere zet.'));
@@ -8967,6 +8972,69 @@ function kijkStrook() {
   }
   say(zet + (vanKind ? ', jouw zet: ' : ', mijn zet: ') + zetB(kijk.namen[p]) +
     (vanKind && !Object.keys(kijk.kosten).length ? ' Bij dit potje keek ik nog niet mee.' : ''));
+}
+/* de knop in de strook naast de zin van de zet in beeld: {label, fn}, of null voor geen */
+function kijkVraag(knop) {
+  kijk.vraag = knop;
+  $('kijkBar').classList.toggle('hidden', !knop);
+  if (knop) $('kijkKnop').textContent = knop.label;
+}
+$('kijkKnop').addEventListener('click', () => { if (kijk && kijk.vraag) kijk.vraag.fn(); });
+/* "💭 Je plan?": wat Turbo bij zijn zet in beeld vooruitkijkt, zin voor zin. Wat hij verwacht, rekent de stap van het potje pas
+   als het kind het vraagt, vanaf de stelling na zijn zet; de lijn staat alleen even op het bord van het terugkijken, en Oké zet
+   dat terug op dezelfde zet. */
+function kijkPlan(hoe) {
+  if (hoe !== 'zoek') { planStap(planStappen(hoe, null), 0); return; }
+  const mijn = kijk, k = kijk.k;
+  spin(true, 'Turbo kijkt vooruit… 💭');
+  later(() => {
+    spin(false);
+    if (kijk !== mijn || kijk.k !== k) return;
+    const S = kijk.S, m = kijk.zetten[k - 1];
+    unmakeMove(S);
+    const r = turboPlan(S, m, kijk.potje.stap);
+    makeMove(S, m);
+    planStap(planStappen(hoe, r), 0);
+  }, 60);
+}
+/* per zin: de zin, de zetten van de lijn die dan op het bord staan, en hoogstens een pijl. Een zin over een zet die niet in de
+   lijn staat, valt weg. */
+const PLAN_EINDE = { mat: 'Met deze zet sta jij mat.', pat: 'Met deze zet sta jij pat. Dat is remise.' };
+function planStappen(hoe, r) {
+  const laatste = { zin: 'Verder kijk ik niet. Jij kunt verder kijken dan ik!', bord: [] };
+  if (hoe === 'boek') return [{ zin: 'Die zet ken ik uit mijn openingsboek.', bord: [] }, laatste];
+  if (hoe === 'toeval') return [{ zin: 'Die zet deed ik zomaar. Ik lette even niet op! 😴', bord: [] }, laatste];
+  /* na een zet die het potje beëindigt, valt er niets meer vooruit te kijken */
+  if (r.einde) return [{ zin: PLAN_EINDE[r.einde] || 'Met deze zet is het remise.', bord: [] }];
+  if (r.kijk === 'een') return [{ zin: 'Ik kijk hier alleen naar slaan: wat ik kan pakken, en wat jij dan terugpakt.', bord: [] }, laatste];
+  const S = kijk.S, lijn = [], namen = [];
+  for (const k of r.zetten.slice(0, 2)) {
+    const m = legalMoves(S).find(x => moveKey(x) === k);
+    namen.push(moveNameNL(S, m));
+    lijn.push(m);
+    makeMove(S, m);
+  }
+  for (let i = 0; i < lijn.length; i++) unmakeMove(S);
+  if (r.kijk === 'twee') return [{ zin: 'Ik kijk één zet van jou vooruit. Ik verwacht dit: <b>' + namen[0] + '</b>', bord: [], pijl: [lijn[0], 'a-sun'] }, laatste];
+  const stappen = [{ zin: 'Ik verwacht dit van jou: <b>' + namen[0] + '</b>', bord: [], pijl: [lijn[0], 'a-sun'] }];
+  if (r.turboMat === 1) return stappen.concat([{ zin: 'Dan sta ik mat. Knap gedaan!', bord: lijn }, laatste]);
+  if (lijn.length > 1) stappen.push({ zin: 'En dan speel ik dit: <b>' + namen[1] + '</b>', bord: lijn.slice(0, 1), pijl: [lijn[1], 'a-coral'] });
+  /* het getal is dat van het eind van de hele lijn, terwijl het bord alleen de twee genoemde zetten laat zien: daarom "zo ver als ik kijk" */
+  const uitkomst = r.mat === 2 ? 'Dan sta jij mat.' : r.mat ? 'Daarna kan ik mat zetten.' : r.turboMat ? 'Daarna kun jij mij mat zetten. Knap gedaan!' :
+    r.punten > 0 ? 'Zo ver als ik kijk, win ik daarmee ' + punten(r.punten) + '.' : 'Zo ver als ik kijk, win ik er niets mee.';
+  return stappen.concat([{ zin: uitkomst, bord: lijn }, laatste]);
+}
+function planStap(stappen, i) {
+  const st = stappen[i], S = kijk.S;
+  while (S.hist.length > kijk.k) unmakeMove(S);
+  for (const m of st.bord) makeMove(S, m);
+  nieuweStand(S);
+  BD.arrows = st.pijl ? [{ from: st.pijl[0].from, to: st.pijl[0].to, cls: st.pijl[1] }] : [];
+  renderBoard();
+  kijkVraag(null);
+  say(st.zin);
+  setActions([i < stappen.length - 1 ? { label: 'Verder ▶', cls: 'sun', fn: () => planStap(stappen, i + 1), id: 'planVerder' } :
+    { label: 'Oké', cls: 'sun', fn: () => kijkNaar(kijk.k, true), id: 'planOk' }]);
 }
 function kijkActies() {
   const n = kijk.zetten.length;
@@ -8992,6 +9060,7 @@ function grafiekHtml() {
 function kijkDicht() {
   if (!kijk) return;
   kijk = null;
+  $('kijkBar').classList.add('hidden');
   $('grafiek').classList.add('hidden');
   $('grafiek').innerHTML = '';
   $('verschil').classList.remove('hidden');
@@ -9309,6 +9378,43 @@ function renderIkBewaard() {
     '<small>Een potje blijft hier staan vanaf de eerste zet, een rondje vanaf het eerste antwoord.</small>';
   if ($('ikKoppel')) $('ikKoppel').addEventListener('click', linkShareFlow);
 }
+/* De afgelopen potjes op Ik, een rij per potje. leesKlaar speelt elk potje na om het te controleren: daarom pas als Ik in
+   beeld komt, niet bij elke renderHome. */
+const KLAAR_WOORD = { gewonnen: '🏆 Gewonnen', remise: '🤝 Remise', verloren: '🐢 Turbo won' };
+const MAAND_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+function renderLaatstePotjes() {
+  const potjes = leesKlaar(), lijst = $('klaarLijst');
+  $('ikPotjes').classList.toggle('hidden', !potjes.length);
+  lijst.innerHTML = potjes.map((p, i) => '<button class="klaar-rij" data-klaar="' + i + '"><span>' + klaarRegel(p) +
+    '</span><span class="klaar-pijl">›</span></button>').join('');
+  lijst.querySelectorAll('.klaar-rij').forEach(b => b.addEventListener('click', () => kijkKlaar(potjes[+b.dataset.klaar])));
+}
+/* het aantal zetten is het nummer van de laatste zet, zoals het terugkijken hem noemt */
+function klaarRegel(p) {
+  const d = new Date(p.eind);
+  return KLAAR_WOORD[p.uitslag] + ' · ' + Math.ceil(p.moves.length / 2) + ' zetten · ' + d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
+}
+/* Zonder sessie: er loopt geen potje, dus niets valt terug te nemen of te bewaren. De kosten kijkt pas het openen na,
+   zoals bij een bewaard potje dat verder gaat. Wat een oefening onder het bord en in de balk liet staan, haalt naar huis
+   gaan niet weg. */
+function kijkKlaar(p) {
+  showScreen('play');
+  /* hier valt niets te pauzeren: de knop brengt terug naar de lijst */
+  $('backBtn').textContent = '‹ Terug';
+  $('modeTitle').textContent = stapNaam(p.stap);
+  $('roundChip').textContent = '';
+  $('drillStars').classList.add('hidden');
+  setTask(null);
+  setOptions(null);
+  hulpZin(null);
+  terugkijken({ moves: p.moves, kosten: p.maat === MAAT ? leesKosten(p.kosten, p.moves) : {}, stap: p.stap, hoe: p.hoe },
+    { label: 'Klaar', id: 'klaar', fn: naarLaatstePotjes });
+  kijkStrook();
+}
+function naarLaatstePotjes() {
+  goHome('ik');
+  $('ikPotjes').scrollIntoView({ block: 'start' });
+}
 
 function renderHome() {
   /* na de vensters van thuis zelf, zoals een trofee */
@@ -9336,6 +9442,7 @@ function showHomeTab(name) {
     $(HOME_TABS[t]).classList.toggle('on', t === name);
   }
   if (name !== 'spelen') renderHome(); /* inhoud vers, voortgang kan net veranderd zijn */
+  if (name === 'ik') renderLaatstePotjes();
   if (name === 'vrienden') renderFriends();
   /* Ik zegt of alles alleen hier staat: dan eerst kijken of een ander apparaat intussen koppelde */
   if (name === 'ik' && ACC && !anderApparaat()) leesProfiel();
