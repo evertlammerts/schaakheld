@@ -4860,9 +4860,6 @@ function leesRecord(r, k) {
        weg, nooit het potje */
     if (r.hoe !== undefined && !(Array.isArray(r.hoe) && r.hoe.length === Math.floor(r.moves.length / 2) &&
       r.hoe.every(h => h === null || HOE.includes(h)))) delete r.hoe;
-    /* kosten van een andere maat, of zonder maat, zijn niet te lezen */
-    if (r.maat === MAAT) r.kosten = leesKosten(r.kosten, r.moves);
-    else { delete r.maat; delete r.kosten; }
     return { r, S, stap };
   } catch (e) { return { kapot: true }; }
 }
@@ -4872,7 +4869,9 @@ function kostVan(r) {
   return { z: r.z, b: r.b, s: r.s, e: r.e, lz: r.lz.slice(), lb: r.lb.slice(), einde: { z: r.einde.z, b: r.einde.b }, d: r.d,
     punten: { verlies: r.punten.verlies, winst: r.punten.winst, verschil: r.punten.verschil } };
 }
-/* alleen de posten die te lezen zijn; een post die dat niet is, valt weg, nooit het potje of een andere post */
+/* Alleen de posten die te lezen zijn; een post die dat niet is, valt weg, nooit het potje of een andere post. Pas een potje
+   dat opengaat, kijkt zijn kosten na: thuis en de kiezer hebben ze niet nodig, en een potje dat niet opengaat, blijft staan
+   zoals het bewaard is. */
 function leesKosten(k, zetten) {
   const uit = {};
   if (!k || typeof k !== 'object' || Array.isArray(k)) return uit;
@@ -6927,7 +6926,9 @@ function startGame(stap, bewaard) {
     pending: null, drawAsked: bewaard ? bewaard.r.drawAsked : null, started: bewaard ? bewaard.r.started : Date.now(),
     patXP: bewaard ? bewaard.r.patXP || 0 : 0, herhaalGezegd: bewaard ? bewaard.r.herhaalGezegd : null,
     geteld: bewaard ? bewaard.r.geteld || null : null, hoe: bewaard && bewaard.r.hoe ? bewaard.r.hoe.slice() : [],
-    maat: bewaard ? bewaard.r.maat || null : MAAT, kosten: bewaard && bewaard.r.kosten ? Object.assign({}, bewaard.r.kosten) : {} };
+    /* kosten van een andere maat, of zonder maat, zijn niet te lezen */
+    maat: !bewaard ? MAAT : bewaard.r.maat === MAAT ? MAAT : null,
+    kosten: bewaard && bewaard.r.maat === MAAT ? leesKosten(bewaard.r.kosten, bewaard.r.moves) : {} };
   showScreen('play');
   /* in de balk de naam zonder het plaatje van de niveaukeuze: zo past de naam */
   $('modeTitle').textContent = stapNaam(stap);
@@ -7539,8 +7540,10 @@ function bewaarMoment(S) {
 function meetZet() {
   if (!session || session.kind !== 'game' || session.online || !session.maat) return false;
   const S = session.cloud ? session.cloud.realS : session.S, n = S.hist.length - 1;
-  if (n < 0 || S.turn !== 'b' || session.kosten[n]) return false;
+  if (n < 0 || S.turn !== 'b') return false;
   const m = S.hist[n].m;
+  /* gemeten is een zet alleen als de post voor de zet is die er staat, zoals het lezen ook kijkt */
+  if (session.kosten[n] && session.kosten[n].z === moveKey(m)) return false;
   unmakeMove(S);
   const r = moveCost(S, m);
   makeMove(S, m);

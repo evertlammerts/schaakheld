@@ -1494,6 +1494,17 @@ async function orakelFlow() {
     a.ev('setPref("guard", false); setPref("predict", true)');
     return a;
   };
+  /* drie goede posten. Bij de middelste (1.e4 e5 2.a3) is de beste zet een andere (Pc3) en verschillen de twee lijnen, zodat
+     schade aan de ene zich niet achter de andere verstopt. */
+  const KOSTEN_ZETTEN = ['e2e4', 'e7e5', 'a2a3', 'b8c6', 'f1c4', 'g8f6'];
+  const KOSTEN_GOED = { 0: verwachteKost([], 'e2e4'), 2: verwachteKost(KOSTEN_ZETTEN.slice(0, 2), 'a2a3'), 4: verwachteKost(KOSTEN_ZETTEN.slice(0, 4), 'f1c4') };
+  /* dezelfde inhoud, gemeten op de zet van Turbo erna */
+  const KOST_VAN_TURBO = verwachteKost(KOSTEN_ZETTEN.slice(0, 3), 'b8c6');
+  /* telt hoe vaak de app een bewaarde post nakijkt */
+  const telNakijken = function (a) {
+    a.ev('kostLeesbaar = (function (echt) { var f = function (T, x, m) { f.keer++; return echt(T, x, m); }; f.keer = 0; return f; })(kostLeesbaar)');
+    return function () { return a.get('kostLeesbaar.keer'); };
+  };
 
   await regel('[7.3.1] de beurt van Turbo begint met de kosten van de zet van het kind en bewaart ze: als Turbo kiest, staan ze al bewaard', async function (check) {
     const zetten = ['e2e4', 'e7e5', 'g1f3', 'b8c6'], verwacht = verwachteKost(zetten, 'f1c4'), turbo = vasteTurbo({ 5: 'g8f6' });
@@ -1531,6 +1542,26 @@ async function orakelFlow() {
       const r2 = turboPotje(b, 2);
       check('na de zet van Turbo staan ze er nog', !!r2 && r2.moves.length === 10 && !!r2.kosten && vastJSON(r2.kosten['8']) === vastJSON(verwacht));
     } finally { turbo.terug(); }
+  });
+  /* de zet staat bewaard, en de beurt van Turbo (een halve seconde later) heeft hem nog niet gemeten */
+  await regel('[7.3.1] een nieuw potje, herladen na de eerste zet en voordat de beurt van Turbo hem mat: na het openen wordt hij één keer gemeten, en hij staat bewaard voordat Turbo kiest', async function (check) {
+    const verwacht = verwachteKost([], 'e2e4'), turbo = vasteTurbo({ 1: 'e7e5' }), meting = bespiedMeting();
+    try {
+      const a = nieuwKind();
+      turbo.opslag = a.opslag;
+      await startPotje(a, 2);
+      zet(a, 'e2e4');
+      const b = herlaad(a), r0 = turboPotje(b, 2);
+      check('testopzet: de zet staat bewaard met maat 1 en zonder kosten, en er is niets gemeten (' + JSON.stringify(r0) + ')', !!r0 &&
+        JSON.stringify(r0.moves) === '["e2e4"]' && r0.maat === 1 && JSON.stringify(r0.kosten) === '{}' && meting.metingen.length === 0 && turbo.keuzes.length === 0);
+      await wacht();
+      b.tik('verderKaart');
+      await wacht();
+      check('testopzet: Turbo zette', b.get('!!session && session.S.hist.length === 2'));
+      check('één keer gemeten (' + JSON.stringify(meting.metingen) + ')', meting.metingen.length === 1 && meting.keer(0) === 1);
+      const toen = bewaardBijKeuze(keuzeBij(turbo, 1), 2);
+      check('en bewaard toen Turbo koos (' + JSON.stringify(toen && toen.kosten) + ')', !!toen && !!toen.kosten && vastJSON(toen.kosten['0']) === vastJSON(verwacht));
+    } finally { turbo.terug(); meting.terug(); }
   });
 
   await regel('[7.3.2] een zet wordt één keer gemeten: de beurt van Turbo bekijkt precies de posities van de meting meer dan dezelfde beurt na een herlading, en daarna meet niets die zet nog eens', async function (check) {
@@ -1584,6 +1615,39 @@ async function orakelFlow() {
       check('en weer bewaard', !!r3 && r3.moves.length === 4 && !!r3.kosten && vastJSON(r3.kosten['2']) === vastJSON(verwacht));
     } finally { turbo.terug(); meting.terug(); }
   });
+  await regel('[7.3.3] Zet terug laat de kosten van de zetten ervoor staan, onveranderd', async function (check) {
+    const k = { 0: KOSTEN_GOED[0], 2: KOSTEN_GOED[2] }, turbo = vasteTurbo({ 5: 'g8f6' });
+    try {
+      const a = await opentPotje(opslagMetRecord(2, KOSTEN_ZETTEN.slice(0, 4), { maat: 1, kosten: kopie(k) }));
+      await zetEnWacht(a, 'f1c4');
+      const r1 = turboPotje(a, 2);
+      check('testopzet: Turbo zette, en de nieuwe zet heeft kosten', !!r1 && r1.moves.length === 6 && !!r1.kosten && JSON.stringify(Object.keys(r1.kosten)) === '["0","2","4"]');
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      const r2 = turboPotje(a, 2);
+      check('testopzet: beide zetten zijn terug', !!r2 && r2.moves.length === 4);
+      check('bewaard: precies 0 en 2, onveranderd (' + JSON.stringify(r2 && r2.kosten) + ')', !!r2 && JSON.stringify(r2.kosten) === JSON.stringify(k));
+      check('en zo in het potje', JSON.stringify(kostenInPotje(a)) === JSON.stringify(k));
+    } finally { turbo.terug(); }
+  });
+  /* zoals een andere weg terug die de post vergeet: de post van de teruggenomen zet staat er weer, en het kind speelt iets anders */
+  await regel('[7.3.3] een post voor een andere zet op die halve zet telt niet als gemeten: de zet die daar staat, wordt gemeten', async function (check) {
+    const zetten = ['e2e4', 'e7e5'], oud = verwachteKost(zetten, 'g1f3'), verwacht = verwachteKost(zetten, 'd2d4');
+    const turbo = vasteTurbo({ 3: 'b8c6' }), meting = bespiedMeting();
+    try {
+      const a = await opentPotje(opslagMetRecord(2, zetten));
+      await zetEnWacht(a, 'g1f3');
+      tikTekst(a, 'Zet terug');
+      await wacht();
+      check('testopzet: de zetten zijn terug', a.get('session.S.hist.length') === 2 && meting.keer(2) === 1);
+      a.ev('session.kosten[2] = ' + JSON.stringify(oud));
+      await zetEnWacht(a, 'd2d4');
+      const r = turboPotje(a, 2);
+      check('testopzet: Turbo zette', !!r && r.moves.length === 4 && r.moves[2] === 'd2d4');
+      check('de zet die er staat, is gemeten (' + JSON.stringify(meting.metingen) + ')', meting.keer(2) === 2 && meting.metingen[1].zet === 'd2d4');
+      check('en bewaard met zijn eigen kosten (' + JSON.stringify(r && r.kosten) + ')', !!r && !!r.kosten && vastJSON(r.kosten['2']) === vastJSON(verwacht));
+    } finally { turbo.terug(); meting.terug(); }
+  });
 
   /* 1.Pf3 Pf6 2.Pg1 Pg8 3.Pf3 Pf6 4.Pg1 Pg8: na 5.Pf3 staat dezelfde stelling er voor de derde keer */
   const HERHAAL_8 = ['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1', 'f6g8'];
@@ -1631,6 +1695,18 @@ async function orakelFlow() {
       check('en niet gemeten', meting.metingen.length === 0);
     } finally { meting.terug(); }
   });
+  await regel('[7.3.4] opgeven op de eigen beurt, na de zet van Turbo: geen meting meer, en geen kosten onder een zet van Turbo', async function (check) {
+    const turbo = vasteTurbo({ 21: 'a6a5' }), meting = bespiedMeting();
+    try {
+      const a = await opentPotje(opslagMetRecord(2, TWINTIG));
+      await zetEnWacht(a, 'a3a4');
+      check('testopzet: Turbo zette', a.get('session.S.hist.length') === 22);
+      await geefOp(a);
+      check('testopzet: opgegeven', a.get('!!(session && session.over)'));
+      check('alleen de zet van het kind gemeten (' + JSON.stringify(meting.metingen) + ')', meting.metingen.length === 1 && meting.keer(20) === 1);
+      check('alleen zijn kosten (' + JSON.stringify(Object.keys(kostenInPotje(a) || {})) + ')', JSON.stringify(Object.keys(kostenInPotje(a) || {})) === '["20"]');
+    } finally { turbo.terug(); meting.terug(); }
+  });
 
   const VELDEN = ['z', 'b', 's', 'e', 'lz', 'lb', 'einde', 'd', 'punten'];
   await regel('[7.3.5] een bewaarde post heeft precies de velden van de meting, zonder cost, open en nodes, en gaat heen en terug: na herladen gelijk, na de volgende zet onveranderd', async function (check) {
@@ -1672,6 +1748,17 @@ async function orakelFlow() {
         JSON.stringify(r.kosten['0']) === JSON.stringify(kosten[0]) && JSON.stringify(r.kosten['2']) === JSON.stringify(kosten[2]) &&
         JSON.stringify(Object.keys(r.kosten)) === '["0","2","4"]');
     } finally { turbo.terug(); }
+  });
+  /* 1.Pf3 Pf6 2.Pg1 Pg8 3.Pf3 Pf6: na 3.Pf3 en Pf6 Pg1 Pg8 Pf3 staat dezelfde stelling er voor de derde keer */
+  await regel('[7.3.5] ook een post met lijnen die in remise eindigen gaat heen en terug', async function (check) {
+    const zetten = ['g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6'], lijn = ['g8f6', 'f3g1', 'f6g8', 'g1f3'];
+    const kosten = { 4: { z: 'g1f3', b: 'g1f3', s: 0, e: 0, lz: lijn, lb: lijn, einde: { z: 'herhaling', b: 'herhaling' }, d: 5,
+      punten: { verlies: 0, winst: 0, verschil: 0 } } };
+    const S = naSpelen(zetten.slice(0, 4).concat(['g1f3'], lijn));
+    check('testopzet: de lijn eindigt in herhaling (' + gameEnd(S).reason + ')', gameEnd(S).reason === 'herhaling');
+    const a = await opentPotje(opslagMetRecord(2, zetten, { maat: 1, kosten: kosten }));
+    check('testopzet: het potje loopt', a.get('!!session && session.S.hist.length === 6'));
+    check('in het potje letter voor letter (' + JSON.stringify(kostenInPotje(a)) + ')', JSON.stringify(kostenInPotje(a)) === JSON.stringify(kosten));
   });
 
   /* wat een app van vandaag bewaarde, zonder kosten: het blijft letter voor letter staan tot de volgende zet, de oude zetten
@@ -1727,14 +1814,31 @@ async function orakelFlow() {
       check('alleen die zet gemeten', meting.metingen.length === 1 && meting.keer(4) === 1);
     } finally { turbo.terug(); meting.terug(); }
   });
+  await regel('[7.3.6] compat: een herlading na de eerste nieuwe zet in een potje van vandaag, voordat de beurt van Turbo hem mat: na het openen wordt hij één keer gemeten, en hij staat bewaard voordat Turbo kiest', async function (check) {
+    const zetten = ['e2e4', 'e7e5', 'g1f3', 'b8c6'], verwacht = verwachteKost(zetten, 'f1c4');
+    const turbo = vasteTurbo({ 5: 'g8f6' }), meting = bespiedMeting();
+    try {
+      const o = opslagMetRecord(2, zetten, { stap: 11, hoe: ['zoek', 'boek'] });
+      turbo.opslag = o;
+      const a = await opentPotje(o);
+      zet(a, 'f1c4');
+      const b = herlaad(a), r0 = turboPotje(b, 2);
+      check('testopzet: de zet staat bewaard met maat 1 en zonder kosten, en er is niets gemeten (' + JSON.stringify(r0) + ')', !!r0 && r0.moves.length === 5 &&
+        r0.maat === 1 && JSON.stringify(r0.kosten) === '{}' && meting.metingen.length === 0 && turbo.keuzes.length === 0);
+      await wacht();
+      b.tik('verderKaart');
+      await wacht();
+      check('testopzet: Turbo zette', b.get('!!session && session.S.hist.length === 6'));
+      check('één keer gemeten (' + JSON.stringify(meting.metingen) + ')', meting.metingen.length === 1 && meting.keer(4) === 1);
+      const toen = bewaardBijKeuze(keuzeBij(turbo, 5), 2);
+      check('en bewaard toen Turbo koos (' + JSON.stringify(toen && toen.kosten) + ')', !!toen && !!toen.kosten && JSON.stringify(Object.keys(toen.kosten)) === '["4"]' &&
+        vastJSON(toen.kosten['4']) === vastJSON(verwacht));
+    } finally { turbo.terug(); meting.terug(); }
+  });
 
-  /* drie goede posten; wat er met de middelste (1.e4 e5 2.Pf3) misgaat, laat de andere twee staan */
-  const KOSTEN_ZETTEN = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'g8f6'];
-  const KOSTEN_GOED = { 0: verwachteKost([], 'e2e4'), 2: verwachteKost(KOSTEN_ZETTEN.slice(0, 2), 'g1f3'), 4: verwachteKost(KOSTEN_ZETTEN.slice(0, 4), 'f1c4') };
-  /* dezelfde inhoud, gemeten op de zet van Turbo erna */
-  const KOST_VAN_TURBO = verwachteKost(KOSTEN_ZETTEN.slice(0, 3), 'b8c6');
+  /* wat er met de middelste post misgaat, laat de andere twee staan */
   const KAPOTTE_POSTEN = [
-    ['tekst', function (k) { k[2] = 'g1f3'; }],
+    ['tekst', function (k) { k[2] = 'a2a3'; }],
     ['null', function (k) { k[2] = null; }],
     ['een getal', function (k) { k[2] = 5; }],
     ['een lijst', function (k) { k[2] = [k[2].z, k[2].b]; }],
@@ -1753,6 +1857,9 @@ async function orakelFlow() {
     ['lb is geen lijst', function (k) { k[2].lb = null; }],
     ['lb begint met een zet van het kind', function (k) { k[2].lb = [k[2].z].concat(k[2].lb); }],
     ['lb met een zet die niet kan aan het eind', function (k) { k[2].lb = k[2].lb.concat(['e1e8']); }],
+    ['lb is tekst met de eerste zet van de lijn', function (k) { k[2].lb = k[2].lb[0]; }],
+    ['lz kan niet, en einde.z ontbreekt', function (k) { delete k[2].einde.z; k[2].lz = k[2].lz.concat(['e1e8']); }],
+    ['lb kan niet, en einde.b ontbreekt', function (k) { delete k[2].einde.b; k[2].lb = k[2].lb.concat(['e1e8']); }],
     ['s is tekst', function (k) { k[2].s = String(k[2].s); }],
     ['s is geen geheel getal', function (k) { k[2].s += 0.5; }],
     ['s boven mat', function (k) { k[2].s = MATE + 1; }],
@@ -1786,8 +1893,9 @@ async function orakelFlow() {
   for (const [wat, schade] of KAPOTTE_POSTEN) {
     await regel('[7.3.7] een bewaarde post die niet te lezen is (' + wat + ') valt weg; het potje en de andere posten blijven', async function (check) {
       const g = KOSTEN_GOED[2];
-      check('testopzet: de middelste post heeft twee lijnen, geen einde en punten', g.lz.length >= 2 && g.lb.length >= 1 && g.einde.z === null &&
-        g.einde.b === null && g.punten.verlies !== null && g.punten.winst !== null);
+      check('testopzet: de middelste post heeft een andere beste zet, twee verschillende lijnen, geen einde en punten', g.b !== g.z &&
+        g.lz.length >= 2 && g.lb.length >= 2 && JSON.stringify(g.lz) !== JSON.stringify(g.lb) && g.einde.z === null && g.einde.b === null &&
+        g.punten.verlies !== null && g.punten.winst !== null);
       const kosten = kopie(KOSTEN_GOED);
       schade(kosten);
       const turbo = vasteTurbo({ 7: 'f8c5' });
@@ -1809,6 +1917,7 @@ async function orakelFlow() {
     const kosten = kopie(KOSTEN_GOED), turbo = vasteTurbo({ 7: 'f8c5' });
     kosten[2].extra = 'ja';
     kosten[2].punten.extra = 1;
+    kosten[2].einde.extra = 1;
     try {
       const a = await opentPotje(opslagMetRecord(2, KOSTEN_ZETTEN, { maat: 1, kosten: kosten }));
       const nu = kostenInPotje(a) || {};
@@ -1817,6 +1926,73 @@ async function orakelFlow() {
       const r = turboPotje(a, 2);
       check('zo ook bewaard na de volgende zet', !!r && !!r.kosten && JSON.stringify(r.kosten[2]) === JSON.stringify(KOSTEN_GOED[2]) &&
         JSON.stringify(Object.keys(r.kosten)) === '["0","2","4","6"]');
+    } finally { turbo.terug(); }
+  });
+  /* de meting maakt hoogstens dertig ronden, en een ronde van één halve zet maakt hij altijd af */
+  for (const d of [1, 30]) {
+    await regel('[7.3.7] een post met diepte ' + d + ', een rand van wat de meting geeft, blijft precies staan', async function (check) {
+      const kosten = kopie(KOSTEN_GOED);
+      kosten[2].d = d;
+      const a = await opentPotje(opslagMetRecord(2, KOSTEN_ZETTEN, { maat: 1, kosten: kosten }));
+      check('testopzet: het potje loopt', a.get('!!session && session.kind === "game" && session.S.hist.length === 6'));
+      check('alle drie, de middelste met diepte ' + d + ' (' + JSON.stringify(kostenInPotje(a)) + ')', JSON.stringify(kostenInPotje(a)) === JSON.stringify(kosten));
+    });
+  }
+  /* 1.f3 e5 2.g4: na 2.g4 eindigt de lijn in mat, en dan heeft hij geen getal */
+  for (const veld of ['verlies', 'verschil']) {
+    await regel('[7.3.7] een lijn die in mat eindigt, met een getal als ' + veld + ': die post valt weg', async function (check) {
+      const zetten = ['f2f3', 'e7e5', 'g2g4', 'a7a6'], kosten = { 0: verwachteKost([], 'f2f3'), 2: verwachteKost(zetten.slice(0, 2), 'g2g4') };
+      check('testopzet: na 2.g4 eindigt de lijn in mat, zonder ' + veld, kosten[2].einde.z === 'mat' && kosten[2].punten[veld] === null);
+      kosten[2].punten[veld] = 0;
+      const a = await opentPotje(opslagMetRecord(2, zetten, { maat: 1, kosten: kosten }));
+      const nu = kostenInPotje(a) || {};
+      check('testopzet: het potje loopt', a.get('!!session && session.kind === "game" && session.S.hist.length === 4'));
+      check('alleen de post van 0 (' + JSON.stringify(Object.keys(nu)) + ')', JSON.stringify(Object.keys(nu)) === '["0"]' && JSON.stringify(nu[0]) === JSON.stringify(kosten[0]));
+    });
+  }
+  /* het potje op stap 11 is het laatst gespeeld, dus de Verder-kaart noemt het; dat op stap 1 heeft twee posten */
+  await regel('[7.3.7] thuis, het venster "Tegen wie speel je?" en de Verder-kaart kijken geen kosten na: alleen een potje dat opengaat, kijkt de zijne na, en een potje dat niet open was, blijft letter voor letter staan', async function (check) {
+    const k2 = kopie(KOSTEN_GOED), k1 = { 0: kopie(KOSTEN_GOED[0]), 2: kopie(KOSTEN_GOED[2]) };
+    k2[2].z = 'd2d4';
+    k1[2].z = 'd2d4';
+    const record = function (level, updated, kosten) {
+      return { level: level, moves: KOSTEN_ZETTEN, tips: 3, drawAsked: null, started: 1794700000000, updated: updated, patXP: 0, herhaalGezegd: null,
+        maat: 1, kosten: kosten };
+    };
+    const o = maakOpslag();
+    o.setItem(POTJE, JSON.stringify({ v: 2, games: { 2: record(2, 1794700009000, k2), 1: record(1, 1794700001000, k1) } }));
+    const ruw1 = JSON.stringify(JSON.parse(o.getItem(POTJE)).games[1]), turbo = vasteTurbo({ 7: 'f8c5' });
+    const kiezer = async function (a, niveau) {
+      naarSpelen(a);
+      a.tik('spelTurbo');
+      await wacht();
+      if (niveau) tikEl(a, a.el('modalBox').querySelectorAll('[data-lvl="' + niveau + '"]')[0], 'niveau ' + niveau);
+      await wacht();
+    };
+    try {
+      const a = nieuwKind({ opslag: o });
+      await wacht();
+      const keer = telNakijken(a);
+      check('testopzet: de Verder-kaart noemt het potje tegen Turbo', /Verder: je potje tegen Turbo /.test(tekstVan(a, 'verder')));
+      await kiezer(a, null);
+      check('testopzet: het venster staat open', /Tegen wie speel je\?/.test(a.scherm()));
+      check('het venster kijkt geen kosten na (' + keer() + ')', keer() === 0);
+      tikEl(a, a.el('modalBox').querySelectorAll('[data-lvl="2"]')[0], 'niveau 2');
+      await wacht();
+      check('testopzet: het potje op stap 11 loopt', a.get('!!session && session.sterkte === 11 && session.S.hist.length === 6'));
+      check('openen kijkt zijn drie posten na (' + keer() + ')', keer() === 3);
+      check('en houdt de twee die te lezen zijn', JSON.stringify(Object.keys(kostenInPotje(a) || {})) === '["0","4"]');
+      await zetEnWacht(a, 'd2d3');
+      a.tik('backBtn');
+      await wacht();
+      thuisVenstersWeg(a);
+      check('testopzet: thuis', opThuis(a));
+      check('Thuis en de Verder-kaart kijken geen kosten na (' + keer() + ')', keer() === 3);
+      check('het potje op stap 1 staat letter voor letter zoals het bewaard was', JSON.stringify(opgeslagen(a, POTJE).games[1]) === ruw1);
+      await kiezer(a, 1);
+      check('testopzet: het potje op stap 1 loopt', a.get('!!session && session.sterkte === 1 && session.S.hist.length === 6'));
+      check('openen kijkt zijn twee posten na (' + keer() + ')', keer() === 5);
+      check('en houdt de post die te lezen is', JSON.stringify(Object.keys(kostenInPotje(a) || {})) === '["0"]');
     } finally { turbo.terug(); }
   });
   const KAPOTTE_MAAT = [
