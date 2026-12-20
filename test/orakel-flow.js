@@ -4268,6 +4268,9 @@ async function orakelFlow() {
     a.ev('snd.check = (function (echt) { var f = function () { f.keer++; return echt(); }; f.keer = 0; return f; })(snd.check)');
     return function () { return a.get('snd.check.keer'); };
   };
+  /* Zet terug na het einde doet pas iets als zijn rij een halve seconde onder het bord staat. De klok van de harnas loopt
+     alleen tot de laatste timer die afliep, dus een timer laat hem die halve seconde lopen. */
+  const halveSeconde = async function () { setTimeout(function () {}, 600); await wacht(600); };
   /* de balk zegt wat er nu op het bord staat: opnieuw rekenen verandert niets */
   const balkKlopt = function (a) { const nu = tekstVan(a, 'verschil'); a.ev('updateTrays()'); return tekstVan(a, 'verschil') === nu; };
   /* opgeven met de zet van het kind nog op het bord, voordat de beurt van Turbo begint */
@@ -4342,6 +4345,7 @@ async function orakelFlow() {
         inhoud: a.get('JSON.parse(JSON.stringify(potjeInhoud()))') };
       check('testopzet: de kosten bij het einde (' + JSON.stringify(Object.keys(voor.kosten)) + ')', JSON.stringify(Object.keys(voor.kosten)) === JSON.stringify(e.kostenVoor));
       check('onder het bord: Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+      await halveSeconde();
       /* een meter die bij het einde vol was, begint na Zet terug opnieuw */
       a.ev('patFull = true; $("patTrack").classList.add("full")');
       const schaak = telSchaak(a);
@@ -4434,7 +4438,8 @@ async function orakelFlow() {
     check('onder het bord alleen Bekijk het bord (' + JSON.stringify(rijOnder(a)) + ')', JSON.stringify(rijOnder(a)) === '["👀 Bekijk het bord"]');
   });
 
-  /* de beurt van Turbo na een truc wacht 1,1 s en de kaart komt na 0,9 s: Zet terug kan ertussen vallen */
+  /* de beurt van Turbo na een truc wacht 1,1 s en de kaart komt na 0,9 s; een tik op Zet terug ertussen doet niets, want zijn
+     rij staat er dan nog geen halve seconde */
   await regel('[7.9.2] een truc vlak voor het opgeven: de beurt van Turbo die nog wachtte, zet na Zet terug niets op de beurt van het kind', async function (check) {
     Math.random = function () { return 0.5; };
     const turbo = vasteTurbo({ 4: 'a2a3', 5: 'a7a6' });
@@ -4447,6 +4452,9 @@ async function orakelFlow() {
         geefMeteenOp(a);
         await wacht(950);
         check(keer + 'e keer, testopzet: de eindkaart staat er, met Zet terug, en Turbo begon nog niet', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug') && turbo.keuzes.length === 0);
+        tikTekst(a, 'Zet terug');
+        check(keer + 'e keer: een tik meteen als de kaart er is, doet niets', a.get('!!session.over') && zichtbaar(a, 'eindkaart') && a.get('session.S.hist.length') === 5);
+        await halveSeconde();
         tikTekst(a, 'Zet terug');
         await wacht();
         check(keer + 'e keer: Turbo koos niets (' + JSON.stringify(turbo.keuzes) + ')', turbo.keuzes.length === 0);
@@ -4470,6 +4478,7 @@ async function orakelFlow() {
       o.weiger = false;
       await wacht();
       check('testopzet: opgegeven, de kaart met Zet terug, en er staat geen potje meer', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug') && !turboPotje(a, '2'));
+      await halveSeconde();
       tikTekst(a, 'Zet terug');
       await wacht();
       const r = turboPotje(a, '2');
@@ -4482,31 +4491,36 @@ async function orakelFlow() {
 
   await regel('[7.9.2] na Zet terug na het einde begint de denkmeter opnieuw: een zet drie tellen later geeft geen denk-bonus, een zet na twaalf tellen wel', async function (check) {
     Math.random = function () { return 0.5; };
-    const meter = echteMeter();
+    let meter = null;
     try {
+      meter = echteMeter();
       const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
       await wacht(13000);
       check('testopzet: de meter loopt vol', meterVol(a));
       await zetEnWacht(a, 'd1h5');
       check('testopzet: mat, met de kaart', a.get('!!session.over') && zichtbaar(a, 'eindkaart'));
+      await halveSeconde();
       tikTekst(a, 'Zet terug');
       await wacht(3000);
       check('drie tellen na Zet terug loopt de meter, maar is hij nog niet vol', !meterVol(a) && a.get('session.S.hist.length') === 4);
       const voor = verdiendNu(a);
       await zetEnWacht(a, 'd1h5');
       check('een zet drie tellen na Zet terug: geen denk-bonus (' + alsTekst(verschilVerdiend(voor, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(a))) === '[]');
+      await halveSeconde();
       tikTekst(a, 'Zet terug');
       await wacht(13000);
       check('twaalf tellen na Zet terug is de meter weer vol', meterVol(a));
       const voor2 = verdiendNu(a);
       await zetEnWacht(a, 'd1h5');
       check('dan geeft de zet de denk-bonus (' + alsTekst(verschilVerdiend(voor2, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(voor2, verdiendNu(a))) === alsTekst({ xp: 5, 'c.patienceBonus': 1 }));
-    } finally { meter.terug(); }
+    } finally { if (meter) meter.terug(); }
   });
   await regel('[7.9.2] Zet terug tijdens het potje begint de denkmeter ook opnieuw: een zet drie tellen later geeft geen denk-bonus', async function (check) {
     Math.random = function () { return 0.5; };
-    const meter = echteMeter(), turbo = vasteTurbo({ 3: 'b8c6' });
+    let meter = null, turbo = null;
     try {
+      meter = echteMeter();
+      turbo = vasteTurbo({ 3: 'b8c6' });
       const a = await opentPotje(opslagMetRecord(2, ['e2e4', 'e7e5']));
       await zetEnWacht(a, 'g1f3');
       check('testopzet: Turbo zette', a.get('session.S.hist.length') === 4);
@@ -4519,7 +4533,7 @@ async function orakelFlow() {
       zet(a, 'g1f3');
       check('een zet drie tellen na Zet terug: geen denk-bonus (' + alsTekst(verschilVerdiend(voor, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(a))) === '[]');
       await wacht();
-    } finally { meter.terug(); turbo.terug(); }
+    } finally { if (turbo) turbo.terug(); if (meter) meter.terug(); }
   });
   await regel('[7.9.2] in een potje dat van zijn einde terugkwam, werkt Zet terug zoals in elk potje: twee halve zetten, de zin van Zet terug, het merk blijft', async function (check) {
     Math.random = function () { return 0.5; };
@@ -4527,6 +4541,7 @@ async function orakelFlow() {
     try {
       const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
       await zetEnWacht(a, 'd1h5');
+      await halveSeconde();
       tikTekst(a, 'Zet terug');
       await wacht();
       await zetEnWacht(a, 'a2a3');
@@ -4579,6 +4594,7 @@ async function orakelFlow() {
       await wacht();
       check('testopzet: opgegeven na één halve zet, met de kaart', a.get('!!session.over && session.S.hist.length === 1') && zichtbaar(a, 'eindkaart'));
       check('onder het bord: Bekijk het bord en Zet terug (' + JSON.stringify(rijOnder(a)) + ')', JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE));
+      await halveSeconde();
       tikTekst(a, 'Zet terug');
       await wacht();
       check('het bord is leeg van zetten en het kind is aan zet', a.get('session.S.hist.length') === 0 && a.get('session.S.turn') === 'w' && a.get('BD.mode') === 'move' &&
@@ -4594,7 +4610,10 @@ async function orakelFlow() {
     const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
     await zetEnWacht(a, 'd1h5');
     check('testopzet: mat, met Zet terug', a.get('!!session.over') && kanTikken(a, 'Zet terug'));
+    await halveSeconde();
+    const label = a.get('actionBtns.terugNaEinde.textContent');
     tikTekst(a, 'Zet terug');
+    check('Zet terug na het einde droeg het label van het hulpje, de pijl boven de woorden (' + JSON.stringify(label) + ')', label === '↩\nZet terug' && label === a.get('actionBtns.undo.textContent'));
     tikTekst(a, 'Zet terug');
     await wacht();
     check('eerst een halve zet terug, dan nog twee', JSON.stringify(a.get('session.S.hist.map(function (u) { return moveKey(u.m); })')) === JSON.stringify(MAT_DOOR_KIND.slice(0, 2)));
@@ -4618,6 +4637,89 @@ async function orakelFlow() {
     } finally { turbo.terug(); }
   });
 
+  /* 1.Pf3 Pf6 2.Pg1 Pg8: de beginstelling voor de tweede keer, met de regel. 3.Pc3 Pc6 4.Pf3 Pf6 5.Pg1 Pg8: de stelling na
+     3...Pc6 voor de tweede keer, weer met de regel. Twee halve zetten terug staat een stelling die er nog niet stond. */
+  const TWEEDE_KEER_TWEE = { kind: ['g1f3', 'f3g1', 'b1c3', 'g1f3', 'f3g1'], turbo: { 1: 'g8f6', 3: 'f6g8', 5: 'b8c6', 7: 'g8f6', 9: 'f6g8' } };
+  for (const naEinde of [false, true]) {
+    await regel('[7.9.7] Zet terug ' + (naEinde ? 'na het einde' : 'tijdens het potje') + ' naar een stelling die er nog niet stond: de strook zegt niets over een oudere tweede keer', async function (check) {
+      Math.random = function () { return 0.5; };
+      const turbo = vasteTurbo(TWEEDE_KEER_TWEE.turbo);
+      try {
+        const a = nieuwKind();
+        await startPotje(a, 2);
+        for (const z of TWEEDE_KEER_TWEE.kind) await zetEnWacht(a, z);
+        check('testopzet: tien halve zetten, de regel staat er, en het potje onthoudt dat (' + strookZin(a) + ')', a.get('session.S.hist.length') === 10 &&
+          strookZin(a) === HERHAAL_NU && (turboPotje(a, '2') || {}).herhaalGezegd === 10);
+        if (naEinde) {
+          await geefOp(a);
+          check('testopzet: opgegeven, met de kaart', a.get('!!session.over') && zichtbaar(a, 'eindkaart'));
+          await halveSeconde();
+        }
+        tikTekst(a, 'Zet terug');
+        await wacht();
+        check('testopzet: acht halve zetten, en de stelling van nu stond er nog niet', a.get('session.S.hist.length') === 8 && a.get('repetitions(session.S)') === 0);
+        check('de strook: "' + TERUG_ZIN + '" (' + strookZin(a) + ')', strookZin(a) === TERUG_ZIN);
+        const r = turboPotje(a, '2');
+        check('het bewaarde getal ligt niet voorbij het potje (' + JSON.stringify(r && r.herhaalGezegd) + ')', !!r && r.herhaalGezegd <= r.moves.length);
+      } finally { turbo.terug(); }
+    });
+  }
+
+  await regel('[7.9.8] een tik op Zet terug meteen als de eindkaart verschijnt of 0,4 seconde later, doet niets; na 0,6 seconde neemt hij terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    zet(a, 'd1h5');
+    await wacht(900);
+    check('testopzet: de kaart is net verschenen, met Zet terug', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Zet terug'));
+    tikTekst(a, 'Zet terug');
+    check('de tik doet niets: de kaart ligt er en het potje is uit', zichtbaar(a, 'eindkaart') && a.get('!!session.over && session.S.hist.length === 5'));
+    setTimeout(function () {}, 400);
+    await wacht(400);
+    tikTekst(a, 'Zet terug');
+    check('na 0,4 seconde doet een tik ook niets', zichtbaar(a, 'eindkaart') && a.get('!!session.over && session.S.hist.length === 5'));
+    setTimeout(function () {}, 200);
+    await wacht(200);
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('na 0,6 seconde neemt hij terug', !zichtbaar(a, 'eindkaart') && a.get('!session.over && session.S.hist.length === 4'));
+  });
+  await regel('[7.9.8] Uitslag na het bord bekijken, en meteen een tik op Zet terug: die doet niets; een halve seconde later neemt hij terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
+    await zetEnWacht(a, 'd1h5');
+    await halveSeconde();
+    tikTekst(a, 'Bekijk het bord');
+    await wacht();
+    tikTekst(a, 'Uitslag');
+    tikTekst(a, 'Zet terug');
+    await wacht(100);
+    check('de tweede tik doet niets: de kaart ligt er, met Bekijk het bord en Zet terug, en het potje is uit', zichtbaar(a, 'eindkaart') &&
+      JSON.stringify(rijOnder(a)) === JSON.stringify(RIJ_NA_EINDE) && a.get('!!session.over && session.S.hist.length === 5'));
+    await halveSeconde();
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('een halve seconde later neemt hij terug', !zichtbaar(a, 'eindkaart') && a.get('!session.over && session.S.hist.length === 4'));
+  });
+  await regel('[7.9.8] Uitslag in de laatste stap van de les, en meteen een tik op Zet terug: die doet niets; een halve seconde later neemt hij terug', async function (check) {
+    Math.random = function () { return 0.5; };
+    const a = await opentPotje(opslagMetRecord(1, LOPER_GEPAKT));
+    await zetEnWacht(a, 'd1h5');
+    tikTekst(a, 'Leermoment');
+    await wacht();
+    for (let i = 0; i < 10 && kanTikken(a, 'Verder'); i++) { tikTekst(a, 'Verder'); await wacht(); }
+    check('testopzet: de laatste stap, met Nog eens en Uitslag', kanTikken(a, 'Nog eens') && kanTikken(a, 'Uitslag'));
+    await halveSeconde();
+    tikTekst(a, 'Uitslag');
+    tikTekst(a, 'Zet terug');
+    await wacht(100);
+    check('de tweede tik doet niets: de kaart ligt er en het potje is uit', zichtbaar(a, 'eindkaart') && a.get('!!session.over') &&
+      a.get('session.S.hist.length') === LOPER_GEPAKT.length + 1);
+    await halveSeconde();
+    tikTekst(a, 'Zet terug');
+    await wacht();
+    check('een halve seconde later neemt hij terug', !zichtbaar(a, 'eindkaart') && a.get('!session.over') && a.get('session.S.hist.length') === LOPER_GEPAKT.length);
+  });
+
   await regel('[7.9.3] Zet terug na een mat, en weer mat: het tweede einde telt niets, alleen de denk-bonus komt erbij, de kaart zegt dat het potje al telde, en Zet terug staat er weer', async function (check) {
     Math.random = function () { return 0.5; };
     const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
@@ -4625,6 +4727,7 @@ async function orakelFlow() {
     await zetEnWacht(a, 'd1h5');
     const einde = verdiendNu(a), eerst = verschilVerdiend(begin, einde);
     check('testopzet: het eerste einde telde (' + alsTekst(eerst) + ')', eerst.xp === 100 && eerst.wins === 1);
+    await halveSeconde();
     tikTekst(a, 'Zet terug');
     await wacht();
     const terug = verdiendNu(a);
@@ -4640,6 +4743,7 @@ async function orakelFlow() {
     Math.random = function () { return 0.5; };
     const a = await opentPotje(opslagMetRecord(2, MAT_DOOR_KIND));
     await zetEnWacht(a, 'd1h5');
+    await halveSeconde();
     tikTekst(a, 'Zet terug');
     await wacht();
     check('testopzet: bewaard met het merk', JSON.stringify((turboPotje(a, '2') || {}).geteld) === JSON.stringify({ xp: 100 }));
@@ -4662,6 +4766,7 @@ async function orakelFlow() {
         const a = await opentPotje(opslagMetRecord(2, ['b1c3', 'e7e6', 'c3b5', 'd8e7'], { patXP: patXP }));
         await geefOp(a);
         check('testopzet: opgegeven, met Zet terug', a.get('!!session.over') && kanTikken(a, 'Zet terug'));
+        await halveSeconde();
         tikTekst(a, 'Zet terug');
         await wacht();
         check('testopzet: twee halve zetten terug', a.get('session.S.hist.length') === 2);

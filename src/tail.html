@@ -7846,7 +7846,8 @@ function startPatience() {
 function stopPatience() { cancelAnimationFrame(patRAF); }
 
 /* Na Zet terug, tijdens het potje en na het einde, gaat de regel over een stelling die er al eens stond voor de zin van Zet
-   terug: hij is waar op het bord en waarschuwt voor de zet die remise maakt. */
+   terug, maar alleen als die stelling nu op het bord staat: hij waarschuwt voor de zet die remise maakt. Over een oudere
+   tweede keer zegt Zet terug niets; de klem op herhaalGezegd laat zo'n regel als gezegd op deze beurt lijken. */
 function neemTerug(n, zin) {
   const S = session.S;
   for (let i = 0; i < n; i++) unmakeMove(S);
@@ -7859,7 +7860,7 @@ function neemTerug(n, zin) {
   nieuweStand(S);
   renderBoard();
   updateTrays();
-  say(herhaalOpBeurt(S) || zin);
+  say(laatsteTweedeKeer(S) === S.hist.length && herhaalOpBeurt(S) || zin);
 }
 const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim? 🐢';
 const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢';
@@ -8477,19 +8478,24 @@ function toonEindkaart(html, setup) {
    snelle tik weer Zet terug en nooit de Speurbril. */
 function eindActies(opzij) {
   if (opzij) { setActions([{ label: 'Uitslag ▶', cls: 'sun', fn: toonUitslag, id: 'uitslag' }]); return; }
+  eindRijSinds = performance.now();
   setActions([{ label: '👀 Bekijk het bord', cls: 'plain dubbel', fn: bekijkBord, id: 'bekijkBord' }].concat(kanTerugNaEinde() ?
     [{ label: '↩\nZet terug', cls: 'plain small helper', fn: zetTerugNaEinde, id: 'terugNaEinde' }] : []));
 }
+/* Zet terug na het einde doet pas iets als zijn rij een halve seconde onder het bord staat: een tweede snelle tik die voor
+   Uitslag bedoeld was, of voor een andere rij die in de rij met de kaart verandert, kost het kind nooit de kaart */
+const TERUG_RUST_MS = 500;
+let eindRijSinds = 0;
 function kanTerugNaEinde() {
   return !!session && session.kind === 'game' && !session.online && session.over && session.S.hist.length > 0;
 }
 /* Na het einde neemt Zet terug zoveel halve zetten terug dat het kind weer aan zet is, welk einde het ook was. Een einde
    dat telde, laat zijn merk op het potje, dus dat telt geen tweede keer; een einde dat niets telde, liet geen merk. */
 function zetTerugNaEinde() {
-  if (!kanTerugNaEinde()) return;
+  if (!kanTerugNaEinde() || performance.now() - eindRijSinds < TERUG_RUST_MS) return;
   sluitEindkaart();
   session.over = false;
-  /* wat van voor het einde nog wacht, zoals de beurt van Turbo na een truc, hoort niet bij het potje dat nu verder loopt */
+  /* wat van voor het einde nog wacht, zoals de randjes van een truc, hoort niet bij het potje dat nu verder loopt */
   session.stap = (session.stap || 0) + 1;
   $('patience').classList.remove('hidden');
   gameActions();

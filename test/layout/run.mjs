@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -1106,13 +1106,14 @@ for (const [W, H] of KLEIN) {
 
 /* Zet terug na het einde staat naast Bekijk het bord, op de plek van Zet terug tijdens het potje: beide knoppen passen met
    hun tekst, de kaart bedekt ze niet, en het bord staat waar het tijdens het potje stond. Een kind tikt op de plek van de
-   knop; een tweede snelle tik daar raakt weer Zet terug, nooit de Speurbril. Ook op een brede maat, waar de rij in de
-   zijkolom staat. */
+   knop; een tweede snelle tik daar raakt weer Zet terug, nooit de Speurbril. Twee snelle tikken op Uitslag, waar daarna Zet
+   terug staat, nemen niets terug. Ook op een brede maat, waar de rij in de zijkolom staat. */
 for (const [W, H] of [[360, 640], [375, 647], [375, 553], [1024, 748]]) {
   const n5 = '[7.9.5] ' + W + 'x' + H + ': na het einde staan Bekijk het bord en Zet terug naast elkaar onder het bord, in beeld, niet bedekt en minstens 44 hoog, niets scrolt en het bord blijft staan; na Zet terug ook';
   const n6 = '[7.9.6] ' + W + 'x' + H + ': Zet terug na het einde staat precies waar Zet terug tijdens het potje staat, Bekijk het bord waar de andere twee hulpjes staan, en een tweede tik op die plek neemt nog eens terug zonder Speurbril';
-  GEVALLEN.push({ regels: [n5, n6], code: `
-      const n5 = ${JSON.stringify(n5)}, n6 = ${JSON.stringify(n6)};
+  const n8 = '[7.9.8] ' + W + 'x' + H + ': twee snelle tikken op Uitslag, op de plek waar daarna Zet terug staat, nemen niets terug: de kaart ligt er weer met Zet terug';
+  GEVALLEN.push({ regels: [n5, n6, n8], code: `
+      const n5 = ${JSON.stringify(n5)}, n6 = ${JSON.stringify(n6)}, n8 = ${JSON.stringify(n8)};
       await vers(${W}, ${H});
       await startPotje();
       const voor = await rect('#board');
@@ -1139,6 +1140,17 @@ for (const [W, H] of [[360, 640], [375, 647], [375, 553], [1024, 748]]) {
       check(n5, 'niets scrolt', !(await scrolt()));
       check(n5, 'het bord staat waar het tijdens het potje stond', gelijk(voor, await rect('#board')));
       const x = zt ? (zt.left + zt.right) / 2 : 1, y = zt ? (zt.top + zt.bottom) / 2 : 1;
+      if (bk) await page.mouse.click((bk.left + bk.right) / 2, (bk.top + bk.bottom) / 2);
+      await page.waitForTimeout(200);
+      const ui = (await knoppen()).find(b => b.t.includes('Uitslag'));
+      check(n8, 'testopzet: de kaart ligt opzij, en de plek van Zet terug ligt op Uitslag', !(await stand()).kaart && !!ui && x >= ui.left && x <= ui.right && y >= ui.top && y <= ui.bottom);
+      await page.mouse.click(x, y);
+      await page.mouse.click(x, y);
+      await page.waitForTimeout(100);
+      const rij8 = await knoppen(), na8 = await stand();
+      check(n8, 'de kaart ligt er weer met Bekijk het bord en Zet terug, en er is niets teruggenomen (' + na8.zetten + ', ' + rij8.map(b => b.t).join(' | ') + ')',
+        na8.kaart && na8.zetten === 5 && rij8.length === 2 && rij8.some(b => b.t.includes('Zet terug')));
+      await page.waitForTimeout(600);
       await page.mouse.click(x, y);
       const hulp = await knoppen(), na1 = await stand();
       const hz = hulp.find(b => b.t.includes('Zet terug')), dw = hulp.find(b => b.t.includes('Denkwolk')), sb = hulp.find(b => b.t.includes('Speurbril'));
@@ -1149,7 +1161,7 @@ for (const [W, H] of [[360, 640], [375, 647], [375, 553], [1024, 748]]) {
       check(n5, 'na Zet terug: de zin past heel in de strook', await page.evaluate(() => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
         return /je zet is terug/.test(b.textContent) && st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5; }));
       check(n5, 'na Zet terug: niets scrolt en het bord staat nog op zijn plek', !(await scrolt()) && gelijk(voor, await rect('#board')));
-      check(n6, 'Zet terug na het einde stond precies waar Zet terug tijdens het potje staat', !!zt && !!hz && gelijk(zt, hz));
+      check(n6, 'Zet terug na het einde stond precies waar Zet terug tijdens het potje staat, met hetzelfde label', !!zt && !!hz && gelijk(zt, hz) && zt.t === hz.t);
       check(n6, 'Bekijk het bord stond waar Denkwolk en Speurbril samen staan', !!bk && !!dw && !!sb && Math.abs(bk.left - dw.left) < 0.5 &&
         Math.abs(bk.right - sb.right) < 0.5 && Math.abs(bk.top - dw.top) < 0.5 && Math.abs(bk.h - dw.h) < 0.5);
       await page.mouse.click(x, y);
