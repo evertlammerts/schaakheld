@@ -203,18 +203,34 @@ README.md voor de spelvormen en de opbouw.
   Zet terug na het einde doet pas iets als zijn rij een halve seconde onder
   het bord staat (`TERUG_RUST_MS`), zodat een tweede snelle tik die voor
   Uitslag bedoeld was, of voor een andere rij die in de rij met de kaart
-  verandert, de kaart nooit kost. Het neemt terug tot het kind weer aan zet is: twee halve zetten als Turbo de
-  laatste deed, anders een. Het potje loopt dan verder en staat weer
-  bewaard, met zijn merk als het einde telde; een einde dat niets telde,
-  liet geen merk, en het volgende einde telt dan wel. Na Zet terug, tijdens
-  en na het potje, zegt de strook de regel over een stelling die er al eens
-  stond als de stelling die nu op het bord staat er al eens stond, anders
-  de zin van Zet terug (na het einde met de woorden over de XP als het
-  potje telde); over een oudere tweede keer zegt Zet terug niets. Een
-  herlading terwijl de kaart er
-  ligt, sluit de kaart en neemt Zet terug mee; dat is gewild. Zet terug
-  tijdens en na het potje delen `neemTerug`, dat ook de zin kiest, en alleen
-  `eindActies` bouwt de rij onder het bord na het einde.
+  verandert, de kaart nooit kost. Het neemt terug tot het kind weer aan zet
+  is: twee halve zetten als Turbo de laatste deed, anders een. Het potje
+  loopt dan verder en staat weer bewaard, met zijn merk als het einde
+  telde; een einde dat niets telde, liet geen merk, en het volgende einde
+  telt dan wel. Na Zet terug, tijdens en na het potje, zegt de strook de
+  regel over een stelling die er al eens stond als de stelling die nu op
+  het bord staat er al eens stond, anders de zin van Zet terug (na het
+  einde met de woorden over de XP als het potje telde); over een oudere
+  tweede keer zegt Zet terug niets. Een herlading terwijl de kaart er ligt,
+  sluit de kaart en neemt Zet terug mee; dat is gewild. Zet terug tijdens
+  en na het potje delen `neemTerug`, dat ook de zin kiest, en alleen
+  `eindActies` bouwt de rij onder het bord na het einde, behalve bij het
+  terugkijken: dat heeft een eigen rij, zonder Zet terug.
+- Na een potje tegen Turbo is Bekijk het bord terugkijken
+  (`terugkijken(potje, laatste)`): het bord zoals het eindigde, met ◀ en ▶
+  een halve zet terug of verder, ⏭ Stip naar de volgende stip en Uitslag.
+  Het kind stapt op een eigen bord, dus het potje van de sessie verandert
+  er nooit door; Uitslag zet het bord, de strook, de balk en de rij terug
+  zoals ze met de kaart waren, en Zet terug geeft daarna precies wat het
+  zonder terugkijken geeft. In de balk staat dan een grafiek van het
+  verschil in punten na elke halve zet (alleen om naar te kijken, afgekapt
+  op tien), met een stip bij de eerste drie lessen van `rankLessons`. De
+  strook verandert pas bij de eerste stap; de zin van de zet in beeld maakt
+  alleen `kijkStrook`. Een potje zonder kosten heeft geen stippen.
+  `terugkijken` leest geen sessie, zodat het ook een bewaard afgelopen
+  potje uit `leesKlaar()` kan tonen, met een eigen laatste knop. Na een
+  potje met een ander kind en na een openingsles is Bekijk het bord zoals
+  voorheen.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
   tellerpaden en velden komen erbij, oude blijven staan, en elke verandering
   aan wat bewaard wordt krijgt een migratie en een compat-test (zie Testen).

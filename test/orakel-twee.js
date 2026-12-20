@@ -3840,6 +3840,23 @@ async function orakelTwee() {
     }
   });
 
+  await regel('[7.11.9] na een potje met een ander kind is Bekijk het bord zoals altijd: het bord zoals het eindigde, Uitslag ▶ eronder, geen grafiek en de strook zoals hij was', async function (check) {
+    const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
+    await samenSpelen(daan, fien);
+    for (const k of ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5', 'g8f6', 'h5f7']) await speel(daan, fien, k);
+    check('testopzet: schaakmat, en allebei de eindkaart', [daan, fien].every(function (x) { return x.get('!!(session && session.over)') && zichtbaar(x, 'eindkaart'); }));
+    for (const x of [daan, fien]) {
+      const bord = x.get('session.S.hist.map(function (u) { return moveKey(u.m); }).join(" ")'), strook = x.get('$("bubble").innerHTML'), balk = zichtbaar(x, 'verschil');
+      tikTekst(x, 'Bekijk het bord');
+      await wacht();
+      const rij = x.el('actionRow').children.filter(function (b) { return !tikbaar(x, b); }).map(function (b) { return knopTekst(x, b).trim(); });
+      check(x.naam + ': onder het bord alleen Uitslag ▶ (' + JSON.stringify(rij) + ')', JSON.stringify(rij) === '["Uitslag ▶"]');
+      check(x.naam + ': geen grafiek, de balk en de strook zoals ze waren', !zichtbaar(x, 'grafiek') && zichtbaar(x, 'verschil') === balk && x.get('$("bubble").innerHTML') === strook);
+      check(x.naam + ': het bord zoals het eindigde, en het potje is niet veranderd', x.get('session.S.hist.map(function (u) { return moveKey(u.m); }).join(" ")') === bord &&
+        x.get('BD.last ? alg(BD.last[0]) + alg(BD.last[1]) : ""') === 'h5f7');
+    }
+  });
+
   await regel('[4.7] beide verbonden kaarten zeggen wie het potje start', async function (check) {
     const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
     await daan.ev('mpHostQR()');
