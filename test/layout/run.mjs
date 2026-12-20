@@ -29,7 +29,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.5.4', '7.7.12', '7.8.10', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.5.4', '7.7.12', '7.8.10', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -2066,6 +2066,64 @@ for (const [W, H] of MATEN) {
       });
       check(n2, 'testopzet: als niets te lezen is, zegt de zin dat (' + alles.zin + ')', alles.zin === ${JSON.stringify(KAPOT_ALLES)});
       check(n2, 'als niets te lezen is: de zin heel in hoogstens twee regels (' + alles.regels + ')', alles.regels >= 1 && alles.regels <= 2 && alles.heel);` });
+}
+
+/* Wat de zetten van het kind kostten, staat alleen in de opslag: een bewaard potje met en zonder kosten ziet er thuis, in
+   het potje en bij de voorspelvraag hetzelfde uit. In dit potje speelt wit 5.Pxe5, en Turbo vraagt bij d6xe5. */
+const VOOR_VRAAG_KOSTEN = ['e2e4', 'e7e5', 'g1f3', 'g8f6', 'f1c4', 'f8c5', 'd2d3', 'd7d6'];
+for (const [W, H] of KLEIN) {
+  const n = '[7.3.9] ' + W + 'x' + H + ': met en zonder kosten in het bewaarde potje staat er thuis, in het potje en bij de voorspelvraag hetzelfde op het scherm, en als Turbo vraagt, staan de kosten van de zet al bewaard';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      const zetten = ${JSON.stringify(VOOR_VRAAG_KOSTEN)}, doc = JSON.parse(DOC);
+      doc.lww.guard = { v: false, t: 1 };
+      doc.lww.predict = { v: true, t: 1 };
+      const record = { level: 2, stap: 11, moves: zetten, tips: 3, drawAsked: null, started: 1, updated: 1, patXP: 0, herhaalGezegd: null,
+        hoe: [null, null, null, null] };
+      /* wat een kind ziet: tekst en plek van de delen van het scherm en van elke knop in beeld */
+      const beeld = () => page.evaluate(() => {
+        const zie = e => !!e && e.getClientRects().length > 0;
+        const plek = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(x => Math.round(x * 10) / 10).join(','); };
+        const uit = {};
+        for (const id of ['verder', 'board', 'strook', 'bubble', 'modeTitle', 'bewaard', 'onder', 'overlay']) {
+          const e = document.getElementById(id);
+          uit[id] = zie(e) ? e.innerText + '@' + plek(e) : null;
+        }
+        uit.knoppen = [...document.querySelectorAll('button')].filter(zie).map(b => b.innerText + '@' + plek(b));
+        uit.pagina = [document.documentElement.scrollWidth, document.documentElement.scrollHeight];
+        return uit;
+      });
+      const beelden = {};
+      let kosten = null;
+      for (const soort of ['zonder', 'met']) {
+        const r = soort === 'met' ? Object.assign({}, record, { maat: 1, kosten }) : record;
+        await vers(${W}, ${H}, { schaakheld1: JSON.stringify(doc), 'schaakheld-potje': JSON.stringify({ v: 2, games: { 2: r } }) });
+        if (!kosten) kosten = await page.evaluate(zetten => {
+          const S = newGame(), k = {};
+          zetten.forEach((z, p) => {
+            const m = legalMoves(S).find(x => moveKey(x) === z);
+            if (p % 2 === 0) { const c = moveCost(S, m); k[p] = { z: c.z, b: c.b, s: c.s, e: c.e, lz: c.lz, lb: c.lb, einde: c.einde, d: c.d, punten: c.punten }; }
+            makeMove(S, m);
+          });
+          return k;
+        }, zetten);
+        await page.evaluate(() => { Math.random = () => 0.1; });
+        const thuis = await beeld();
+        await klik('#verderKaart'); await page.waitForTimeout(500);
+        const spel = await beeld();
+        await zet('f3e5'); await page.waitForTimeout(1500);
+        const vraag = await beeld();
+        const na = await page.evaluate(() => ({ modus: BD.mode, potje: JSON.parse(localStorage.getItem('schaakheld-potje')).games['2'] }));
+        check(n, soort + ': testopzet, Turbo vraagt', na.modus === 'predict' && /Welk stuk zet Turbo/.test(vraag.bubble || ''));
+        check(n, soort + ': de kosten van de zet staan bewaard terwijl Turbo vraagt', !!na.potje && na.potje.moves.length === 9 && !!na.potje.kosten &&
+          !!na.potje.kosten[8] && na.potje.kosten[8].z === 'f3e5');
+        beelden[soort] = { thuis, spel, vraag };
+        await foto('kosten-' + soort + '-${W}x${H}');
+      }
+      for (const wat of ['thuis', 'spel', 'vraag']) {
+        const a = JSON.stringify(beelden.zonder[wat]), b = JSON.stringify(beelden.met[wat]);
+        check(n, wat + ': met en zonder kosten hetzelfde' + (a === b ? '' : ' (' + a + ' / ' + b + ')'), a === b);
+      }` });
 }
 
 function draai(geval) {
