@@ -1274,7 +1274,7 @@
         const st = E.TURBO_STAPPEN[stap - 1];
         if (st.niveau) continue;
         if (st.dut) {
-          /* net onder en net boven de eigen kans: elke andere stap heeft een kans buiten dat stukje */
+          /* net onder en net boven de eigen kans: elke buurstap heeft een kans buiten dat stukje */
           let r = metStap(Z, stap, rij([st.dut - 0.001, 0.5]));
           check('stap ' + stap + ', toeval net onder ' + st.dut + ': een zet zomaar (' + r.zet + ', ' + r.hoe + ')', r.hoe === 'toeval' && r.zet === zomaarZet);
           r = metStap(Z, stap, rij([st.dut + 0.001, 0.5]));
