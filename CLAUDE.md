@@ -120,16 +120,20 @@ README.md voor de spelvormen en de opbouw.
   te lezen is, valt weg, nooit het potje, en een bewaard potje dat niet
   opengaat, blijft staan zoals het bewaard is; een potje zonder `maat` is
   van voor de kosten, en zijn oude zetten blijven zonder), de laatste
-  afgelopen potjes tegen Turbo (`schaakheld-klaar`: `{v: 1, potjes}`, de
-  nieuwste eerst; per potje de `started` van het potje als identiteit,
+  afgelopen potjes tegen Turbo (`schaakheld-klaar`: `{v: 1, potjes}`, in de
+  volgorde waarin ze op dit apparaat eindigden, het laatste eerst, wat de
+  klok ook zegt; per potje de `started` van het potje als identiteit,
   `stap`, `moves`, `uitslag` (`gewonnen`, `remise` of `verloren`, zoals het
   kind het ziet), `reden`, `eind` en `hoe`, en met `maat` de `kosten` zoals
   het potje ze bij het einde had. Elk einde waarvoor `eindeTelt` ja zegt,
-  bewaart het potje na het tellen, ook als het de eerste keer al telde; een
-  volgend einde van hetzelfde potje vervangt het. Hoogstens tien, geen van
-  meer dan dertig dagen geleden; lukt schrijven niet, dan gaat het oudste
-  eraf tot het past. `leesKlaar()` geeft ze: een potje dat niet te lezen
-  is, valt weg, nooit de lijst, en een andere versie telt als leeg. De
+  zet het potje na het tellen vooraan, ook als het de eerste keer al
+  telde; een eerder einde van hetzelfde potje gaat dan weg. Hoogstens tien,
+  de eerste tien van die volgorde; de eindtijd beslist alleen de dertig
+  dagen (een eindtijd na nu blijft staan) en moet een datum kunnen zijn,
+  van 0 tot en met 8,64e15. Lukt schrijven niet, dan gaat het achterste
+  eraf tot het past. `leesKlaar()` geeft ze in de volgorde van de opslag:
+  een potje dat niet te lezen is, valt weg, nooit de lijst, en een andere
+  versie telt als leeg. De
   kosten kijkt pas het openen van een potje na, met `leesKosten`), de
   stellingen van de gemarkeerde zetten uit potjes tegen Turbo, om later
   opnieuw te proberen (`schaakheld-herkansing`: `{v: 1, stellingen}`, wat
@@ -174,6 +178,13 @@ README.md voor de spelvormen en de opbouw.
   (`schaakheld-inv`), het koppelaccount (`schaakheld-acc`), de id van het
   apparaat (`schaakheld-dev`) en een ander serveradres
   (`schaakheld-server`).
+- De les op de eindkaart van een potje tegen Turbo komt alleen uit de kosten
+  die het potje bewaarde; bij het einde wordt niets opnieuw gemeten. De les is
+  de duurste zet van het kind van minstens 2,00 (`rankLessons`), benoemd door
+  `lessonKind`. Zonder les is er "Dit was een topzet" voor de beste zet van het
+  kind (`topMove`), alleen als die hoogstens 0,50 kostte of mat zette; zonder
+  beide, en alleen als elke zet van het kind kosten heeft, zegt de kaart dat er
+  geen grote fout was. Een post telt alleen bij de zet die er staat.
 - Wat een kind nog moet zien (een zin in de strook, een venster, wat een
   potje verdiende) staat bij het bewaarde potje of bij het paar, nooit
   alleen in een variabele in het geheugen: een herlading of een app die
@@ -183,6 +194,27 @@ README.md voor de spelvormen en de opbouw.
   "een potje in de kamer door al zijn gebeurtenissen" en "een potje op de
   staat door al zijn gebeurtenissen" in `test/orakel-twee-6.js` lezen elke
   sleutel van `MP` en falen op een veld zonder plek.
+- Na het einde van een potje tegen Turbo staat het potje niet meer bewaard.
+  Zolang de eindkaart er ligt, staat Zet terug naast Bekijk het bord, op de
+  plek van Zet terug tijdens het potje: Bekijk het bord vult de eerste twee
+  kolommen van de hulpjes, Zet terug de derde, zodat een tweede snelle tik
+  weer Zet terug raakt en nooit de Speurbril (niet als de kaart opzij ligt,
+  niet in de stappen van de les, nooit na een potje met een ander kind).
+  Zet terug na het einde doet pas iets als zijn rij een halve seconde onder
+  het bord staat (`TERUG_RUST_MS`), zodat een tweede snelle tik die voor
+  Uitslag bedoeld was, of voor een andere rij die in de rij met de kaart
+  verandert, de kaart nooit kost. Het neemt terug tot het kind weer aan zet is: twee halve zetten als Turbo de
+  laatste deed, anders een. Het potje loopt dan verder en staat weer
+  bewaard, met zijn merk als het einde telde; een einde dat niets telde,
+  liet geen merk, en het volgende einde telt dan wel. Na Zet terug, tijdens
+  en na het potje, zegt de strook de regel over een stelling die er al eens
+  stond als de stelling die nu op het bord staat er al eens stond, anders
+  de zin van Zet terug (na het einde met de woorden over de XP als het
+  potje telde); over een oudere tweede keer zegt Zet terug niets. Een
+  herlading terwijl de kaart er
+  ligt, sluit de kaart en neemt Zet terug mee; dat is gewild. Zet terug
+  tijdens en na het potje delen `neemTerug`, dat ook de zin kiest, en alleen
+  `eindActies` bouwt de rij onder het bord na het einde.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
   tellerpaden en velden komen erbij, oude blijven staan, en elke verandering
   aan wat bewaard wordt krijgt een migratie en een compat-test (zie Testen).
@@ -242,7 +274,8 @@ README.md voor de spelvormen en de opbouw.
   fout in een async-blok komt als `ASYNC EXCEPTION` in de uitvoer): de
   engine-tests, de flowtests en de tests met twee apparaten onder jsc, de
   PWA-checks, de woordlijst, de compatibiliteitspoort (node), de
-  layoutcontroles (`playwright-cli`; met `LAYOUT_POORT` als twee bomen
+  layoutcontroles (`playwright-cli`, verdeeld over vier browsers op de
+  poort en de poort plus 100, 200 en 300; met `LAYOUT_POORT` als twee bomen
   tegelijk draaien) en de Go-tests (met een go-toolchain, anders op de
   devbox). Alle suites moeten groen zijn voor een wijziging telt als af.
   Welk bestand wat test en hoe je een test schrijft: `test/README.md`.
@@ -252,8 +285,9 @@ README.md voor de spelvormen en de opbouw.
 - Engine-wijzigingen: perft-counts in `test/test-engine.js` zijn heilig.
   Nooit een verwachte count aanpassen om een test groen te krijgen. De
   regels over schaken die in de engine wonen (de voorraden, het
-  blunder-alarm, herhaling, de knopenbudgetten, het belangrijkste moment)
-  staan in `test/orakel-engine.js`.
+  blunder-alarm, herhaling, de knopenbudgetten, wat een zet kostte, de
+  rangorde en de soorten van de les, en de topzet) staan in
+  `test/orakel-engine.js`.
 - Alles wat pas misgaat als beide kanten echt draaien (samen spelen,
   vrienden, uitnodigen, potjes over dagen, koppelen en sync) hoort in de
   tests met twee apparaten: twee (of meer) volledige app-instanties met

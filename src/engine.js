@@ -1613,132 +1613,53 @@ function pieceTaskFrom(S) {
   return { S, type: 'stuk', hang: th[0], answers: saves };
 }
 
-/* --- the key moment of a game against Turbo (the child plays White) --- */
+/* de beste zet van het kind in een potje tegen Turbo (het kind speelt wit) */
 
 const POINTS = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 function capturedSq(S, m) { return m.flags === 'e' ? m.to + (S.turn === 'w' ? -16 : 16) : m.to; }
 function isPattern(info) { return info.fork.length >= 2 || !!info.pin || !!info.skewer || info.discovered.length > 0; }
 
-/* What one move m of White meant, from the position before it: at most one
-   moment, the first kind that applies, or null. A loss is in centipawns and
-   comes from blunderCheck: from 150, so the exchange counts and one pawn
-   never, and only when another move loses at least a pawn less. verlies is the
-   same loss by the children's table, for the text. */
-function moveMoment(S, m) {
-  const base = { moveNo: S.full, ply: S.hist.length, move: moveKey(m) };
-  const bc = blunderCheck(S, m);
-  if (bc && bc.mate) return Object.assign(base, { kind: 'mat', loss: MATE, punish: moveKey(bc.punish) });
-  /* Turbo takes back on the square the child just captured on: the lesson is
-     the defended piece that was taken, not a piece left hanging. */
-  if (bc && bc.punish && isCapture(S, m) && bc.punish.to === m.to)
-    return Object.assign(base, { kind: 'ruil', loss: bc.loss, verlies: bc.points, sq: alg(m.to), punish: moveKey(bc.punish) });
-  if (bc && bc.punish) {
-    makeMove(S, m);
-    const cap = isCapture(S, bc.punish), t = capturedSq(S, bc.punish), victim = cap ? (S.board[t] || 'p') : null;
-    const exchange = cap && S.board[t] ? seeSquare(S, t) : 0;
-    const undefended = cap && findAttacker(S, t, 'w') < 0;
-    const info = patternsAfterMove(S, bc.punish), by = NAME_NL[S.board[bc.punish.from].toLowerCase()];
-    unmakeMove(S);
-    const taken = victim ? { sq: alg(t), piece: NAME_NL[victim.toLowerCase()], points: POINTS[victim.toLowerCase()] } : {};
-    const loss = { loss: bc.loss, verlies: bc.points, punish: moveKey(bc.punish) };
-    /* a capture that wins on its own square is the lesson, whatever shape the
-       capturing piece makes afterwards; a trick only when the gain lies elsewhere */
-    if (undefended) {
-      /* taken where it went itself: no guard of that square went away */
-      const d = t === m.to ? -1 : findAttacker(S, t, 'w');
-      return Object.assign(base, { kind: 'hang', self: t === m.to, defender: d >= 0 ? NAME_NL[S.board[d].toLowerCase()] : null,
-        moved: d >= 0 && d === m.from }, loss, taken);
-    }
-    if (cap && exchange >= bc.loss - 50) return Object.assign(base, { kind: 'slag', by }, loss, taken);
-    if (isPattern(info)) return Object.assign(base, { kind: 'truc' }, loss, taken);
-  }
+/* Was zet m van wit goed, uit de stelling S ervoor: een slag die op zijn veld minstens 2,50 wint, of een truc vanaf een
+   veilig veld; anders null. gain in honderden van de engine, winst in die van de tabel van de kinderen; piece alleen
+   als Turbo niet terug kan slaan. */
+function goodMove(S, m) {
+  const base = { moveNo: S.full, ply: S.hist.length, move: moveKey(m), kind: 'goed', stuk: NAME_NL[S.board[m.from].toLowerCase()] };
   if (isCapture(S, m)) {
     const victim = (S.board[capturedSq(S, m)] || 'p').toLowerCase();
     makeMove(S, m);
     const back = seeSquare(S, m.to), backPoints = seeSquare(S, m.to, TABEL);
     unmakeMove(S);
     const net = VAL[victim] - back;
-    if (net >= 250) return Object.assign(base, { kind: 'goed', gain: net, winst: TABEL[victim] - backPoints, sq: alg(m.to),
-      piece: back === 0 ? NAME_NL[victim] : null });
-  }
-  makeMove(S, m);
-  const mated = inCheck(S) && legalMoves(S).length === 0;
-  unmakeMove(S);
-  if (mated) return null;
-  const mate = mateReply(S);
-  if (mate) return Object.assign(base, { kind: 'gemist', loss: 1000, mateWith: moveKey(mate) });
-  /* a capture that would have cost more elsewhere (a queen that had to flee)
-     was rightly left: it counts only when taking left White 2.5 points better */
-  const resultOf = x => { makeMove(S, x); const v = forcedMaterial(S); unmakeMove(S); return v; };
-  const afterM = resultOf(m);
-  const wins = winnableCaptures(S).filter(x => x.gain >= 300 && resultOf(x.move) - afterM >= 250);
-  if (wins.length && !wins.some(x => isCapture(S, m) && capturedSq(S, m) === x.sq)) {
-    const w = wins.reduce((a, b) => b.gain > a.gain ? b : a);
-    return Object.assign(base, { kind: 'gemist', loss: w.gain, winst: seeSquare(S, w.sq, TABEL), sq: alg(w.sq),
-      piece: NAME_NL[S.board[w.sq].toLowerCase()], points: POINTS[S.board[w.sq].toLowerCase()], with: moveKey(w.move) });
+    if (net >= 250) return Object.assign(base, { gain: net, winst: TABEL[victim] - backPoints, sq: alg(m.to), piece: back === 0 ? NAME_NL[victim] : null });
   }
   const info = patternsAfterMove(S, m);
-  if (info.safe && isPattern(info)) return Object.assign(base, { kind: 'goed', pattern: true, gain: 0 });
-  return null;
+  makeMove(S, m);
+  const mated = inCheck(S) && legalMoves(S).length === 0;
+  const doelen = info.fork.length >= 2 ? info.fork.map(t => NAME_NL[S.board[t].toLowerCase()]) : undefined;
+  unmakeMove(S);
+  if (mated || !info.safe || !isPattern(info)) return null;
+  return Object.assign(base, { pattern: true, gain: 0, doelen });
 }
-/* White's material when the game had `ply` half-moves. */
-function materialAt(S, ply) {
-  const back = [];
-  while (S.hist.length > ply) { back.push(S.hist[S.hist.length - 1].m); unmakeMove(S); }
-  const v = material(S);
-  for (let i = back.length - 1; i >= 0; i--) makeMove(S, back[i]);
-  return v;
-}
-/* Did Turbo use a moment of loss: his next move was the punishment, or a
-   capture on the square of the piece that could be taken. A chance the child
-   missed (gemist) happened whatever Turbo did. */
-function momentUsed(k, S) {
-  if (k.kind === 'gemist' || k.kind === 'goed') return true;
-  const u = S && S.hist[k.ply + 1];
-  if (!u) return false;
-  /* een truc speelt hij met de zet van de truc; slaat hij met iets anders, dan liet hij de truc liggen */
-  if (k.kind === 'truc') return moveKey(u.m) === k.punish;
-  return moveKey(u.m) === k.punish || (!!u.cap && !!k.sq && alg(u.m.to) === k.sq);
-}
-/* The one moment for the end card: what Turbo really did goes before what he
-   could have done. First the largest loss he used (a mate he gave is the
-   largest), then a mate he let pass, then the largest loss he let pass, then
-   the best good move; on a tie the earliest, since the first big mistake
-   usually decided the game. A capture that Turbo used knows whether the child
-   took back on that square with its next move. A pattern move counts as good only when it worked: after
-   the child's next move White is at least 2 points better than before it,
-   because the detector also sees forks that win nothing. */
-function chooseMoment(moments, S) {
-  const ms = moments.filter(Boolean).map(x => {
-    if (!x.pattern) return Object.assign({}, x, { used: momentUsed(x, S) });
-    if (!S || S.hist.length < x.ply + 3) return null;
-    const gain = materialAt(S, x.ply + 3) - materialAt(S, x.ply);
-    return gain >= 200 ? Object.assign({}, x, { gain, used: true }) : null;
-  }).filter(Boolean);
-  const grootste = xs => xs.reduce((a, b) => (b.kind === 'mat' ? Infinity : b.loss) > (a.kind === 'mat' ? Infinity : a.loss) ? b : a);
-  const lost = ms.filter(x => x.kind !== 'goed'), usedLost = lost.filter(x => x.used);
-  const pick = usedLost.length ? grootste(usedLost) : lost.find(x => x.kind === 'mat') || (lost.length ? grootste(lost) : null);
-  if (pick) {
-    if (pick.kind !== 'slag' || !pick.used) return pick;
-    const u = S && S.hist[pick.ply + 2];
-    return Object.assign({}, pick, { terug: !!u && !!u.cap && alg(u.m.to) === pick.sq });
-  }
-  const good = ms.filter(x => x.kind === 'goed');
-  return good.length ? good.reduce((a, b) => b.gain > a.gain ? b : a) : null;
-}
-/* The key moment of the game so far, from its first move; perMove gives the
-   moment of one move of White (the app passes the ones it worked out while
-   Turbo thought, with the names for the end card). */
-function keyMoment(S, perMove) {
-  perMove = perMove || moveMoment;
-  const moves = S.hist.map(u => u.m);
+/* De beste zet van wit in het potje S, voor "Dit was een topzet", of null: de goede zet met de grootste winst, bij gelijke
+   winst de vroegste. Een truc telt alleen als hij werkte: na de volgende zet van wit staat wit minstens 2 punten beter
+   dan voor de truc, want de detector ziet ook trucs die niets winnen. */
+function topMove(S) {
+  const moves = S.hist.map(u => u.m), stand = [];
   for (let i = 0; i < moves.length; i++) unmakeMove(S);
-  const moments = [];
+  const goed = [];
   for (const m of moves) {
-    if (S.turn === 'w') moments.push(perMove(S, m));
+    stand.push(material(S));
+    if (S.turn === 'w') { const k = goodMove(S, m); if (k) goed.push(k); }
     makeMove(S, m);
   }
-  return chooseMoment(moments, S);
+  stand.push(material(S));
+  let top = null;
+  for (const k of goed) {
+    const gain = !k.pattern ? k.gain : k.ply + 3 < stand.length ? stand[k.ply + 3] - stand[k.ply] : -Infinity;
+    if (k.pattern && gain < 200) continue;
+    if (!top || gain > top.gain) top = Object.assign(k, { gain });
+  }
+  return top;
 }
 
 /* --- wat een zet kostte --- */
@@ -1859,12 +1780,16 @@ function moveCost(S, m, nodes) {
     return best;
   }
   const others = legal.filter(x => x !== z);
+  /* een zet waarna het potje in remise is, is 0 waard en heeft geen lijn erna, wat de reden ook is: de zoektocht zelf
+     zoekt na te weinig materiaal gewoon door */
+  const remise = new Set(legal.filter(x => { makeMove(S, x); const st = gameEnd(S); unmakeMove(S); return st.over && st.reason !== 'mat'; }));
   let found = null, done = 0;
   const round = d => {
     let alpha = -Infinity, b = null, s = -Infinity, e = 0, lz = NONE, lb = NONE;
     for (const x of [z].concat(order(others, found && found.b, 0))) {
       makeMove(S, x);
-      const sc = -ab(d - 1, -Infinity, -alpha, 1);
+      let sc = 0;
+      if (remise.has(x)) lines[1] = NONE; else sc = -ab(d - 1, -Infinity, -alpha, 1);
       unmakeMove(S);
       if (aborted) return false;
       if (x === z) { e = sc; lz = lines[1]; }
@@ -1963,8 +1888,7 @@ function trucWint(S, a, lz) {
 /* Wat voor les zet m van wie aan zet is, uit de stelling S ervoor en r = moveCost(S, m). De eerste soort die past: mat
    (Turbo zet mat in de lijn na de zet), remise, gemist met mat, een verlies (ruil, hang, slag, truc of verlies), een
    winst (gemist met een stuk of beter), en anders stil. Elke les heeft de beste zet, een verlies ook het antwoord van
-   Turbo (punish). verlies en winst zijn honderden van de tabel van de kinderen en points hele punten, zoals moveMoment
-   ze geeft. */
+   Turbo (punish). verlies en winst zijn honderden van de tabel van de kinderen en points hele punten. */
 function lessonKind(S, m, r) {
   const moveNo = S.full, ply = S.hist.length;
   const les = (kind, x) => Object.assign({ moveNo, ply, move: moveKey(m), best: r.b, kind }, x);
@@ -2179,5 +2103,5 @@ if (typeof module !== 'undefined') {
     repetitions, positionKey, pointsOf, forcedPoints, TABEL, lossStart, ALARM_NODES, SUPER_NODES, CHECK_NODES, SAFE_NODES, checkSafeTask, checkPieceTask, lineAfter, nodesSearched,
     moveCost, lessonCost, LES_NODES,
     LES_MIN, LES_TOP, rankLessons, lessonKind, lessonUsed, lessonTerug,
-    POINTS, moveMoment, chooseMoment, keyMoment, mateReply, TRUC_MIN, trucTask, trucTypes, saveKind, pieceTaskFrom };
+    POINTS, topMove, mateReply, TRUC_MIN, trucTask, trucTypes, saveKind, pieceTaskFrom };
 }

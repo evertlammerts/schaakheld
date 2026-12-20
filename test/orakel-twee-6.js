@@ -501,6 +501,20 @@ async function orakelTwee6() {
     check('één keer geteld, als winst', JSON.parse(tellers(mees))[1] === JSON.parse(voor)[1] + 1);
   });
 
+  await regel('[7.9.1] na een potje tussen vrienden op de staat staat bij geen van beiden Zet terug onder het bord', async function (check) {
+    zetDatum('2026-11-16T10:00:00');
+    const mees = maakApparaat('Mees'), fien = maakApparaat('Fien');
+    const fid = await vriendenpotje(mees, fien);
+    await potjeTot(mees, fien, 4, mees);
+    check('testopzet: een vriendenpotje op de staat', !!vriendenpotjeMet(mees, fid) && mees.get('opStaat()'));
+    await geefOp(mees);
+    await wacht();
+    for (const x of [mees, fien]) {
+      check(x.naam + ': de eindkaart met Bekijk het bord, zonder Zet terug', x.get('!!(session && session.over)') && zichtbaar(x, 'eindkaart') &&
+        kanTikken(x, 'Bekijk het bord') && !kanTikken(x, 'Zet terug'));
+    }
+  });
+
   const kleurUitdaging = [];
   for (const [vul, wat] of [[0, 'nullen'], [255, 'enen']]) {
     await regel('[6.4] een uitdaging (willekeur met ' + wat + '): Fien neemt hem aan bij het openen, en wit zet eerst', async function (check) {

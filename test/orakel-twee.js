@@ -205,6 +205,22 @@ async function orakelTwee() {
     check('de iPad heeft geen voorraad', tab.opslag.getItem('schaakheld-herkansing') === null && tab.get('leesHerkansing().length') === 0);
     check('op de telefoon staat de voorraad zoals na het antwoord', a.opslag.getItem('schaakheld-herkansing') === voorraad);
   });
+  await regel('[7.10.18] een potje met een ander kind dat eindigt, ook met mat of na twintig halve zetten opgegeven, schrijft aan geen van beide kanten iets onder schaakheld-klaar', async function (check) {
+    const MAT = ['e2e4', 'e7e5', 'd1h5', 'b8c6', 'f1c4', 'g8f6', 'h5f7'];
+    const TWINTIG_ZETTEN = ['e2e4', 'e7e5', 'g1f3', 'g8f6', 'f1c4', 'f8c5', 'b1c3', 'b8c6', 'd2d3', 'd7d6',
+      'c1g5', 'c8g4', 'h2h3', 'h7h6', 'g5h4', 'g4h5', 'a2a3', 'a7a6', 'b2b4', 'b7b5'];
+    for (const [wat, zetten, opgeven] of [['mat', MAT, false], ['opgeven na twintig halve zetten', TWINTIG_ZETTEN, true]]) {
+      const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+      await samenSpelen(a, b);
+      for (const z of zetten) await speel(a, b, z);
+      if (opgeven) await geefOp(aanZet(a, b));
+      await wacht(3000);
+      check(wat + ': testopzet, het potje is aan beide kanten uit na ' + zetten.length + ' halve zetten', a.get('!!(session && session.over)') &&
+        b.get('!!(session && session.over)') && a.get('MP.S.hist.length') === zetten.length && b.get('MP.S.hist.length') === zetten.length);
+      check(wat + ': niets onder schaakheld-klaar, aan beide kanten', a.opslag.getItem('schaakheld-klaar') === null && b.opslag.getItem('schaakheld-klaar') === null &&
+        a.get('leesKlaar().length') === 0 && b.get('leesKlaar().length') === 0);
+    }
+  });
 
   /* ================= [4.x] samen spelen en vrienden ================= */
 
@@ -3805,6 +3821,23 @@ async function orakelTwee() {
     tikTekst(daan, 'Uitslag');
     await wacht();
     check('de kaart is terug, met de vraag van Fien', zichtbaar(daan, 'eindkaart') && kanTikken(daan, 'Ja, vrienden!'));
+  });
+
+  await regel('[7.9.1] na een potje met een ander kind in de kamer staat geen Zet terug onder het bord, ook niet na Bekijk het bord en Uitslag', async function (check) {
+    const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
+    await samenSpelen(daan, fien);
+    for (const k of ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5', 'g8f6', 'h5f7']) await speel(daan, fien, k);
+    check('testopzet: schaakmat, en allebei de eindkaart', [daan, fien].every(function (x) { return x.get('!!(session && session.over)') && zichtbaar(x, 'eindkaart'); }) &&
+      daan.get('gameEnd(session.S).reason') === 'mat');
+    for (const x of [daan, fien]) {
+      check(x.naam + ': Bekijk het bord, geen Zet terug', kanTikken(x, 'Bekijk het bord') && !kanTikken(x, 'Zet terug'));
+      tikTekst(x, 'Bekijk het bord');
+      await wacht();
+      check(x.naam + ': met de kaart opzij Uitslag, geen Zet terug', kanTikken(x, 'Uitslag') && !kanTikken(x, 'Zet terug'));
+      tikTekst(x, 'Uitslag');
+      await wacht();
+      check(x.naam + ': na Uitslag de kaart, en nog steeds geen Zet terug', zichtbaar(x, 'eindkaart') && kanTikken(x, 'Bekijk het bord') && !kanTikken(x, 'Zet terug'));
+    }
   });
 
   await regel('[4.7] beide verbonden kaarten zeggen wie het potje start', async function (check) {
