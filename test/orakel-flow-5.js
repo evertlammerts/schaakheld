@@ -476,8 +476,7 @@ async function orakelFlow5() {
   };
   /* Een potje zoals een kind het speelt: vanaf de stelling g.fen, of vanaf het begin met de zetten g.voor uit een bewaard
      potje van een oudere versie (die hebben dus geen kosten), en dan de zetten g.zetten: die van wit tikt het kind, die
-     van zwart zet Turbo. Loopt het potje daarna nog, dan geeft het kind op. g.post legt vooraf een bewaarde post in het
-     potje. */
+     van zwart zet Turbo. Loopt het potje daarna nog, dan geeft het kind op. */
   const lesPotje5 = async function (g) {
     const start = g.fen ? parseFEN(g.fen) : naSpelen(g.voor || []), basis = start.hist.length, turbo = {};
     const vanWit = function (i) { return (i % 2 === 0) === (start.turn === 'w'); };
@@ -486,7 +485,6 @@ async function orakelFlow5() {
     try {
       const a = g.fen ? await potjeVanaf5(g.fen) : nieuwKind({ opslag: opslagMetPotje(2, g.voor) });
       if (!g.fen) { a.tik('verderKaart'); await wacht(); }
-      if (g.post) a.ev('session.kosten[' + g.post.ply + '] = ' + JSON.stringify(g.post.r));
       for (let i = 0; i < g.zetten.length && !a.get('!!session.over'); i++) {
         if (!vanWit(i)) continue;
         if (!zet(a, g.zetten[i])) throw new Error('testopzet: ' + g.zetten[i] + ' kan niet');
@@ -610,11 +608,8 @@ async function orakelFlow5() {
     { wat: 'remise door de vijftigste zet met de zet zelf', fen: 'k7/8/8/8/8/8/7n/K6R w - - 99 80', zetten: ['h1g1'], stappen: [
       ['Zet 80, jouw zet: Toren h1 → g1.', 'h1g1:a-sun', 0], ['Dat was de vijftigste zet zonder slaan of pionzet. Dat is remise.', '', 1],
       ['Beter was: Toren h1 → h2, slaat paard.', 'h1h2:a-leaf', 0], [REMISE_REGEL5, '', 0]] },
-    /* Pxa2 laat een paard tegen een kale koning over, waar Pb3 mat gaf. Een gemaakte post: de meting zoekt na te weinig
-       materiaal gewoon door, dus de zet die zelf zo eindigt, krijgt van de meting een lijn */
-    { wat: 'remise door te weinig materiaal met de zet zelf', fen: '8/8/8/8/8/8/p1K5/k1N5 w - - 0 1', zetten: ['c1a2'],
-      post: { ply: 0, r: { z: 'c1a2', b: 'c1b3', s: MATE - 1, e: 0, lz: [], lb: [], einde: { z: 'materiaal', b: 'mat' }, d: 4,
-        punten: { verlies: 0, winst: null, verschil: null } } }, stappen: [
+    /* Pxa2 laat een paard tegen een kale koning over, waar Pb3 mat gaf */
+    { wat: 'remise door te weinig materiaal met de zet zelf', fen: '8/8/8/8/8/8/p1K5/k1N5 w - - 0 1', zetten: ['c1a2'], stappen: [
         ['Zet 1, jouw zet: Paard c1 → a2, slaat pion.', 'c1a2:a-sun', 0], ['Na je zet hadden we te weinig stukken om mat te zetten. Dat is remise.', '', 1],
         ['Beter was: Paard c1 → b3.', 'c1b3:a-leaf', 0], [REMISE_REGEL5, '', 0]] },
     /* Df1+ Txf1+ Kxf1, en zwart staat pat, waar De4+ mat gaf */
@@ -624,6 +619,10 @@ async function orakelFlow5() {
     { wat: 'een gemiste mat in een', voor: ['e2e4', 'f7f6', 'd2d4', 'g7g5'], zetten: ['a2a3', 'a7a6'], stappen: [
       ['Zet 3, jouw zet: Pion a2 → a3.', 'a2a3:a-sun', 4], ['Je kon mij schaakmat zetten met Dame d1 → h5.', 'd1h5:a-leaf', 4],
       ['Volgende keer: kijk eerst of jij schaak kunt geven.', '', 4]] },
+    /* Te8+ Txe8 Txe8 is mat; h3 laat zwart verdedigen */
+    { wat: 'een gemiste mat in twee', fen: 'r5k1/5ppp/8/8/8/8/4RPPP/4R1K1 w - - 0 1', zetten: ['h2h3', 'h7h6'], stappen: [
+      ['Zet 1, jouw zet: Pion h2 → h3.', 'h2h3:a-sun', 0], ['Je kon mij in 2 zetten schaakmat zetten, te beginnen met Toren e2 → e8.', 'e2e8:a-leaf', 0],
+      ['Volgende keer: kijk eerst of jij schaak kunt geven.', '', 0]] },
     /* Kb6, Pf7, Kc7, Pg5 en Ta1 zet mat; Th2 laat de koning ontsnappen */
     { wat: 'een gemiste mat in drie', fen: 'k7/8/2K5/6n1/8/8/8/7R w - - 0 1', zetten: ['h1h2', 'g5e4'], stappen: [
       ['Zet 1, jouw zet: Toren h1 → h2.', 'h1h2:a-sun', 0], ['Je kon mij in 3 zetten schaakmat zetten, te beginnen met Koning c6 → b6.', 'c6b6:a-leaf', 0],
@@ -640,6 +639,16 @@ async function orakelFlow5() {
       ['Zet 3, jouw zet: Paard f3 → g5.', 'f3g5:a-sun', 4],
       ['Je paard ging naar g5. Daar stond het onbeschermd, en ik pakte het (3 punten).', 'd8g5:a-coral', 5],
       ['Beter was: Loper f1 → b5.', 'f1b5:a-leaf', 4], ['Volgende keer: kijk of je stuk daar gedekt is.', '', 4]] },
+    /* 5.Dxf6 Dxf6: een paard voor de dame */
+    { wat: 'een gedekt paard dat het kind sloeg', voor: ['e2e4', 'e7e5', 'h2h3', 'b8c6', 'g2g4', 'g8f6'], zetten: ['d1f3', 'c6d4', 'f3f6', 'd8f6'], stappen: [
+      ['Zet 5, jouw zet: Dame f3 → f6, slaat paard.', 'f3f6:a-sun', 8],
+      ['Je sloeg het paard op f6, maar dat was gedekt. Na het terugslaan was je 6 punten kwijt.', 'd8f6:a-coral', 9],
+      ['Beter was: Dame f3 → d3.', 'f3d3:a-leaf', 8], ['Volgende keer: tel eerst wie er terug kan slaan.', '', 8]] },
+    /* Dxh5 laat het paard op d4 alleen: Turbo pakt een paard van 3 punten, en het kind verliest er 2, want het pakte een pion */
+    { wat: 'een stuk dat niemand meer dekte, en het verlies is kleiner dan het stuk', fen: '5rk1/8/8/2b4p/3N4/8/8/3Q2K1 w - - 0 1', zetten: ['d1h5', 'c5d4'], stappen: [
+      ['Zet 1, jouw zet: Dame d1 → h5, slaat pion.', 'd1h5:a-sun', 0],
+      ['Je dame ging naar h5. Toen dekte niemand je paard op d4 meer, en ik pakte het (3 punten).', 'c5d4:a-coral', 1],
+      ['Beter was: Dame d1 → b3.', 'd1b3:a-leaf', 0], ['Volgende keer: kijk wat je stuk nog dekte, voor je het wegzet.', '', 0]] },
     { wat: 'een stuk dat onbeschermd stond en dat Turbo liet staan', voor: ['e2e4', 'e7e5', 'g1f3', 'd7d6'], zetten: ['f3g5', 'a7a6'], stappen: [
       ['Zet 3, jouw zet: Paard f3 → g5.', 'f3g5:a-sun', 4],
       ['Je paard ging naar g5. Daar stond het onbeschermd. Ik had het kunnen pakken (3 punten).', 'd8g5:a-coral', 5],
@@ -648,6 +657,17 @@ async function orakelFlow5() {
       ['Zet 1, jouw zet: Dame d1 → d3.', 'd1d3:a-sun', 0],
       ['Je dame op d3 kon ik slaan met mijn loper. Na het terugslaan was je 6 punten kwijt.', 'a6d3:a-coral', 1],
       ['Beter was: Dame d1 → d8.', 'd1d8:a-leaf', 0], ['Volgende keer: tel eerst wie er terug kan slaan.', '', 0]] },
+    { wat: 'een gedekt stuk dat Turbo sloeg, en het kind sloeg niet terug', fen: '6k1/8/b7/8/8/8/2P5/3Q2K1 w - - 0 1', zetten: ['d1d3', 'a6d3', 'g1h1', 'g8f7'], stappen: [
+      ['Zet 1, jouw zet: Dame d1 → d3.', 'd1d3:a-sun', 0],
+      ['Je dame op d3 kon ik slaan met mijn loper. Ook met terugslaan was je 6 punten kwijt.', 'a6d3:a-coral', 1],
+      ['Beter was: Dame d1 → d8.', 'd1d8:a-leaf', 0], ['Volgende keer: tel eerst wie er terug kan slaan.', '', 0]] },
+    /* De lijn slaat de dame op f3 met de pion; Turbo slaat haar met het paard */
+    { wat: 'een gedekt stuk dat Turbo met een ander stuk sloeg dan de lijn',
+      voor: ['g1h3', 'b7b5', 'e2e4', 'b8c6', 'h3g1', 'b5b4', 'g1h3', 'a7a6', 'h3g1', 'c8b7', 'g2g3', 'd7d5', 'f1a6', 'a8a6', 'd1f3', 'c6d4', 'f3d1', 'd5e4'],
+      zetten: ['d1f3', 'd4f3'], stappen: [
+        ['Zet 10, jouw zet: Dame d1 → f3.', 'd1f3:a-sun', 18],
+        ['Je dame op f3 kon ik slaan met mijn paard. Ook met terugslaan was je 9 punten kwijt.', 'd4f3:a-coral', 19],
+        ['Beter was: Pion c2 → c3.', 'c2c3:a-leaf', 18], ['Volgende keer: tel eerst wie er terug kan slaan.', '', 18]] },
     { wat: 'een gedekt stuk dat Turbo liet staan', fen: '6k1/8/b7/8/8/8/2P5/3Q2K1 w - - 0 1', zetten: ['d1d3', 'g8g7'], stappen: [
       ['Zet 1, jouw zet: Dame d1 → d3.', 'd1d3:a-sun', 0],
       ['Je dame op d3 kon ik slaan met mijn loper. Dat had je 6 punten gekost.', 'a6d3:a-coral', 1],
@@ -691,6 +711,11 @@ async function orakelFlow5() {
     { wat: 'een stuk dat het kind kon pakken', voor: ['e2e4', 'e7e5', 'g1f3', 'd8h4'], zetten: ['a2a3', 'h4h5'], stappen: [
       ['Zet 3, jouw zet: Pion a2 → a3.', 'a2a3:a-sun', 4], ['Je kon mijn dame op h4 pakken. Dat had je 9 punten opgeleverd.', 'f3h4:a-leaf', 4],
       ['Volgende keer: kijk eerst wat jij kunt pakken.', '', 4]] },
+    /* gxf6 Dxf6: een paard van 3 punten voor een pion, dus 2 punten winst */
+    { wat: 'een stuk dat het kind kon pakken, en de winst is kleiner dan het stuk', fen: 'r2qk2r/ppp2ppp/2n2n2/2bpp1P1/P3P3/7b/1PPP1P1P/RNBQKBR1 w Qkq - 0 7',
+      zetten: ['d1f3', 'h3g4'], stappen: [
+        ['Zet 7, jouw zet: Dame d1 → f3.', 'd1f3:a-sun', 0], ['Je kon mijn paard op f6 pakken. Dat had je 2 punten opgeleverd.', 'g5f6:a-leaf', 0],
+        ['Volgende keer: kijk eerst wat jij kunt pakken.', '', 0]] },
     /* Pc7+ vorkt koning en toren */
     { wat: 'een winst op een andere manier', fen: 'r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', zetten: ['e1d2', 'a8b8'], stappen: [
       ['Zet 1, jouw zet: Koning e1 → d2.', 'e1d2:a-sun', 0], ['Je kon 5 punten winnen. Zo: Paard b5 → c7.', 'b5c7:a-leaf', 0],
@@ -703,8 +728,6 @@ async function orakelFlow5() {
     await regel('[7.4.2] de les, ' + g.wat + ': de kaart heeft alleen de knop, en elke stap zijn zin, zijn pijl en zijn bord', async function (check) {
       const a = await lesPotje5(g), alle = (g.voor || []).concat(g.zetten);
       check('testopzet: het potje liep zoals de test zegt (' + gespeeld5(a) + ')', gespeeld5(a) === alle.join(' '));
-      if (g.post) check('testopzet: de gemaakte post is te lezen', a.get('!!kostLeesbaar(parseFEN(' + JSON.stringify(g.fen) + '), ' + JSON.stringify(g.post.r) +
-        ', legalMoves(parseFEN(' + JSON.stringify(g.fen) + ')).find(function (m) { return moveKey(m) === "c1a2"; }))'));
       check('de eindkaart met de knop Leermoment en zonder zin over een zet', zichtbaar(a, 'eindkaart') && kanTikken(a, 'Leermoment') &&
         !kanTikken(a, 'topzet') && kaartZonderZin5(a));
       if (!kanTikken(a, 'Leermoment')) return;
@@ -714,7 +737,7 @@ async function orakelFlow5() {
   }
 
   /* 3.La6 laat de loper hangen en Turbo laat hem staan; 4.a3 laat Pxg5 en meer liggen */
-  await regel('[7.4.3] de les is de duurste zet, niet de eerste, ook na een winst; en voor de kaart en de stappen wordt niets opnieuw gemeten', async function (check) {
+  await regel('[7.4.3] de les is de duurste zet, niet de eerste; en voor de kaart en de stappen wordt niets opnieuw gemeten', async function (check) {
     const echt = moveCost;
     let metingen = 0;
     moveCost = function (S, m, n) { metingen++; return echt(S, m, n); };
@@ -755,6 +778,28 @@ async function orakelFlow5() {
       else check(cost + ': geen knop, en de zin (' + tekstVan(a, 'eindkaart') + ')', !kanTikken(a, 'topzet') && !kanTikken(a, 'Leermoment') &&
         tekstVan(a, 'eindkaart').indexOf('Ik zag geen grote fout: het ging in kleine stapjes mis.') >= 0);
     }
+  });
+
+  /* dezelfde post, met kosten net onder en op de drempel van een les */
+  await regel('[7.4.13] een zet die 1,99 kostte, is geen les; een die 2,00 kostte, wel', async function (check) {
+    for (const [cost, les] of [[199, false], [200, true]]) {
+      const kosten = kosten5(TOPZET5);
+      kosten[4].e = 700;
+      kosten[4].s = 700 + cost;
+      const a = nieuwKind({ opslag: potjeMetKosten5(2, TOPZET5, { kosten: kosten }) });
+      a.tik('verderKaart');
+      await wacht();
+      check(cost + ', testopzet: het potje loopt met de kosten van de test', a.get('lessonCost(session.kosten[4].s, session.kosten[4].e).cost') === cost);
+      await geefOp(a);
+      check(cost + ': Leermoment ' + (les ? 'wel' : 'niet'), zichtbaar(a, 'eindkaart') && kanTikken(a, 'Leermoment') === les);
+    }
+  });
+
+  /* Txd8 zet mat en slaat een toren; een matzet krijgt geen kosten */
+  await regel('[7.4.14] een matzet die een toren slaat, is de topzet, ook zonder kosten', async function (check) {
+    const a = await lesPotje5({ fen: '3r2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1', zetten: ['d1d8'] });
+    check('testopzet: mat, en de matzet heeft geen kosten', a.get('gameStatus(session.S).reason') === 'mat' && a.get('JSON.stringify(session.kosten)') === '{}');
+    check('de knop Dit was een topzet, zonder zin over fouten', kanTikken(a, 'Dit was een topzet') && !NIETS_GEZIEN5.test(tekstVan(a, 'eindkaart')));
   });
 
   /* 1.e4 f6 2.d4 g5 3.Dh5 mat; STIL is een rustig potje van elf zetten per kant */
@@ -3116,7 +3161,7 @@ async function orakelFlow5() {
     ['hetzelfde, niet gebruikt', '6k1/8/b7/8/8/8/2P5/3Q2K1 w - - 0 1', [], 'd1d3', false,
       'Zet 1: je dame op d3 kon ik slaan met mijn loper. Dat had je 6 punten gekost.', 'Volgende keer: tel eerst wie er terug kan slaan.'],
     ['een verloren ruil die Turbo liet liggen: het paard, niet de pion', '6k1/8/4p3/3n4/8/8/8/3R2K1 w - - 0 1', [], 'd1d5', false,
-      'Zet 1: je sloeg het paard op d5, maar die was gedekt. Ik had kunnen terugslaan.', 'Volgende keer: tel eerst wie er terug kan slaan.'],
+      'Zet 1: je sloeg het paard op d5, maar dat was gedekt. Ik had kunnen terugslaan.', 'Volgende keer: tel eerst wie er terug kan slaan.'],
     ['een zet die mat toelaat', 'start', ['f2f3', 'e7e5'], 'g2g4', true,
       'Zet 2: na je zet kon ik mat zetten, met Dame d8 → h4.', 'Volgende keer: kijk eerst of ik schaak kan geven.'],
     ['een gemiste mat', '6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1', [], 'h2h3', true,

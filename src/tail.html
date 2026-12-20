@@ -8093,10 +8093,16 @@ function lesVan(S, ply, r) {
   if (isCapture(S, m)) k.geslagen = NAME_NL[(S.board[slagVeld(S, m)] || 'p').toLowerCase()];
   k.bestNaam = naam(k.best);
   if (k.mateWith) k.matNaam = naam(k.mateWith);
-  if (k.punish) { makeMove(S, m); k.strafNaam = naam(k.punish); unmakeMove(S); }
+  const antwoord = terug[terug.length - 2];
+  makeMove(S, m);
+  if (k.punish) k.strafNaam = naam(k.punish);
+  const door = antwoord ? NAME_NL[S.board[antwoord.from].toLowerCase()] : null;
+  unmakeMove(S);
   terug.reverse().forEach(x => makeMove(S, x));
   k.used = lessonUsed(k, S);
   k.terug = lessonTerug(k, S);
+  /* wat Turbo in het potje deed, zegt het potje: sloeg hij het stuk, dan noemt de zin het stuk waarmee hij het deed */
+  if (k.kind === 'slag' && k.used) k.by = door;
   return k;
 }
 /* De les van het potje: de duurste zet van het kind van minstens 2,00 uit de bewaarde kosten (rankLessons); er wordt
@@ -8149,7 +8155,7 @@ function momentTekst(k) {
         k.terug ? ' Na het terugslaan was je ' + ptsNL(k.verlies) + ' kwijt.' : ' Ook met terugslaan was je ' + ptsNL(k.verlies) + ' kwijt.'), 'tel eerst wie er terug kan slaan.'];
       case 'mat': return [k.matIn > 1 ? 'na je zet kon ik in ' + k.matIn + ' zetten mat zetten, te beginnen met ' + k.strafNaam + '.' : 'na je zet kon ik mat zetten, met ' + k.strafNaam + '.',
         'kijk eerst of ik schaak kan geven.'];
-      case 'ruil': return ['je sloeg ' + hetNaam(k.geslagen || 'pion') + ' op ' + k.sq + ', maar die was gedekt.' +
+      case 'ruil': return ['je sloeg ' + hetNaam(k.geslagen || 'pion') + ' op ' + k.sq + ', maar ' + (k.geslagen === 'paard' ? 'dat' : 'die') + ' was gedekt.' +
         (k.used ? ' Na het terugslaan was je ' + ptsNL(k.verlies) + ' kwijt.' : ' Ik had kunnen terugslaan.'), 'tel eerst wie er terug kan slaan.'];
       case 'gemist': return k.mateWith ? [k.matIn > 1 ? 'je kon mij in ' + k.matIn + ' zetten schaakmat zetten, te beginnen met ' + k.matNaam + '.' :
         'je kon mij schaakmat zetten met ' + k.matNaam + '.', 'kijk eerst of jij schaak kunt geven.'] :

@@ -1780,12 +1780,16 @@ function moveCost(S, m, nodes) {
     return best;
   }
   const others = legal.filter(x => x !== z);
+  /* een zet waarna het potje in remise is, is 0 waard en heeft geen lijn erna, wat de reden ook is: de zoektocht zelf
+     zoekt na te weinig materiaal gewoon door */
+  const remise = new Set(legal.filter(x => { makeMove(S, x); const st = gameEnd(S); unmakeMove(S); return st.over && st.reason !== 'mat'; }));
   let found = null, done = 0;
   const round = d => {
     let alpha = -Infinity, b = null, s = -Infinity, e = 0, lz = NONE, lb = NONE;
     for (const x of [z].concat(order(others, found && found.b, 0))) {
       makeMove(S, x);
-      const sc = -ab(d - 1, -Infinity, -alpha, 1);
+      let sc = 0;
+      if (remise.has(x)) lines[1] = NONE; else sc = -ab(d - 1, -Infinity, -alpha, 1);
       unmakeMove(S);
       if (aborted) return false;
       if (x === z) { e = sc; lz = lines[1]; }
@@ -1884,8 +1888,7 @@ function trucWint(S, a, lz) {
 /* Wat voor les zet m van wie aan zet is, uit de stelling S ervoor en r = moveCost(S, m). De eerste soort die past: mat
    (Turbo zet mat in de lijn na de zet), remise, gemist met mat, een verlies (ruil, hang, slag, truc of verlies), een
    winst (gemist met een stuk of beter), en anders stil. Elke les heeft de beste zet, een verlies ook het antwoord van
-   Turbo (punish). verlies en winst zijn honderden van de tabel van de kinderen en points hele punten, zoals moveMoment
-   ze geeft. */
+   Turbo (punish). verlies en winst zijn honderden van de tabel van de kinderen en points hele punten. */
 function lessonKind(S, m, r) {
   const moveNo = S.full, ply = S.hist.length;
   const les = (kind, x) => Object.assign({ moveNo, ply, move: moveKey(m), best: r.b, kind }, x);

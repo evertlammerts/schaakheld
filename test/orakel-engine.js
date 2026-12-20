@@ -1572,6 +1572,21 @@
     check('een lijn die het potje niet beëindigt, zegt niets (' + einde(s) + ')', einde(s) === 'null null');
   });
 
+  regel('[7.4.12] een zet waarna het potje in remise is, heeft de score 0 en geen lijn erna, welke reden gameEnd ook geeft: pat, de derde keer dezelfde stelling, vijftig zetten of te weinig materiaal', function (check) {
+    if (!bestaat(check)) return;
+    /* Pxa2 laat een paard tegen een kale koning over, waar Pb3 mat gaf */
+    for (const [S, k, reden] of [[E.parseFEN('k7/8/1K6/8/8/8/8/2Q5 w - - 0 1'), 'c1c7', 'pat'],
+      [speel(E.parseFEN(HERHAAL_FEN), ['g8f6', 'g1f3', 'f6g8', 'f3g1', 'g8f6', 'g1f3', 'f6g8']), 'f3g1', 'herhaling'],
+      [E.parseFEN('k7/8/8/8/8/8/7n/K6R w - - 99 80'), 'h1g1', '50'], [E.parseFEN('8/8/8/8/8/8/p1K5/k1N5 w - - 0 1'), 'c1a2', 'materiaal']]) {
+      const voor = E.toFEN(S), r = kosten(S, k);
+      check(reden + ', testopzet: na ' + k + ' is het potje uit', (function () { E.makeMove(S, zet(S, k)); const st = E.gameEnd(S); E.unmakeMove(S); return st.over && st.reason === reden; })());
+      check(reden + ': de score is 0 (' + r.e + ')', r.e === 0);
+      check(reden + ': geen lijn na de zet (' + r.lz.join(' ') + ')', r.lz.length === 0 && r.einde.z === reden);
+      check(reden + ': de beste zet wint, en kost dus de winst (' + r.b + ' ' + r.s + ')', r.b !== k && r.s > 0 && r.cost === Math.min(r.s, 1000));
+      check(reden + ': het bord blijft zoals het was', E.toFEN(S) === voor);
+    }
+  });
+
   /* 7.2: de les van een potje */
 
   const lesBestaat = function (check) {
@@ -2129,6 +2144,10 @@
       check(lijn.join(' ') + ': een vork die niets oplevert, is geen topzet', top('4k3/1p6/b7/3N4/8/8/8/4K3 w - - 0 1', lijn) === null);
     }
     check('een vork op een veld waar Turbo het paard pakt, is geen topzet', top('r2qk3/8/8/1N6/8/8/8/4K3 w - - 0 1', ['b5c7', 'd8c7', 'e1d2']) === null);
+    check('een vork op een veld dat niet veilig is, telt niet, ook als Turbo het paard laat staan',
+      top('r2qk3/8/8/1N6/8/8/8/4K3 w - - 0 1', ['b5c7', 'e8e7', 'c7a8']) === null);
+    check('een vork zonder volgende zet van wit telt niet', top('r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1', ['b5c7', 'e8d7']) === null);
+    check('een slag die op zijn veld 2,30 wint, is geen topzet', top('6k1/8/2p5/3b4/4P3/8/8/6K1 w - - 0 1', ['e4d5', 'c6d5']) === null);
     /* eerst een vrije loper, dan een vrije toren: de toren; eerst een vrij paard, dan nog een: het eerste */
     k = top('7k/8/8/3b4/r7/2N5/8/R5K1 w - - 0 1', ['c3d5', 'h8g8', 'a1a4']);
     check('de grootste winst (' + JSON.stringify(k) + ')', !!k && k.moveNo === 2 && k.move === 'a1a4' && k.piece === 'toren' && k.winst === 500);
