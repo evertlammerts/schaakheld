@@ -1901,6 +1901,155 @@ function moveCost(S, m, nodes) {
     nodes: count });
 }
 
+/* een zet is een les vanaf 2,00, en een topzet kost hoogstens 0,50 */
+const LES_MIN = 200, LES_TOP = 50;
+/* De zetten van het kind die een les zijn, de duurste eerst en bij gelijke kosten de vroegste. zetten is een lijst van
+   {ply, r}, r de uitkomst van moveCost of wat ervan bewaard is: de kosten komen uit s en e. Een zet in een stelling die
+   niet open is, kost met beide scores afgekapt hoogstens 1,00 en haalt de drempel dus nooit. */
+function rankLessons(zetten) {
+  return zetten.filter(x => x && x.r && typeof x.r.s === 'number' && typeof x.r.e === 'number')
+    .map(x => ({ x, cost: lessonCost(x.r.s, x.r.e).cost }))
+    .filter(y => y.cost >= LES_MIN)
+    .sort((a, b) => b.cost - a.cost || a.x.ply - b.x.ply)
+    .map(y => y.x);
+}
+const REMISE = ['pat', 'herhaling', '50', 'materiaal'];
+/* De truc van zet a = lz[0] die in de lijn wint, of null. Hij wint als Turbo later slaat met het stuk van de truc, terwijl
+   dat nog staat, op een stuk waar de truc op mikte; bij een penning mag ook een ander stuk het voorste stuk slaan. Stukken
+   worden gevolgd als ze verzetten. Met de naam van de truc, het stuk van Turbo (bij een aftrekaanval het stuk dat vrijkwam)
+   en de stukken waar hij op mikte: bij een vork de twee die hij aanviel, het geslagen stuk erbij; bij een penning en een
+   spies het voorste en het achterste; bij een aftrekaanval het doel. Past een slag bij twee trucs, dan telt de eerste van
+   vork, penning, spies en aftrekaanval. S staat voor a. */
+function trucWint(S, a, lz) {
+  const info = patternsAfterMove(S, a);
+  makeMove(S, a);
+  const doel = sq => ({ sq, naam: NAME_NL[S.board[sq].toLowerCase()], waarde: VAL[S.board[sq].toLowerCase()] });
+  /* meer waard in de punten van de kinderen: een paard tegen een loper is geen vork, penning of spies */
+  const pt = sq => TABEL[S.board[sq].toLowerCase()], kid = S.turn;
+  const vork = info.fork.filter(sq => pt(sq) > pt(a.to) || findAttacker(S, sq, kid) < 0);
+  const trucs = [];
+  if (vork.length >= 2) trucs.push({ truc: 'vork', stuk: a.to, doelen: vork.map(doel) });
+  if (info.pin && pt(info.pin.back) > pt(info.pin.front)) trucs.push({ truc: 'penning', stuk: a.to, doelen: [doel(info.pin.front), doel(info.pin.back)] });
+  if (info.skewer && pt(info.skewer.front) > pt(info.skewer.back)) trucs.push({ truc: 'spies', stuk: a.to, doelen: [doel(info.skewer.front), doel(info.skewer.back)] });
+  for (const x of info.discovered) trucs.push({ truc: 'aftrekaanval', stuk: x.from, doelen: [doel(x.target)] });
+  for (const t of trucs) { t.stukTurbo = NAME_NL[S.board[t.stuk].toLowerCase()]; t.voor = t.truc === 'penning' ? t.doelen[0] : null; }
+  let n = 1, wint = null, raak = null;
+  for (let i = 1; i < lz.length && !wint; i++) {
+    const x = legalMoves(S).find(y => moveKey(y) === lz[i]), q = isCapture(S, x) ? slagVeld(S, x) : -1;
+    for (const t of trucs) {
+      if (t.stuk < 0) continue;
+      const d = q >= 0 ? t.doelen.find(y => y.sq === q) : undefined;
+      if (i % 2 === 0) {
+        if (d && (x.from === t.stuk || d === t.voor) && !wint) { wint = t; raak = d; }
+        if (x.from === t.stuk) t.stuk = x.to;
+        if (d) d.sq = -1;
+      } else {
+        if (q === t.stuk) t.stuk = -1;
+        for (const y of t.doelen) if (y.sq === x.from) y.sq = x.to;
+      }
+    }
+    makeMove(S, x);
+    n++;
+  }
+  for (let i = 0; i < n; i++) unmakeMove(S);
+  if (!wint) return null;
+  let doelen = wint.doelen;
+  if (wint.truc === 'vork') {
+    const ander = doelen.filter(y => y !== raak).reduce((p, y) => y.waarde > p.waarde ? y : p);
+    doelen = [raak, ander].sort((p, y) => y.waarde - p.waarde);
+  }
+  return { truc: wint.truc, stukTurbo: wint.stukTurbo, doelen: doelen.map(y => y.naam) };
+}
+/* Wat voor les zet m van wie aan zet is, uit de stelling S ervoor en r = moveCost(S, m). De eerste soort die past: mat
+   (Turbo zet mat in de lijn na de zet), remise, gemist met mat, een verlies (ruil, hang, slag, truc of verlies), een
+   winst (gemist met een stuk of beter), en anders stil. Elke les heeft de beste zet, een verlies ook het antwoord van
+   Turbo (punish). verlies en winst zijn honderden van de tabel van de kinderen en points hele punten, zoals moveMoment
+   ze geeft. */
+function lessonKind(S, m, r) {
+  const moveNo = S.full, ply = S.hist.length;
+  const les = (kind, x) => Object.assign({ moveNo, ply, move: moveKey(m), best: r.b, kind }, x);
+  const lz = r.lz, einde = r.einde;
+  /* een lijn van oneven lengte eindigt met het kind aan zet */
+  if (einde.z === 'mat' && lz.length % 2 === 1) return les('mat', { matIn: (lz.length + 1) / 2, punish: lz[0] });
+  /* aan het eind van een lijn kan het bord een remise tonen die de zoektocht niet zag; dan zegt de score iets anders */
+  if (REMISE.includes(einde.z) && r.e === 0) return les('remise', { pat: einde.z === 'pat' && !lz.length, reden: einde.z, punish: lz[0] || null });
+  /* eindigt de lijn na de beste zet in mat, dan zet het kind mat: wie na de beste zet mat staat, staat dat na elke zet */
+  if (einde.b === 'mat') return les('gemist', { matIn: r.lb.length / 2 + 1, mateWith: r.b });
+  const kid = S.turn, kant = kid === 'w' ? 1 : -1, voor = pointsOf(S) * kant;
+  const v = r.punten.verlies || 0, w = r.punten.winst || 0;
+  if (v >= 2 && v >= w) {
+    const verlies = { verlies: v * 100, punish: lz[0] || null };
+    if (!lz.length) return les('verlies', verlies);
+    makeMove(S, m);
+    const sloeg = !!S.hist[S.hist.length - 1].cap, a = legalMoves(S).find(x => moveKey(x) === lz[0]);
+    /* wat het kind na de zet en de ruil op veld t minder heeft dan voor de zet */
+    const ruilVerlies = t => voor - (pointsOf(S) * kant - seeSquare(S, t, TABEL));
+    let uit = null, hang = -1, stuk = {};
+    if (isCapture(S, a)) {
+      const t = slagVeld(S, a), p = S.board[t].toLowerCase(), ruil = ruilVerlies(t);
+      stuk = { sq: alg(t), piece: NAME_NL[p], points: POINTS[p] };
+      /* gedekt is wat het kind kan: na de slag terugslaan met een zet die mag; een stuk dat aan zijn koning vastzit, dekt
+         niets, en een lijn door het slaande stuk heen dekt wel */
+      makeMove(S, a);
+      const gedekt = legalMoves(S).some(x => x.to === a.to);
+      unmakeMove(S);
+      /* "na het terugslaan was je X kwijt" klopt alleen als de ruil het hele verlies is; een stuk dat niemand dekte, is
+         de les als het minstens de helft van het verlies is, anders is wat erna komt de les */
+      if (sloeg && a.to === m.to && ruil === v * 100) uit = les('ruil', Object.assign({ sq: alg(m.to) }, verlies));
+      else if (!gedekt && 2 * ruil >= v * 100) hang = t;
+      else if (ruil === v * 100) uit = les('slag', Object.assign({ by: NAME_NL[S.board[a.from].toLowerCase()] }, verlies, stuk));
+    }
+    const truc = !uit && hang < 0 ? trucWint(S, a, lz) : null;
+    if (truc) uit = les('truc', Object.assign(truc, verlies, stuk));
+    unmakeMove(S);
+    if (hang >= 0) {
+      /* de zet nam alleen dekking weg als het kind voor de zet had mogen terugslaan op dezelfde slag van Turbo; genomen waar
+         het zelf heen ging, nam hij niets weg */
+      let d = -1;
+      if (hang !== m.to) {
+        S.turn = other(kid);
+        makeMove(S, a);
+        const terug = legalMoves(S).filter(x => x.to === a.to);
+        unmakeMove(S);
+        S.turn = kid;
+        d = terug.some(x => x.from === m.from) ? m.from : terug.length ? terug[0].from : -1;
+      }
+      return les('hang', Object.assign({ self: hang === m.to, defender: d >= 0 ? NAME_NL[S.board[d].toLowerCase()] : null,
+        moved: d >= 0 && d === m.from }, verlies, stuk));
+    }
+    return uit || les('verlies', verlies);
+  }
+  if (w >= 2) {
+    const b = legalMoves(S).find(x => moveKey(x) === r.b);
+    if (isCapture(S, b)) {
+      const t = slagVeld(S, b), ruil = seeSquare(S, t, TABEL), p = S.board[t].toLowerCase();
+      /* wie zelf op dat veld sloeg, miste het stuk niet; en wat de ruil zou opleveren, moet de lijn ook halen */
+      if (ruil >= 200 && ruil <= w * 100 && !(isCapture(S, m) && slagVeld(S, m) === t))
+        return les('gemist', { sq: alg(t), piece: NAME_NL[p], points: POINTS[p], winst: ruil, with: r.b });
+    }
+    return les('beter', { winst: w * 100 });
+  }
+  return les('stil', {});
+}
+/* Gebruikte Turbo een verlies in het potje S: zijn volgende zet was het antwoord van de lijn, of een slag op het veld van
+   het stuk dat te pakken was. Een kans van het kind was er hoe Turbo ook speelde, en een zet die zelf remise gaf, gaf
+   die remise. */
+function lessonUsed(k, S) {
+  if (k.kind === 'gemist' || k.kind === 'beter' || k.kind === 'stil' || (k.kind === 'remise' && !k.punish)) return true;
+  const u = S && S.hist[k.ply + 1];
+  if (!u) return false;
+  if (moveKey(u.m) === k.punish) return true;
+  /* een truc speelt hij met de zet van de truc; slaat hij met iets anders, dan liet hij de truc liggen */
+  return k.kind !== 'truc' && !!u.cap && !!k.sq && alg(u.m.to) === k.sq;
+}
+/* Bij een slag: sloeg het kind met zijn volgende zet terug op dat veld? Een zet naar dat veld is een slag, want Turbo sloeg
+   daar, anders stond er nog een stuk van het kind. */
+function lessonTerug(k, S) {
+  if (k.kind !== 'slag') return false;
+  const u = S && S.hist[k.ply + 2];
+  return !!u && alg(u.m.to) === k.sq;
+}
+
 /* --- the verified stock of tricks (src/trucs.js, made by tools/make-trucs.js) --- */
 
 /* A type serves only with this many verified puzzles: fewer, and a child who
@@ -2029,5 +2178,6 @@ if (typeof module !== 'undefined') {
     genKingTask, genPieceTask, BOOK_LINES, bookMoves, bookMove, moveKey, hashOf, think, clearTT,
     repetitions, positionKey, pointsOf, forcedPoints, TABEL, lossStart, ALARM_NODES, SUPER_NODES, CHECK_NODES, SAFE_NODES, checkSafeTask, checkPieceTask, lineAfter, nodesSearched,
     moveCost, lessonCost, LES_NODES,
+    LES_MIN, LES_TOP, rankLessons, lessonKind, lessonUsed, lessonTerug,
     POINTS, moveMoment, chooseMoment, keyMoment, mateReply, TRUC_MIN, trucTask, trucTypes, saveKind, pieceTaskFrom };
 }
