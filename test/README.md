@@ -192,7 +192,11 @@ reden; de app sluit zelf met 1005.
 `layout/run.mjs` serveert de build met `tools/dev.sh` op poort 8719, of op
 `LAYOUT_POORT` als twee bomen tegelijk draaien (`DEV_SH` wijst desgewenst
 een ander dev.sh aan), en draait elk geval in een verse pagina van de
-sessie `fd-layout-<poort>`. Met `LAYOUT_ALLEEN=<regexp>` draaien alleen
+sessie `fd-layout-<poort>`. De gevallen draaien verdeeld over vier
+browsers tegelijk, elk met een eigen server op de poort plus 100, 200 en
+300 (`LAYOUT_DELEN=1` draait ze achter elkaar in één browser). Een geval
+mag dus niets nodig hebben van het geval ervoor: `vers` begint met een
+lege opslag en bovenaan de pagina. Met `LAYOUT_ALLEEN=<regexp>` draaien alleen
 de gevallen met een controle waarvan de naam past; `LAYOUT_FOTOS=<map>`
 bewaart daar een foto van elk scherm waar een geval `foto(naam)` voor
 vraagt. Geeft de browser op een geval geen antwoord,
