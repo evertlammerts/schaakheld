@@ -48,8 +48,13 @@ het terug, ook na het sluiten van de app.
 
 - **Tegen Turbo**, op een van 21 stappen. Stap 1 is Slaapkop Turbo, stap
   11 Turbo en stap 21 Super Turbo; een stap ertussen heet naar die drie,
-  zoals "Turbo +3" voor stap 14. De kiezer begint een potje op stap 1, 11
-  of 21. Vanaf stap 6 opent Turbo uit een klein openingsboek; Super Turbo
+  zoals "Turbo +3" voor stap 14. In "Tegen wie speel je?" kies je de stap
+  met een schuif, met min en plus, met de drie namen eronder of met het
+  knopje van een potje dat al loopt; de knop eronder begint op die stap of
+  gaat verder met het potje dat er staat. De schuif opent op de stap waar je
+  het laatst begon, of op de stap die nu bij je past als die sindsdien
+  veranderde: een stap boven de hoogste stap waarop je twee keer won.
+  Vanaf stap 6 opent Turbo uit een klein openingsboek; Super Turbo
   rekent het diepst. Hulp onder het bord: de Speurbril (drie keer per
   potje lichten alle aangevallen stukken op), de Denkwolk (een droomkopie
   van het bord om vrij vooruit te proberen) en Zet terug. Turbo vraagt soms
