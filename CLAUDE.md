@@ -116,7 +116,18 @@ README.md voor de spelvormen en de opbouw.
   kosten worden pas nagekeken als het potje opengaat: een post die dan niet
   te lezen is, valt weg, nooit het potje, en een bewaard potje dat niet
   opengaat, blijft staan zoals het bewaard is; een potje zonder `maat` is
-  van voor de kosten, en zijn oude zetten blijven zonder), de
+  van voor de kosten, en zijn oude zetten blijven zonder), de laatste
+  afgelopen potjes tegen Turbo (`schaakheld-klaar`: `{v: 1, potjes}`, de
+  nieuwste eerst; per potje de `started` van het potje als identiteit,
+  `stap`, `moves`, `uitslag` (`gewonnen`, `remise` of `verloren`, zoals het
+  kind het ziet), `reden`, `eind` en `hoe`, en met `maat` de `kosten` zoals
+  het potje ze bij het einde had. Elk einde waarvoor `eindeTelt` ja zegt,
+  bewaart het potje na het tellen, ook als het de eerste keer al telde; een
+  volgend einde van hetzelfde potje vervangt het. Hoogstens tien, geen van
+  meer dan dertig dagen geleden; lukt schrijven niet, dan gaat het oudste
+  eraf tot het past. `leesKlaar()` geeft ze: een potje dat niet te lezen
+  is, valt weg, nooit de lijst, en een andere versie telt als leeg. De
+  kosten kijkt pas het openen van een potje na, met `leesKosten`), de
   rondjes in uitvoering
   (`schaakheld-rondjes`), de potjes in een kamer met een ander kind
   (`schaakheld-samen`; wat zo'n potje over een herlading houdt, staat in
