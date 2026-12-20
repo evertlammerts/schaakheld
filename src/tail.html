@@ -1228,13 +1228,12 @@ function openSamen(gameId) {
   if (!MP.room && MP.viaFriend) zegInPotje(bodMetZetWacht() ? zinBodMetZet() : eigenBodStaat() ? zinEigenBod() : zinOpenen());
   else zegBeurt(!MP.open && MP.pogingen > 0);
 }
-function toonSamenScherm(S = MP.S, kleur = MP.myColor, naam = mpNaam()) {
+function toonSamenScherm(S = MP.S, naam = mpNaam()) {
   showScreen('play');
   $('modeTitle').textContent = naam; /* textContent: geen escHtml */
   $('roundChip').textContent = '';
   clearBD();
   nieuweStand(S);
-  draaiBord(kleur === 'b');
   renderBoard();
   setTask(null);
   setOptions(null);
@@ -1255,7 +1254,7 @@ function toonOudEinde(gameId) {
   session = { kind: 'game', online: true, S: b.S, level: 0, tips: 0, over: false, pending: null, myColor: b.r.myColor,
     oud: { naam, gameId, fid: b.r.fid || null, paar: b.r.paar || null, tel: typeof b.r.tel === 'string' ? b.r.tel : null, result: u },
     eerderAfgelopen: true };
-  toonSamenScherm(b.S, b.r.myColor, naam);
+  toonSamenScherm(b.S, naam);
   endGame(stVanUitslag(u));
   /* tussen vrienden blijft het potje tot de vriend het einde ook kent */
   if (b.r.fid && !b.r.vriendWeet) bijSamen(gameId, { shown: true }); else vergeetSamen(gameId);
@@ -4754,7 +4753,7 @@ function goHome(tab, daarna) {
   $('patience').classList.add('hidden');
   $('meters').classList.add('hidden');
   const cloudFrame = document.querySelector('.board-frame');
-  if (cloudFrame) cloudFrame.classList.remove('cloud', 'flip');
+  if (cloudFrame) cloudFrame.classList.remove('cloud');
   stopPatience();
   showScreen('home');
   showHomeTab(typeof tab === 'string' ? tab : 'spelen');

@@ -1695,6 +1695,8 @@ for (const [W, H] of [[375, 553], [360, 640], [390, 844], [768, 1004], [1024, 74
 }
 /* de kop van een venster met een kruisje: geen regel ervan raakt de knop. De regels komen uit een Range, want het vak van
    de h2 is altijd de hele breedte. De zetten laten Turbo een pion voorstaan. */
+const VRIEND_LANG_DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: { name: { v: 'Mees', t: 1 } }, max: { best: 0, goal: {} }, loc: {},
+  friends: { vriendaaaaaa1: { k: 'sleutelsleutelsleutelsleutelsleutel1', naam: 'WWWWWWWWWWWWWW', t: 1, since: 1792000000000, host: true, weg: false } } });
 const TURBO_VOOR = ['f2f3', 'e7e5', 'e1f2', 'd8h4', 'g2g3', 'h4g3'];
 const KOPREGELS = `(() => { const box = document.getElementById('modalBox'), h = box.querySelector('h2'), k = box.querySelector('.m-close');
   const kr = k.getBoundingClientRect(), r = document.createRange(); r.selectNodeContents(h);
@@ -1702,7 +1704,7 @@ const KOPREGELS = `(() => { const box = document.getElementById('modalBox'), h =
   return { tekst: h.textContent, n: regels.length, raakt: regels.filter(x => x.right > kr.left - 4 && x.left < kr.right + 4 && x.bottom > kr.top - 4 && x.top < kr.bottom + 4).length,
     buiten: regels.filter(x => x.left < m.left - 0.5 || x.right > m.right + 0.5).length, knop: kr.width }; })()`;
 for (const [W, H] of MATEN) {
-  const n = '[7.0.2] ' + W + 'x' + H + ': de kop van het blad met de geslagen stukken raakt het kruisje niet, ook bij een lange naam';
+  const n = '[7.0.2] ' + W + 'x' + H + ': de kop van het blad met de geslagen stukken raakt het kruisje niet, ook bij een lange naam en in andere vensters met een kruisje';
   GEVALLEN.push({ regels: [n], code: `
       const n = ${JSON.stringify(n)};
       const meet = async (wat) => {
@@ -1723,7 +1725,17 @@ for (const [W, H] of MATEN) {
       await page.evaluate(() => { closeModal(); tegenNaam = () => 'WWWWWWWWWWWWWW'; openMateriaal(); });
       await page.waitForTimeout(400);
       await meet('lange naam');
-      await foto('kop-naam-${W}x${H}');` });
+      await foto('kop-naam-${W}x${H}');
+      await page.evaluate(() => { closeModal(); puntenwijzer(); });
+      await meet('puntenwijzer');
+      await page.evaluate(() => { closeModal(); openHulp(); });
+      await meet('hulp aan of uit');
+      await vers(${W}, ${H}, { schaakheld1: ${JSON.stringify(VRIEND_LANG_DOC)} });
+      await klik('#tabVrienden');
+      await page.waitForTimeout(300);
+      await klik('#friendList [data-meer]'); await page.waitForTimeout(400);
+      await meet('menu van een vriend met een naam van veertien letters');
+      await foto('kop-vriend-${W}x${H}');` });
 }
 /* het vak van de strook: past de zin, zonder scrollen, en in hoeveel regels */
 const STROOK = `(() => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
