@@ -124,7 +124,8 @@ foute zet zijn echte antwoord, en de zin zegt wat het bord dan laat zien.
 - **Herkansing.** De stellingen van je duurste zetten uit potjes tegen
   Turbo komen terug: de gele pijl is de zet uit je potje, en jij zoekt een
   betere. Goed is de beste zet, of een zet die minder dan een pion kost; dat
-  meet Turbo als je je zet doet. Opent vanaf vijf stellingen. Een stelling
+  meet Turbo als je je zet doet. De zet uit je potje zelf telt niet en kost
+  ook geen poging. Opent vanaf vijf stellingen. Een stelling
   die je de eerste keer zonder hint vindt, komt na een dag terug, dan na
   drie dagen, en na de derde keer is ze klaar; anders morgen opnieuw.
 

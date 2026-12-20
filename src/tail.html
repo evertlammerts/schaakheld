@@ -5071,10 +5071,14 @@ function herkansingLeesbaar(p) {
   if (S.ep >= 0 && ((S.ep >> 4) !== 5 || S.board[S.ep - 16] !== 'p')) return false;
   if (attacked(S, S.kings[other(S.turn)], S.turn) || positionKey(S) !== p.fen) return false;
   const zetten = legalMoves(S).map(moveKey);
-  if (!zetten.includes(p.zet) || !zetten.includes(p.best) || p.zet === p.best) return false;
+  if (!zetten.includes(p.zet) || !zetten.includes(p.best) || p.zet === p.best || andereDanDame(p.best)) return false;
   if (p.punten !== null && !(Number.isInteger(p.punten) && p.punten >= 0)) return false;
   return Number.isInteger(p.fase) && p.fase >= 1 && p.fase <= HERKANSING_FASEN && echteDag(p.dag);
 }
+/* het bord maakt van een promotie altijd een dame: een andere promotie kan het kind nooit spelen */
+function andereDanDame(k) { return /^[a-h][1-8][a-h][1-8][rbn]$/.test(k); }
+/* De kosten van zo'n zet hingen aan de eerdere zetten van het potje, en die bewaart de voorraad niet. */
+function kostUitPotje(r) { return ['herhaling', '50'].includes(r.einde.z) || ['herhaling', '50'].includes(r.einde.b); }
 function echteDag(d) {
   const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d);
   return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === d;
@@ -5124,6 +5128,7 @@ function bewaarHerkansing(st) {
   }
   const nieuw = [];
   for (const x of merk) {
+    if (kostUitPotje(x.r) || andereDanDame(x.r.b)) continue;
     /* twee gemarkeerde zetten in dezelfde stelling: de duurste telt */
     if (!nieuw.some(p => p.fen === voor[x.ply])) nieuw.push({ fen: voor[x.ply], zet: x.r.z, best: x.r.b, punten: x.r.punten.verschil, fase: 1, dag: todayStr() });
   }
@@ -6682,7 +6687,14 @@ function eigenRondjeLeesbaar(e) {
     (pg.einde === null || EIGEN_EINDES.includes(pg.einde)) && (pg.fout === null) === (pg.tries === 0);
 }
 function zetMet(S, k) { return k ? legalMoves(S).find(m => moveKey(m) === k) || null : null; }
-/* wat na de zet van het kind gebeurt, uit de meting: het einde van het potje, of Turbo's antwoord */
+/* of de zet van het kind het potje zelf beëindigt, staat op het bord erna; de lijn van de meting kan later eindigen */
+function eigenEinde(S, z) {
+  makeMove(S, z);
+  const st = gameEnd(S);
+  unmakeMove(S);
+  return st.over ? st.reason : null;
+}
+/* wat na de zet van het kind gebeurt: het einde van het potje, of Turbo's antwoord uit de meting */
 function eigenNaZin(S, z, antwoord, einde) {
   if (einde === 'mat') return 'Schaakmat! 👑';
   if (einde) return 'Dan is het remise.';
@@ -6704,9 +6716,8 @@ function eigenLijn(S, b, lijn) {
   for (let i = 0; i <= delen.length; i++) unmakeMove(S);
   return delen.length ? 'Daarna: ' + delen.join(', ') + '.' : null;
 }
-function dagNa(n) {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
+function dagNa(dag, n) {
+  const d = new Date(+dag.slice(0, 4), +dag.slice(5, 7) - 1, +dag.slice(8, 10) + n);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 function buildEigen() {
@@ -6779,7 +6790,9 @@ function eigenFoutTonen(fout, antwoord, einde) {
 /* Vooraf wordt niets gemeten: alleen een antwoord kost een zoektocht, dezelfde als voor een zet in een potje. */
 function eigenAttempt(m) {
   if (!session || session.phase !== 'puzzle') return;
-  const t = session.task, S = session.S;
+  const t = session.task, S = session.S, vandaag = todayStr();
+  /* de opdracht vraagt een betere zet dan de gele pijl: die kost geen poging en geen meting */
+  if (moveKey(m) === t.p.zet) { say('Dat is de zet uit je potje. Zoek een andere!'); return; }
   session.phase = 'busy';
   BD.mode = 'off';
   clearSel();
@@ -6788,27 +6801,27 @@ function eigenAttempt(m) {
   later(() => {
     const r = moveCost(S, m);
     spin(false);
-    if (moveKey(m) === t.p.best || r.cost < 100) eigenGoed(m, r); else eigenFout(m, r);
+    if (moveKey(m) === t.p.best || r.cost < 100) eigenGoed(m, r, vandaag); else eigenFout(m, r, vandaag);
   }, 60);
 }
-function eigenGoed(m, r) {
-  const t = session.task, S = session.S, sterren = session.tries === 0 ? (t.hintUsed ? 2 : 3) : 1;
-  const zin = eigenNaZin(S, m, r.lz[0] || null, r.einde.z);
+function eigenGoed(m, r, vandaag) {
+  const t = session.task, S = session.S, sterren = session.tries === 0 ? (t.hintUsed ? 2 : 3) : 1, einde = eigenEinde(S, m);
+  const zin = eigenNaZin(S, m, einde ? null : r.lz[0] || null, einde);
   session.phase = 'review';
   BD.glow.clear();
   BD.arrows = [];
   hulpZin(null);
   playMove(m, () => {
-    eigenUitkomst(true);
+    eigenUitkomst(true, vandaag);
     awardRound(sterren, 'Goed gevonden!', zin ? [zin] : []);
   });
 }
-function eigenFout(m, r) {
-  const t = session.task, S = session.S, antwoord = r.lz[0] || null, einde = r.einde.z;
+function eigenFout(m, r, vandaag) {
+  const t = session.task, S = session.S, einde = eigenEinde(S, m), antwoord = einde ? null : r.lz[0] || null;
   session.tries++;
-  snd.bad();
   hulpZin(null);
-  if (session.tries < 2) eigenPoging({ fout: moveKey(m), antwoord, einde });
+  /* een foute zet staat meteen bij het rondje: een herlading of Pauze terwijl Turbo antwoordt, geeft geen nieuwe poging */
+  if (session.tries < 2) { snd.bad(); eigenPoging({ fout: moveKey(m), antwoord, einde }); } else { eigenUitkomst(false, vandaag); scoreTask(0); }
   const zin = eigenNaZin(S, m, antwoord, einde);
   const verder = () => {
     BD.last = null;
@@ -6825,8 +6838,10 @@ function eigenFout(m, r) {
     BD.arrows = [{ from: b.from, to: b.to, cls: 'a-leaf' }];
     renderBoard();
     playMove(b, () => {
-      eigenUitkomst(false);
-      awardRound(0, 'Zo zit het', redenen);
+      session.uitleg = { kop: 'Zo zit het', lijst: redenen.filter(Boolean) };
+      hulpZin(null);
+      toonUitleg();
+      setActions([{ label: 'Volgende ▶', cls: 'sun', fn: nextRound }]);
     });
   };
   BD.arrows = [];
@@ -6840,16 +6855,16 @@ function eigenFout(m, r) {
 }
 /* Wat het antwoord met de stelling in de voorraad doet. De eerste keer goed zonder hint, op of na haar dag: een fase omhoog,
    na de derde keer eruit. Opgelost voor haar dag: niets. Anders: weer fase 1, morgen aan de beurt. */
-function eigenUitkomst(opgelost) {
-  const t = session.task, vandaag = todayStr(), lijst = leesHerkansing(), i = lijst.findIndex(x => x.fen === t.p.fen);
+function eigenUitkomst(opgelost, vandaag) {
+  const t = session.task, lijst = leesHerkansing(), i = lijst.findIndex(x => x.fen === t.p.fen);
   session.eigen.poging = null;
   if (i < 0) return;
   const x = lijst[i];
   if (opgelost && x.dag > vandaag) return;
   if (opgelost && session.tries === 0 && !t.hintUsed) {
     if (x.fase >= HERKANSING_FASEN) lijst.splice(i, 1);
-    else lijst[i] = Object.assign({}, x, { fase: x.fase + 1, dag: dagNa(x.fase === 1 ? 1 : 3) });
-  } else lijst[i] = Object.assign({}, x, { fase: 1, dag: dagNa(1) });
+    else lijst[i] = Object.assign({}, x, { fase: x.fase + 1, dag: dagNa(vandaag, x.fase === 1 ? 1 : 3) });
+  } else lijst[i] = Object.assign({}, x, { fase: 1, dag: dagNa(vandaag, 1) });
   schrijfHerkansing(lijst);
 }
 

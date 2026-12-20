@@ -4223,6 +4223,100 @@ async function orakelFlow() {
     check('leeg: geen voorraad meer', a.opslag.getItem(VOORRAAD) === null);
   });
 
+  /* ================= [7.16.15] een stelling die geen opdracht is, laat de voorraad weg ================= */
+
+  /* 1.d4 f5 2.d5 Pf6 3.d6 g6 4.dxe7 Lh6: na 5.a3 Kf7 is e7xd8 als paard, met schaak, de beste zet; ervoor was dat de dame */
+  const PROMOTIE16 = ['d2d4', 'f7f5', 'd4d5', 'g8f6', 'd5d6', 'g7g6', 'd6e7', 'f8h6', 'a2a3', 'e8f7', 'a3a4', 'f7g7', 'h2h3', 'h8f8', 'h3h4', 'c7c6',
+    'b2b3', 'd8c7', 'a1a2', 'b7b6'];
+  /* Saavedra: alleen c7-c8 als toren wint */
+  const SAAVEDRA16 = '8/2P5/8/8/3r4/8/2K5/k7 w - -';
+  await regel('[7.16.15] een stelling waarvan de beste zet een andere promotie dan een dame is, is geen opdracht: lezen laat haar weg, een dame als beste zet blijft', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const S = parseFEN(SAAVEDRA16), q = moveCost(S, legalMoves(S).find(function (m) { return moveKey(m) === 'c7c8q'; }));
+    check('testopzet: in de Saavedra-stelling is c7-c8 als toren de beste zet en kost de dame ' + q.cost + ' (' + q.b + ')', q.b === 'c7c8r' && q.cost >= LES_MIN);
+    check('testopzet: na 5.a3 Kf7 is e7xd8 als paard de beste zet, een zet eerder e7xd8 als dame (' + kostIn(PROMOTIE16, 10).b + ', ' + kostIn(PROMOTIE16, 8).b + ')',
+      kostIn(PROMOTIE16, 10).b === 'e7d8n' && kostIn(PROMOTIE16, 8).b === 'e7d8q');
+    const rust = rustigeVoorraad(3), toren = { fen: SAAVEDRA16, zet: 'c7c8q', best: 'c7c8r', punten: 0, fase: 1, dag: VOORRAAD_DAG };
+    const paard = verwachtePost(PROMOTIE16, 10), dame = verwachtePost(PROMOTIE16, 8);
+    const a = nieuwKind({ opslag: metVoorraad(maakOpslag(), [toren, rust[0], paard, dame, rust[1], rust[2]]) });
+    check('gelezen: zonder de toren en het paard (' + JSON.stringify(fens(voorraadGelezen(a))) + ')', vastJSON(voorraadGelezen(a)) === vastJSON([rust[0], dame, rust[1], rust[2]]));
+    check('de kaart telt er vier (' + tekstVan(a, 'oefen-eigen') + ')', tekstVan(a, 'oefen-eigen').indexOf('(4 van 5)') >= 0);
+  });
+  await regel('[7.16.15] een potje met een gemarkeerde zet waar e7xd8 als paard de beste zet was: die stelling gaat niet in de voorraad, de andere gemarkeerde wel', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    check('testopzet: halve zet 10 kost ' + lesKost(PROMOTIE16, 10) + ' met het paard als beste zet, halve zet 8 kost ' + lesKost(PROMOTIE16, 8) + ' met de dame',
+      kostIn(PROMOTIE16, 10).b === 'e7d8n' && kostIn(PROMOTIE16, 8).b === 'e7d8q' && lesKost(PROMOTIE16, 10) > lesKost(PROMOTIE16, 8) && lesKost(PROMOTIE16, 8) >= LES_MIN);
+    const r = await potjeEinde({ zetten: PROMOTIE16, n: 20, plies: [8, 10] });
+    check('testopzet: uit na twintig halve zetten, met de eindkaart', r.over && r.kaart);
+    check('alleen de stelling van halve zet 8 (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON([verwachtePost(PROMOTIE16, 8)]));
+  });
+
+  /* het kind opent het bewaarde potje zonder de laatste halve zet, en doet die zelf */
+  const eindeMetZet16 = async function (zetten) {
+    const a = await opentPotje(voorraadOpslag({ zetten: zetten, n: zetten.length - 1, plies: [] }));
+    zet(a, zetten[zetten.length - 1]);
+    await wacht(3000);
+    return { a: a, einde: a.get('session && session.over ? gameEnd(session.S).reason : null'), kaart: zichtbaar(a, 'eindkaart'),
+      kost: JSON.parse(a.get('JSON.stringify(session && session.kosten && session.kosten[' + (zetten.length - 1) + '] || null)')) };
+  };
+  /* wit wint een paard (3.Dxg4) en zet dan zijn paard heen en weer, tot dezelfde stelling er voor de derde keer staat */
+  const HERHAAL16 = ['e2e4', 'g8h6', 'd2d4', 'h6g4', 'd1g4', 'a7a6', 'g4d1', 'b7b6', 'a2a3', 'h7h6', 'h2h3', 'a6a5', 'b2b3',
+    'b8c6', 'g1f3', 'c6b8', 'f3g1', 'b8c6', 'g1f3', 'c6b8', 'f3g1'];
+  await regel('[7.16.15] de zet van het kind die dezelfde stelling voor de derde keer geeft: zijn kosten hangen aan het potje, en de stelling gaat niet in de voorraad', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    check('testopzet: de laatste zet kost ' + lesKost(HERHAAL16, 20) + ' en zijn lijn eindigt in herhaling', lesKost(HERHAAL16, 20) >= LES_MIN && kostIn(HERHAAL16, 20).einde.z === 'herhaling');
+    const r = await eindeMetZet16(HERHAAL16);
+    check('testopzet: het potje eindigde door herhaling, met de eindkaart, telde, en de zet kreeg zijn kosten (' + JSON.stringify(r.kost && r.kost.einde) + ')',
+      r.einde === 'herhaling' && r.kaart && klaarLijst(r.a).length === 1 && !!r.kost && r.kost.einde.z === 'herhaling');
+    check('geen voorraad (' + JSON.stringify(opgeslagen(r.a, VOORRAAD)) + ')', opgeslagen(r.a, VOORRAAD) === null);
+  });
+  /* wit wint een paard (3.Dxg4), en daarna doen beide kanten honderd halve zetten zonder slaan of pionzet en zonder een stelling
+     twee keer: de laatste is van wit; steeds de eerste zet die kan, en loopt dat vast, een stap terug */
+  const vijftig16 = function () {
+    const begin = ['e2e4', 'g8h6', 'd2d4', 'h6g4', 'd1g4'], S = naSpelen(begin), uit = [], gezien = new Set([positionKey(S)]);
+    const opties = function () {
+      return legalMoves(S).filter(function (m) {
+        if (isCapture(S, m) || S.board[m.from].toLowerCase() === 'p') return false;
+        makeMove(S, m);
+        const st = gameStatus(S), goed = !gezien.has(positionKey(S)) && !inCheck(S) && (!st.over || (uit.length === 99 && st.reason === '50'));
+        unmakeMove(S);
+        return goed;
+      });
+    };
+    const stapel = [opties()];
+    while (uit.length < 100) {
+      const k = stapel[stapel.length - 1];
+      if (!k.length) { stapel.pop(); gezien.delete(positionKey(S)); unmakeMove(S); uit.pop(); continue; }
+      const m = k.shift();
+      makeMove(S, m);
+      gezien.add(positionKey(S));
+      uit.push(moveKey(m));
+      if (uit.length < 100) stapel.push(opties());
+    }
+    return begin.concat(uit);
+  };
+  await regel('[7.16.15] de zet van het kind die de vijftigste zet zonder slaan of pionzet is: zijn kosten hangen aan het potje, en de stelling gaat niet in de voorraad', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const zetten = vijftig16(), n = zetten.length - 1;
+    check('testopzet: 105 halve zetten, de laatste van wit kost ' + lesKost(zetten, n) + ' en eindigt het potje met de vijftigzettenregel',
+      zetten.length === 105 && n % 2 === 0 && lesKost(zetten, n) >= LES_MIN && kostIn(zetten, n).einde.z === '50');
+    const r = await eindeMetZet16(zetten);
+    check('testopzet: het potje eindigde met de vijftigzettenregel, met de eindkaart, en de zet kreeg zijn kosten', r.einde === '50' && r.kaart && !!r.kost && r.kost.einde.z === '50');
+    check('geen voorraad (' + JSON.stringify(opgeslagen(r.a, VOORRAAD)) + ')', opgeslagen(r.a, VOORRAAD) === null);
+  });
+  /* zwart wint een paard (2...Dxg5); dan kon wit met Pc3-b1 dezelfde stelling voor de derde keer geven, maar speelde a3-a4 */
+  const HERHAALBEST16 = ['g1f3', 'e7e5', 'f3g5', 'd8g5', 'e2e3', 'a7a6', 'a2a3', 'h7h6', 'b2b3', 'b8c6', 'b1c3', 'c6b8', 'c3b1', 'b8c6', 'b1c3', 'c6b8',
+    'a3a4', 'b8c6', 'd2d3', 'g5f6'];
+  await regel('[7.16.15] een gemarkeerde zet waarvan de beste zet dezelfde stelling voor de derde keer gaf: die stelling gaat niet in de voorraad, de andere gemarkeerde wel', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    check('testopzet: halve zet 16 kost ' + lesKost(HERHAALBEST16, 16) + ' en de lijn na de beste zet eindigt in herhaling; halve zet 2 kost ' + lesKost(HERHAALBEST16, 2) + ' zonder herhaling',
+      lesKost(HERHAALBEST16, 16) >= LES_MIN && kostIn(HERHAALBEST16, 16).einde.b === 'herhaling' && kostIn(HERHAALBEST16, 16).einde.z === null &&
+      lesKost(HERHAALBEST16, 2) >= LES_MIN && kostIn(HERHAALBEST16, 2).einde.z === null && kostIn(HERHAALBEST16, 2).einde.b === null);
+    const r = await potjeEinde({ zetten: HERHAALBEST16, n: 20, plies: [2, 16] });
+    check('testopzet: uit na twintig halve zetten, met de eindkaart', r.over && r.kaart);
+    check('alleen de stelling van halve zet 2 (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON([verwachtePost(HERHAALBEST16, 2)]));
+  });
+
   /* ================= [7.16.12] compat: de resultaten van Herkansing in het profiel ================= */
 
   /* een profiel van vandaag zoals het bewaard staat, met resultaten van twee oefeningen en weektellers; eigen: met twee
