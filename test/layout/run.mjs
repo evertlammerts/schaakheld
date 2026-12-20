@@ -1983,12 +1983,13 @@ const KIES_POTJES = JSON.stringify({ v: 2, games: Object.assign(Object.fromEntri
   { level: merk, stap, moves: TWINTIG_Z, tips: 3, drawAsked: null, started: 1, updated: 1 + i, patXP: 0, herhaalGezegd: null }])),
   { stap14: { level: 2, stap: 14, moves: ['e2e4', 'e2e4'], tips: 3, drawAsked: null, started: 1, updated: 0, patXP: 0, herhaalGezegd: null } }) });
 const KAPOT_HIER = 'Je potje hier kan ik niet meer openen. Een nieuw potje haalt het weg.';
+const KAPOT_ALLES = 'Wat bewaard was, kan ik niet meer openen. Een nieuw potje haalt het weg.';
 const STAPNAMEN = ['Slaapkop Turbo', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 'Slaapkop Turbo +' + d), 'Turbo',
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 'Turbo +' + d), 'Super Turbo'];
 const SLEEP_NAAR = [21, 1, 11, 5, 16, 20, 2, 14, 10, 12, 3, 19, 7, 17, 9, 4, 13, 18, 6, 15, 8];
 for (const [W, H] of MATEN) {
   const doelen = '[7.8.10] ' + W + 'x' + H + ': het venster "Tegen wie speel je?" met drie potjes scrolt niet, elk doel staat heel in beeld, is te tikken en is 44 bij 44, en de tekst van elke knop past';
-  const tekst = '[7.8.10] ' + W + 'x' + H + ': bij elke stap staat de naam op één regel, past de zin in twee regels (ook die over een potje dat niet open kan), en blijft de schuif op zijn plek';
+  const tekst = '[7.8.10] ' + W + 'x' + H + ': bij elke stap staat de naam op één regel, past de zin in twee regels (ook die over een potje dat niet open kan, en die als niets te lezen is), en blijft de schuif op zijn plek';
   const slepen = '[7.8.10] ' + W + 'x' + H + ': slepen met de duim van 44 breed landt op de stap onder de vinger, en het venster volgt al tijdens het slepen';
   GEVALLEN.push({ regels: [doelen, tekst, slepen], code: `
       const n1 = ${JSON.stringify(doelen)}, n2 = ${JSON.stringify(tekst)}, n3 = ${JSON.stringify(slepen)}, NAMEN = ${JSON.stringify(STAPNAMEN)};
@@ -2052,7 +2053,19 @@ for (const [W, H] of MATEN) {
         const k = await page.evaluate(() => ({ stap: +document.getElementById('kiesSchuif').value, naam: document.getElementById('kiesNaam').textContent }));
         check(n3, 'van stap ' + nu + ' naar ' + doel + ' (' + JSON.stringify(k) + ')', k.stap === doel && k.naam === NAMEN[doel - 1]);
         check(n3, 'tijdens het slepen naar ' + doel + ' al ' + NAMEN[doel - 1] + ' (' + tijdens + ')', tijdens === NAMEN[doel - 1]);
-      }` });
+      }
+      await vers(${W}, ${H}, { 'schaakheld-potje': 'kapot{' });
+      await klik('#spelTurbo');
+      await page.waitForTimeout(500);
+      const alles = await page.evaluate(() => {
+        const zin = document.getElementById('kiesZin'), m = document.getElementById('modalBox'), z = document.createRange();
+        z.selectNodeContents(zin);
+        const r = zin.getBoundingClientRect(), mr = m.getBoundingClientRect();
+        return { zin: zin.textContent, regels: new Set([...z.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size,
+          heel: zin.scrollHeight <= zin.clientHeight + 1 && r.left >= mr.left - 0.5 && r.right <= mr.right + 0.5 };
+      });
+      check(n2, 'testopzet: als niets te lezen is, zegt de zin dat (' + alles.zin + ')', alles.zin === ${JSON.stringify(KAPOT_ALLES)});
+      check(n2, 'als niets te lezen is: de zin heel in hoogstens twee regels (' + alles.regels + ')', alles.regels >= 1 && alles.regels <= 2 && alles.heel);` });
 }
 
 function draai(geval) {

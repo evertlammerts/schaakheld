@@ -1455,6 +1455,7 @@ async function orakelFlow() {
   /* ================= [7.8.x] de schuif in het venster "Tegen wie speel je?" ================= */
 
   const STAP_KEUZE = 'schaakheld-stap', PAST = 'Deze past nu bij jou.', KAPOT_HIER = 'Je potje hier kan ik niet meer openen. Een nieuw potje haalt het weg.';
+  const KAPOT_ALLES = 'Wat bewaard was, kan ik niet meer openen. Een nieuw potje haalt het weg.';
   const MERKZIN = { 1: 'Doet soms een dutje. Fijn om mee te beginnen.', 11: 'Denkt al best goed na.', 21: 'Kijkt ver vooruit. Pittig!' };
   const zinVan = function (stap) {
     return MERKZIN[stap] || (stap < 11 ? 'Sterker dan Slaapkop Turbo. Turbo is nog sterker.' : 'Sterker dan Turbo. Super Turbo is nog sterker.');
@@ -1657,14 +1658,17 @@ async function orakelFlow() {
       /^Speel een potje Je hebt Turbo \+4 al 1 keer verslagen\. Lukt het nog een keer\? ▶ Potje tegen Turbo \+4$/.test(tekstVan(d, 'verderKaart')));
   });
 
-  /* de zin over Turbo verslaan hoort bij een kaart die Turbo voorstelt */
-  await regel('[7.8.7] een kind dat sterk begon: zonder winst zegt de kaart voor Turbo dat na twee winsten Turbo +1 wacht; na alleen een winst op Super Turbo stelt ze Super Turbo voor en zegt niets over Turbo', async function (check) {
+  /* de zin over Turbo verslaan hoort bij een kind dat sterk begon, Turbo nog niet versloeg en een kaart voor Turbo krijgt */
+  await regel('[7.8.7] een kind dat sterk begon: zonder winst zegt de kaart voor Turbo dat na twee winsten Turbo +1 wacht; na alleen een winst op Super Turbo stelt ze Super Turbo voor en zegt niets over Turbo; na een winst op Turbo telt ze die; een kind dat niet sterk begon, hoort dat Turbo past', async function (check) {
     zetDatum('2026-11-12T16:00:00');
-    for (const [wat, opzet, kaart, stap] of [['zonder winst', '', /^Speel een potje Win je twee keer van Turbo, dan wacht Turbo \+1\. ▶ Potje tegen Turbo$/, 11],
-      ['een winst op Super Turbo', gewonnenOp(21, 1) + '; ',
-        /^Speel een potje Je hebt Super Turbo al 1 keer verslagen\. Lukt het nog een keer\? ▶ Potje tegen Super Turbo$/, 21]]) {
+    for (const [wat, opzet, kaart, stap] of [['zonder winst', 'setPref("start", "sterk"); ', /^Speel een potje Win je twee keer van Turbo, dan wacht Turbo \+1\. ▶ Potje tegen Turbo$/, 11],
+      ['een winst op Super Turbo', 'setPref("start", "sterk"); ' + gewonnenOp(21, 1) + '; ',
+        /^Speel een potje Je hebt Super Turbo al 1 keer verslagen\. Lukt het nog een keer\? ▶ Potje tegen Super Turbo$/, 21],
+      ['een winst op Turbo', 'setPref("start", "sterk"); ' + gewonnenOp(11, 1) + '; ',
+        /^Speel een potje Je hebt Turbo al 1 keer verslagen\. Lukt het nog een keer\? ▶ Potje tegen Turbo$/, 11],
+      ['niet sterk begonnen, zonder winst op Turbo', 'bump("xp", 200); bump("c.gamesPlayed", 5); ', /^Speel een potje Die past nu bij jou\. ▶ Potje tegen Turbo$/, 11]]) {
       const a = nieuwKind();
-      a.ev('setPref("start", "sterk"); ' + opzet + 'P.lastKind = "scan"; saveP()');
+      a.ev(opzet + 'P.lastKind = "scan"; saveP()');
       const b = herlaad(a);
       await wacht();
       thuisVenstersWeg(b);
@@ -1767,7 +1771,8 @@ async function orakelFlow() {
   });
 
   for (const [wat, opzet, waarde, stap, naam] of [['stap 21 met voorstel 11', NIET_NIEUW, '{"stap":21,"voorstel":11}', 21, 'Super Turbo'],
-    ['stap 14 met voorstel 21', NIET_NIEUW + '; ' + gewonnenOp(21, 1), '{"stap":14,"voorstel":21}', 14, 'Turbo +3']]) {
+    ['stap 14 met voorstel 21', NIET_NIEUW + '; ' + gewonnenOp(21, 1), '{"stap":14,"voorstel":21}', 14, 'Turbo +3'],
+    ['stap 14 zonder voorstel (null): het kind zag er nog geen, dus het voorstel', NIET_NIEUW, '{"stap":14,"voorstel":null}', 11, 'Turbo']]) {
     await regel('[7.8.8] een schaakheld-stap met ' + wat + ' telt: het venster opent op stap ' + stap, async function (check) {
       const o = maakOpslag();
       o.setItem(STAP_KEUZE, waarde);
@@ -1837,15 +1842,16 @@ async function orakelFlow() {
   });
 
   /* wat elk soort begin bewaart, met en zonder een eerder voorstel: het venster en de kaarten die het voorstel noemen,
-     bewaren het voorstel dat het kind zag; Revanche, Verder en de kaarten die om een merk vragen, veranderen alleen de stap */
+     bewaren het voorstel dat ze lieten zien; Revanche, Verder en de kaarten die om een merk vragen, veranderen alleen de
+     stap, en zonder eerder voorstel bewaren ze er geen (null) */
   const BEGINNEN = [
     ['"Speel ▶" in het venster', '', async function (a) { await kiezerOpen(a); schuif(a, 7); await begin(a); }, 7, 1, 1],
     ['de kaart die het voorstel noemt (R7)', NIET_NIEUW + '; ' + gewonnenOp(14, 2) + '; P.lastKind = "scan"', async function (a) { a.tik('verderKaart'); await wacht(); }, 15, 15, 15],
     ['de kaart voor wie terugkomt (R3)', NIET_NIEUW + '; ' + gewonnenOp(14, 2) + '; P.lastSeen = "2026-11-07"', async function (a) { a.tik('verderKaart'); await wacht(); }, 15, 15, 15],
-    ['Verder op de kaart', '', async function (a) { a.tik('verderKaart'); await wacht(); }, 14, 5, 1, ['e2e4', 'e7e5']],
-    ['Revanche', '', async function (a) { a.tik('verderKaart'); await wacht(); await zetEnWacht(a, 'd1h5'); await wacht(2000); tikTekst(a, 'Revanche'); await wacht(); }, 14, 5, 1, MAT_DOOR_KIND],
-    ['de kaart van het weekdoel', 'bump("xp", 500); setPref("weekGoal", { kind: "wins", n: 2, lvl: 3 })', async function (a) { a.tik('verderKaart'); await wacht(); }, 21, 5, 11],
-    ['de kaart van een meesterproef', 'bump("xp", 950); bump("c.perfectScans", 5); bump("c.gamesPlayed", 5); P.lastKind = "scan"', async function (a) { a.tik('verderKaart'); await wacht(); }, 11, 5, 11]
+    ['Verder op de kaart', '', async function (a) { a.tik('verderKaart'); await wacht(); }, 14, 5, null, ['e2e4', 'e7e5']],
+    ['Revanche', '', async function (a) { a.tik('verderKaart'); await wacht(); await zetEnWacht(a, 'd1h5'); await wacht(2000); tikTekst(a, 'Revanche'); await wacht(); }, 14, 5, null, MAT_DOOR_KIND],
+    ['de kaart van het weekdoel', 'bump("xp", 500); setPref("weekGoal", { kind: "wins", n: 2, lvl: 3 })', async function (a) { a.tik('verderKaart'); await wacht(); }, 21, 5, null],
+    ['de kaart van een meesterproef', 'bump("xp", 950); bump("c.perfectScans", 5); bump("c.gamesPlayed", 5); P.lastKind = "scan"', async function (a) { a.tik('verderKaart'); await wacht(); }, 11, 5, null]
   ];
   for (const [wat, opzet, doe, stap, metEerder, zonder, zetten] of BEGINNEN) {
     await regel('[7.8.8] wat ' + wat + ' bewaart: stap ' + stap + (metEerder === 5 ? ', en het voorstel dat er stond' : ', en het voorstel dat het kind zag'), async function (check) {
@@ -1866,6 +1872,36 @@ async function orakelFlow() {
         check((eerder ? 'met' : 'zonder') + ' een eerder voorstel: bewaard {stap: ' + stap + ', voorstel: ' + v + '} (' + b.opslag.getItem(STAP_KEUZE) + ')',
           JSON.stringify(opgeslagen(b, STAP_KEUZE)) === JSON.stringify({ stap: stap, voorstel: v }));
       }
+    });
+  }
+
+  /* een apparaat van vandaag heeft geen schaakheld-stap: een eerste begin zonder voorstel mag een voorstel dat het kind
+     verdiende maar nooit zag, niet verbergen */
+  const ZONDER_SLEUTEL = [
+    ['Verder op de kaart', NIET_NIEUW + '; ' + gewonnenOp(14, 2), ['e2e4', 'e7e5'], async function (a) { a.tik('verderKaart'); await wacht(); }, 9],
+    ['Revanche, terwijl er niets te lezen staat', NIET_NIEUW + '; ' + gewonnenOp(14, 2), MAT_DOOR_KIND, async function (a) {
+      a.tik('verderKaart'); await wacht(); await zetEnWacht(a, 'd1h5'); await wacht(2000); a.opslag.setItem(STAP_KEUZE, 'kapot{'); tikTekst(a, 'Revanche'); await wacht(); }, 9],
+    ['de kaart van het weekdoel', NIET_NIEUW + '; ' + gewonnenOp(14, 2) + '; setPref("weekGoal", { kind: "wins", n: 2, lvl: 3 })', null,
+      async function (a) { a.tik('verderKaart'); await wacht(); }, 21],
+    ['de kaart van een meesterproef', 'bump("xp", 3300); bump("c.perfectScans", 5); bump("c.gamesPlayed", 9); ' + gewonnenOp(14, 2) + '; ' + gewonnenOp(11, 1) +
+      '; P.lastKind = "scan"', null, async function (a) { a.tik('verderKaart'); await wacht(); }, 21]
+  ];
+  for (const [wat, opzet, zetten, doe, stap] of ZONDER_SLEUTEL) {
+    await regel('[7.8.8] een apparaat zonder schaakheld-stap dat begint met ' + wat + ': stap ' + stap + ' zonder voorstel, en daarna opent het venster op het voorstel 15 met "' + PAST + '"', async function (check) {
+      zetDatum('2026-11-12T16:00:00');
+      Math.random = function () { return 0.1; };
+      const a = nieuwKind({ opslag: zetten ? opslagOpStap(9, zetten) : maakOpslag() });
+      a.ev(opzet + '; saveP()');
+      const b = herlaad(a);
+      await wacht();
+      thuisVenstersWeg(b);
+      check('testopzet: geen schaakheld-stap, en het voorstel is 15', b.opslag.getItem(STAP_KEUZE) === null && b.get('stapVoorstel(P, stadium(P))') === 15);
+      await doe(b);
+      check('een potje op stap ' + stap + ' (' + b.get('session && session.sterkte') + ')', opSpeelscherm(b) && b.get('!!session && session.sterkte === ' + stap));
+      check('bewaard: stap ' + stap + ' zonder voorstel (' + b.opslag.getItem(STAP_KEUZE) + ')', b.opslag.getItem(STAP_KEUZE) === JSON.stringify({ stap: stap, voorstel: null }));
+      await pauze(b);
+      await kiezerOpen(b);
+      check('het venster opent op 15 met "' + PAST + '" (' + JSON.stringify(kiezer(b)) + ')', kiezer(b).stap === 15 && kiezer(b).past === PAST && kiezer(b).naam === 'Turbo +4');
     });
   }
 
@@ -1931,14 +1967,14 @@ async function orakelFlow() {
     check('daarna de zin van stap 14', kiezer(a).zin === zinVan(14));
   });
 
-  await regel('[7.8.11] is niets van de bewaarde potjes te lezen, dan zegt elke stap dat het niet open kan, en een nieuw potje haalt het weg', async function (check) {
+  await regel('[7.8.11] is niets van de bewaarde potjes te lezen, dan zegt elke stap "' + KAPOT_ALLES + '", en een nieuw potje haalt het weg', async function (check) {
     const o = maakOpslag();
     o.setItem(POTJE, 'kapot{');
     const a = nieuwKind({ opslag: o });
     await wacht();
     await kiezerOpen(a);
     const anders = [];
-    for (let s = 1; s <= 21; s++) { schuif(a, s); if (kiezer(a).zin !== KAPOT_HIER) anders.push(s); }
+    for (let s = 1; s <= 21; s++) { schuif(a, s); if (kiezer(a).zin !== KAPOT_ALLES) anders.push(s); }
     check('elke stap (' + anders + ')', anders.length === 0 && !/Je potjes/.test(a.scherm()));
     schuif(a, 9);
     await begin(a);
@@ -1962,6 +1998,10 @@ async function orakelFlow() {
       null, /Nog 2 keer winnen van Turbo en je weekdoel is gehaald\./, 15],
     ['het weekdoel "potjes tegen Turbo", de schuif opent op 13', NIET_NIEUW + '; ' + gewonnenOp(14, 2) + '; setPref("weekGoal", { kind: "potjes", n: 2, lvl: 2 })',
       '{"stap":13,"voorstel":15}', /Nog 2 potjes tegen Turbo en je weekdoel is gehaald\./, 13],
+    ['het weekdoel "keer winnen van Turbo", het laatste begin was 13 bij voorstel 11, het voorstel is nu 15 en de schuif opent daar', NIET_NIEUW + '; ' +
+      gewonnenOp(14, 2) + '; setPref("weekGoal", { kind: "wins", n: 2, lvl: 2 })', '{"stap":13,"voorstel":11}', /Nog 2 keer winnen van Turbo en je weekdoel is gehaald\./, 15],
+    ['het weekdoel "keer winnen van Turbo", het laatste begin was 13 zonder voorstel, de schuif opent op het voorstel 15', NIET_NIEUW + '; ' +
+      gewonnenOp(14, 2) + '; setPref("weekGoal", { kind: "wins", n: 2, lvl: 2 })', '{"stap":13,"voorstel":null}', /Nog 2 keer winnen van Turbo en je weekdoel is gehaald\./, 15],
     ['het weekdoel "keer winnen van Super Turbo", de schuif opent op 15, buiten het merk', NIET_NIEUW + '; ' + gewonnenOp(14, 2) +
       '; setPref("weekGoal", { kind: "wins", n: 2, lvl: 3 })', null, /Nog 2 keer winnen van Super Turbo en je weekdoel is gehaald\./, 21],
     ['het weekdoel "potjes tegen Slaapkop Turbo", de schuif opent op 15, buiten het merk', NIET_NIEUW + '; ' + gewonnenOp(14, 2) +

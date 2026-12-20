@@ -6856,14 +6856,15 @@ function stapZin(stap) {
   return MERK_STAP[merk] === stap ? MERK_ZIN[merk] :
     merk === 1 ? 'Sterker dan Slaapkop Turbo. Turbo is nog sterker.' : 'Sterker dan Turbo. Super Turbo is nog sterker.';
 }
-/* De stap die op dit apparaat het laatst begon, met het voorstel dat het kind het laatst zag: in dit venster, of op een
-   kaart op Thuis die het noemde. Buiten het profiel en nooit gesynct; wat niet te lezen is, telt niet. */
+/* De stap die op dit apparaat het laatst begon, met het voorstel van het laatste begin dat er een liet zien: in dit
+   venster, of op een kaart op Thuis die het noemde. Heeft nog geen begin er een laten zien, dan is het voorstel null.
+   Buiten het profiel en nooit gesynct; wat niet te lezen is, telt niet. */
 const STAP_KEY = 'schaakheld-stap';
 function leesStapKeuze() {
   let d;
   try { d = JSON.parse(opslag(STAP_KEY)); } catch (e) { return null; }
   const isStap = x => Number.isInteger(x) && x >= 1 && x <= TURBO_STAPPEN.length;
-  return d && isStap(d.stap) && isStap(d.voorstel) ? d : null;
+  return d && isStap(d.stap) && (isStap(d.voorstel) || d.voorstel === null) ? d : null;
 }
 /* een ander voorstel dan het kind zag, gaat voor de stap van toen: dan heeft het kind iets nieuws verdiend */
 function openStap(voorstel) {
@@ -6871,16 +6872,19 @@ function openStap(voorstel) {
   return d && d.voorstel === voorstel ? d.stap : voorstel;
 }
 /* een begin dat geen voorstel liet zien (Revanche, Verder, een kaart die om een merk vraagt), houdt het voorstel dat er
-   al stond, zodat een nieuw voorstel dat het kind nog niet zag, de volgende keer in het venster staat */
+   al stond, en zet er geen als er nog geen stond: een voorstel dat het kind nog niet zag, staat zo de volgende keer in
+   het venster, ook op een apparaat dat van voor de schuif is */
 function bewaarStapKeuze(stap, getoond) {
   const d = leesStapKeuze();
-  opslag(STAP_KEY, JSON.stringify({ stap, voorstel: getoond || (d ? d.voorstel : stapVoorstel(P, stadium(P))) }));
+  opslag(STAP_KEY, JSON.stringify({ stap, voorstel: getoond || (d ? d.voorstel : null) }));
 }
 function startGameFlow() {
   const gelezen = leesPotjes(), alle = gelezen || {}, n = TURBO_STAPPEN.length;
   const bewaardOp = s => { const b = alle[sterkteSleutel(s)]; return b && !b.kapot ? b : null; };
-  /* een nieuw potje haalt weg wat op zijn stap niet te lezen is, en alles als niets te lezen is: daar zegt de stap het */
-  const kapotOp = s => !gelezen || !!(alle[sterkteSleutel(s)] && alle[sterkteSleutel(s)].kapot);
+  /* een nieuw potje haalt weg wat op zijn stap niet te lezen is, en alles als niets te lezen is: daar zegt de stap het;
+     waar de potjes stonden, weet de app dan niet */
+  const kapotZin = s => !gelezen ? 'Wat bewaard was, kan ik niet meer openen. Een nieuw potje haalt het weg.' :
+    alle[sterkteSleutel(s)] && alle[sterkteSleutel(s)].kapot ? 'Je potje hier kan ik niet meer openen. Een nieuw potje haalt het weg.' : '';
   /* hoogstens drie knopjes, voor de potjes die het laatst gespeeld zijn; de schuif bereikt de andere */
   const lopend = Object.keys(alle).map(k => alle[k]).filter(b => !b.kapot).sort((x, y) => (+y.r.updated || 0) - (+x.r.updated || 0))
     .slice(0, 3).sort((x, y) => x.stap - y.stap);
@@ -6904,7 +6908,7 @@ function startGameFlow() {
         const b = bewaardOp(stap);
         $('kiesEmoji').textContent = TURBO_NAMES[merkVan(stap)].split(' ')[0];
         $('kiesNaam').textContent = stapNaam(stap);
-        $('kiesZin').textContent = kapotOp(stap) ? 'Je potje hier kan ik niet meer openen. Een nieuw potje haalt het weg.' : stapZin(stap);
+        $('kiesZin').textContent = kapotZin(stap) || stapZin(stap);
         $('kiesPast').textContent = stap === voorstel ? 'Deze past nu bij jou.' : '';
         $('kiesMin').disabled = stap <= 1;
         $('kiesPlus').disabled = stap >= n;
