@@ -8589,6 +8589,59 @@ function wisRondje(kind) {
   delete r[kind];
   opslag(RONDJES_KEY, Object.keys(r).length ? JSON.stringify(r) : null);
 }
+/* De laatste afgelopen potjes tegen Turbo, om op terug te kijken: {v: 1, potjes: [...]}, in de volgorde waarin ze op dit
+   apparaat eindigden, het laatste eerst. Alleen op dit apparaat en nooit gesynct, dus het profiel verandert er niet door. */
+const KLAAR_KEY = 'schaakheld-klaar', KLAAR_MAX = 10, KLAAR_TERMIJN = 30 * 86400000;
+const KLAAR_UITSLAG = { w: 'gewonnen', d: 'remise', b: 'verloren' };
+/* na 8,64e15 ms kent Date geen datum meer, en de lijst toont de dag van het einde */
+const LAATSTE_DATUM = 8.64e15;
+/* Te lezen is een potje waarvan het einde klopt met het bord: opgeven en remise afspreken op een bord dat nog niet uit is,
+   elk ander einde zoals het bord het zegt. De kosten kijkt pas het openen van een potje na, met leesKosten. */
+function klaarLeesbaar(p) {
+  try {
+    if (!p || !Number.isFinite(p.started) || !Number.isFinite(p.eind) || p.eind < 0 || p.eind > LAATSTE_DATUM) return false;
+    if (!Number.isInteger(p.stap) || p.stap < 1 || p.stap > TURBO_STAPPEN.length || !Array.isArray(p.moves)) return false;
+    if (!Array.isArray(p.hoe) || p.hoe.length !== Math.floor(p.moves.length / 2) || !p.hoe.every(h => h === null || HOE.includes(h))) return false;
+    if (p.kosten !== undefined && (!p.kosten || typeof p.kosten !== 'object' || Array.isArray(p.kosten))) return false;
+    if (!eindeTelt(p.reden, p.moves.length)) return false;
+    const S = newGame();
+    for (const z of p.moves) {
+      const m = legalMoves(S).find(x => moveKey(x) === z);
+      if (!m) return false;
+      makeMove(S, m);
+    }
+    const st = gameEnd(S), gekozen = p.reden === 'opgave' || p.reden === 'remise';
+    if (gekozen ? st.over : !st.over || st.reason !== p.reden) return false;
+    /* tegen Turbo geeft alleen het kind op */
+    return p.uitslag === KLAAR_UITSLAG[p.reden === 'opgave' ? 'b' : gekozen ? 'd' : st.result];
+  } catch (e) { return false; }
+}
+/* De afgelopen potjes die te lezen zijn, in de volgorde van de opslag: hoogstens tien, geen die meer dan dertig dagen
+   geleden eindigde, één per potje. Een eindtijd na nu blijft staan: een klok die een tijd verkeerd stond, kost het kind zijn
+   lijst niet. */
+function leesKlaar() {
+  let d;
+  try { d = JSON.parse(opslag(KLAAR_KEY)); } catch (e) { return []; }
+  if (!d || d.v !== 1 || !Array.isArray(d.potjes)) return [];
+  const nu = Date.now(), gezien = new Set();
+  return d.potjes.filter(p => klaarLeesbaar(p) && nu - p.eind <= KLAAR_TERMIJN)
+    .filter(p => { const nieuw = !gezien.has(p.started); gezien.add(p.started); return nieuw; }).slice(0, KLAAR_MAX);
+}
+/* Elk einde waarvoor eindeTelt ja zegt, zet het potje vooraan, ook als het de eerste keer al telde; een eerder einde van
+   hetzelfde potje gaat weg. De volgorde is die waarin de potjes hier eindigden, niet die van de klok: zo blijft het potje
+   dat net eindigde altijd staan. Past de lijst niet in de opslag, dan gaat het achterste potje eraf tot hij past. */
+function bewaarKlaar(st) {
+  const S = session.S;
+  if (!eindeTelt(st.reason, S.hist.length)) return;
+  /* zonder tijd van beginnen zou een volgend einde van dit potje een ander potje lijken */
+  if (!Number.isFinite(session.started)) session.started = Date.now();
+  const p = { started: session.started, stap: session.sterkte, moves: S.hist.map(h => moveKey(h.m)), uitslag: KLAAR_UITSLAG[st.result],
+    reden: st.reason, eind: Date.now(), hoe: hoeInPotje(S) };
+  if (session.maat) { p.maat = session.maat; p.kosten = session.kosten; }
+  const lijst = [p].concat(leesKlaar().filter(x => x.started !== p.started)).slice(0, KLAAR_MAX);
+  while (lijst.length && !opslag(KLAAR_KEY, JSON.stringify({ v: 1, potjes: lijst }))) lijst.pop();
+  if (!lijst.length) opslag(KLAAR_KEY, null);
+}
 /* de zet die nu aan de beurt is, zoals in de partijnotatie */
 function zetNummer(S) { return Math.floor(S.hist.length / 2) + 1; }
 /* een iPad meldt zich als Mac; alleen het aanraakscherm verraadt hem */
@@ -8599,6 +8652,84 @@ function ditApparaat() {
   if (/Android/.test(ua) && /Mobile/.test(ua)) return 'deze telefoon';
   if (/Macintosh|Windows|X11|CrOS/.test(ua) && !/Android/.test(ua)) return 'deze laptop';
   return 'dit apparaat';
+}
+/* De stellingen van de gemarkeerde zetten uit potjes tegen Turbo, om later opnieuw te proberen: {v: 1, stellingen: [...]},
+   wat het laatst erbij kwam eerst. Per stelling fen (bord, wie aan zet is, rokade en en-passantveld, zoals positionKey ze
+   geeft), zet, best, punten (een getal of null), fase (1 tot en met 3) en dag (JJJJ-MM-DD, wanneer ze aan de beurt is).
+   Alleen op dit apparaat en nooit gesynct. */
+const HERKANSING_KEY = 'schaakheld-herkansing', HERKANSING_MAX = 30, HERKANSING_FASEN = 3;
+/* Te lezen is een stelling met wit aan zet, want tegen Turbo speelt het kind wit, op een bord dat op te zetten is, met twee
+   verschillende zetten die daar kunnen. Haar fen is wat positionKey van haar bord geeft, zodat dezelfde stelling altijd
+   dezelfde tekst is. Kijken kost geen zoektocht. */
+function herkansingLeesbaar(p) {
+  if (!p || typeof p.fen !== 'string') return false;
+  const f = p.fen.split(' ');
+  if (!boardOk(f[0] + ' ' + f[1])) return false;
+  const rijen = f[0].split('/');
+  if (/[pP]/.test(rijen[0] + rijen[7])) return false;
+  const S = parseFEN(p.fen);
+  if (S.turn !== 'w') return false;
+  /* en passant slaat alleen de pion die net twee stappen zette */
+  if (S.ep >= 0 && ((S.ep >> 4) !== 5 || S.board[S.ep - 16] !== 'p')) return false;
+  if (attacked(S, S.kings[other(S.turn)], S.turn) || positionKey(S) !== p.fen) return false;
+  const zetten = legalMoves(S).map(moveKey);
+  if (!zetten.includes(p.zet) || !zetten.includes(p.best) || p.zet === p.best) return false;
+  if (p.punten !== null && !(Number.isInteger(p.punten) && p.punten >= 0)) return false;
+  return Number.isInteger(p.fase) && p.fase >= 1 && p.fase <= HERKANSING_FASEN && echteDag(p.dag);
+}
+function echteDag(d) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d);
+  return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === d;
+}
+/* wat als eerste gaat: de stelling op de hoogste fase, en daarvan die het langst geleden erbij kwam */
+function herkansingEraf(lijst) {
+  let i = 0;
+  lijst.forEach((p, j) => { if (p.fase >= lijst[i].fase) i = j; });
+  return i;
+}
+function herkansingBinnenGrens(lijst) {
+  while (lijst.length > HERKANSING_MAX) lijst.splice(herkansingEraf(lijst), 1);
+  return lijst;
+}
+/* De voorraad: elke stelling die te lezen is, zoals ze bewaard is, op volgorde, één per fen, hoogstens dertig. Een stelling
+   die niet te lezen is, valt weg, nooit de voorraad; een andere versie telt als leeg. parseFEN zet elk bord op. */
+function leesHerkansing() {
+  let d;
+  try { d = JSON.parse(opslag(HERKANSING_KEY)); } catch (e) { return []; }
+  if (!d || d.v !== 1 || !Array.isArray(d.stellingen)) return [];
+  const gezien = new Set();
+  return herkansingBinnenGrens(d.stellingen.filter(p => {
+    if (!herkansingLeesbaar(p) || gezien.has(p.fen)) return false;
+    gezien.add(p.fen);
+    return true;
+  }));
+}
+/* Schrijft de voorraad terug, hoogstens dertig. Weigert de opslag, dan gaat telkens de stelling eraf die als eerste gaat, tot
+   het past; leeg haalt de voorraad weg. Geeft wat er nu staat. */
+function schrijfHerkansing(lijst) {
+  const uit = herkansingBinnenGrens(lijst.slice());
+  while (uit.length && !opslag(HERKANSING_KEY, JSON.stringify({ v: 1, stellingen: uit }))) uit.splice(herkansingEraf(uit), 1);
+  if (!uit.length) opslag(HERKANSING_KEY, null);
+  return uit;
+}
+/* Bij een einde dat het potje bewaart, gaan de stellingen van zijn gemarkeerde zetten (de eerste drie van rankLessons over
+   de kosten van het potje) vooraan in de voorraad, de duurste eerst: op fase 1 en vandaag aan de beurt, ook als ze er al
+   stonden. Alles komt uit de kosten en de zetten van het potje; er loopt geen zoektocht. */
+function bewaarHerkansing(st) {
+  const S = session.S;
+  if (!eindeTelt(st.reason, S.hist.length)) return;
+  const merk = rankLessons(Object.keys(session.kosten).map(k => ({ ply: +k, r: session.kosten[k] }))).slice(0, 3);
+  const T = newGame(), voor = {};
+  for (let ply = 0; ply < S.hist.length; ply++) {
+    if (merk.some(x => x.ply === ply)) voor[ply] = positionKey(T);
+    makeMove(T, S.hist[ply].m);
+  }
+  const nieuw = [];
+  for (const x of merk) {
+    /* twee gemarkeerde zetten in dezelfde stelling: de duurste telt */
+    if (!nieuw.some(p => p.fen === voor[x.ply])) nieuw.push({ fen: voor[x.ply], zet: x.r.z, best: x.r.b, punten: x.r.punten.verschil, fase: 1, dag: todayStr() });
+  }
+  if (nieuw.length) schrijfHerkansing(nieuw.concat(leesHerkansing().filter(p => !nieuw.some(y => y.fen === p.fen))));
 }
 
 /* Lukt bewaren niet, dan blijft het laatst bewaarde staan: liever een zet
@@ -11859,6 +11990,8 @@ function endGame(st, stil) {
   /* een zet van het kind die het potje beëindigt zonder mat te zetten, krijgt zijn kosten nu, voor de eindkaart */
   if (st.reason !== 'mat') meetZet();
   const eerder = session.geteld, tel = turboEindeTelt(st) ? telTurboEinde(st) : null;
+  bewaarKlaar(st);
+  bewaarHerkansing(st);
   let h, p;
   if (st.result === 'w') {
     h = 'Gewonnen!';
@@ -12566,6 +12699,8 @@ function confirmReset() {
         try { localStorage.removeItem('schaakheld1'); } catch (e) {}
         opslag(POTJE_KEY, null);
         opslag(RONDJES_KEY, null);
+        opslag(KLAAR_KEY, null);
+        opslag(HERKANSING_KEY, null);
         opslag(TRUC_PLEK_KEY, null);
         opslag(STAP_KEY, null);
         trucPlekNu = null;
