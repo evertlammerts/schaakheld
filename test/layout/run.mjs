@@ -2430,12 +2430,12 @@ for (const [W, H] of KLEIN) {
       const zegt = zinnen => page.evaluate(zinnen => { const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble');
         return zinnen.map(p => { say(p);
           return { p, past: !/undefined/.test(p) && st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5 }; }); }, zinnen);
-      const knop = () => page.evaluate(() => { const b = document.getElementById('waarom'), q = document.getElementById('strook').getBoundingClientRect();
+      const knop = () => page.evaluate(() => { const b = document.getElementById('kijkKnop'), q = document.getElementById('strook').getBoundingClientRect();
         if (!b.getClientRects().length) return null;
         const r = b.getBoundingClientRect();
-        return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1,
+        return { t: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1,
           inStrook: r.top >= q.top - 0.5 && r.bottom <= q.bottom + 0.5 && r.left >= q.left - 0.5 && r.right <= q.right + 0.5 }; });
-      const knopGoed = k => !!k && binnen(k, ${W}, ${H}) && k.h >= 44 && k.w >= 44 && k.past && k.inStrook;
+      const knopGoed = k => !!k && binnen(k, ${W}, ${H}) && k.h >= 44 && k.w >= 44 && k.past && k.inStrook && k.t === '👀 Waarom?';
       const knoppen = () => page.evaluate(() => [...document.querySelectorAll('#actionRow .btn')].filter(b => b.getClientRects().length).map(b => {
         const r = b.getBoundingClientRect();
         return { t: b.textContent, top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, past: b.scrollWidth <= b.clientWidth + 1 }; }));
@@ -2462,7 +2462,7 @@ for (const [W, H] of KLEIN) {
       check(n, 'bij de stip: de zin past naast de knop, het bord staat en niets scrolt', await strookPast() && gelijk(voor, await rect('#board')) && !(await scrolt()));
       for (const x of await zegt(${JSON.stringify(LANGSTE_STIPZINNEN)})) check(n, 'past heel naast Waarom: ' + x.p, x.past);
       check(n, 'met de langste zin staat Waarom er nog goed', knopGoed(await knop()));
-      await page.locator('#waarom').click({ timeout: 3000 });
+      await page.locator('#kijkKnop').click({ timeout: 3000 });
       await page.waitForTimeout(300);
       check(n, 'testopzet: de stappen staan open, zonder Waarom in de strook', await page.evaluate(() => !!momentLoop) && !(await knop()));
       const fout = [];

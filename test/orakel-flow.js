@@ -6281,7 +6281,8 @@ async function orakelFlow() {
     k = tikNaar(a, k, 21);
     if (!kanTikken(a, 'Waarom')) fout.push(21);
     check('Waarom precies bij de drie stippen, nooit bij een zet van Turbo (' + fout.join(', ') + ')', !fout.length);
-    check('bij de laatste stip staat Waarom naast de zin van de stip (' + strookHtml(a) + ')', strookHtml(a) === 'Zet 11: hier had je een betere zet.' && kanTikken(a, 'Waarom'));
+    check('bij de laatste stip staat "👀 Waarom?" naast de zin van de stip (' + strookHtml(a) + ')', strookHtml(a) === 'Zet 11: hier had je een betere zet.' &&
+      knopTeksten(a).some(function (t) { return t.trim() === '👀 Waarom?'; }));
     for (const [wat, extra] of [['zonder kosten', undefined], ['zonder les', metKosten(TWINTIG, STIPPEN[0][1])]]) {
       const b = await geefOpIn(TWINTIG, extra);
       tikTekst(b, 'Bekijk het bord');
@@ -6436,51 +6437,82 @@ async function orakelFlow() {
       a.get('session.S.hist.length') === 20 && !a.get('session.over'));
   });
 
-  await regel('[7.12.5] een bewaard afgelopen potje zonder sessie: Waarom geeft bij elke stip de stappen van zijn les, Terug brengt het terugkijken terug, ' +
-    'en de laatste knop werkt daarna', async function (check) {
+  /* het afgelopen potje van WAAROM, bewaard, en geopend zoals een kind het opent: thuis, Ik, een tik op zijn rij */
+  const waaromBewaard = async function (o) {
     zetDatum(KLAAR_DATUM);
-    const a = await waaromEinde();
+    const a = await waaromEinde(o);
     a.tik('backBtn');
     await wacht();
-    const p0 = klaarGelezen(a)[0];
-    check('testopzet: thuis, zonder sessie, en het potje staat in de lijst met de kosten van elke zet van het kind', opThuis(a) && a.get('session === null') &&
-      klaarGelezen(a).length === 1 && !!p0 && JSON.stringify(p0.moves) === JSON.stringify(WAAROM) && Object.keys(p0.kosten || {}).length === 11);
-    a.ev('showScreen("play"); var p = leesKlaar()[0]; terugkijken(Object.assign({}, p, { kosten: leesKosten(p.kosten, p.moves) }),' +
-      ' { label: "Klaar", id: "klaar", fn: function () { goHome(); } })');
+    a.tik('tabIk');
+    tikRij(a, 0);
     await wacht();
-    const borden = bordenVan(WAAROM);
-    check('testopzet: het terugkijken met zijn stippen', zichtbaar(a, 'grafiek') && JSON.stringify(stipPlekken(a, 21)) === JSON.stringify(WAAROM_STIPPEN));
+    return a;
+  };
+  const opDeLijst = function (a) { return opThuis(a) && zichtbaar(a, 'view-ik') && zichtbaar(a, 'ikPotjes') && a.get('session === null && kijk === null') && !zichtbaar(a, 'grafiek'); };
+
+  await regel('[7.12.5] een bewaard afgelopen potje, geopend met een tik op zijn rij in Je laatste potjes: eindigt het op een stip, dan biedt de strook meteen Waarom; ' +
+    'Waarom geeft bij elke stip de stappen van zijn les; uit de stappen brengen ◀ Terug en de knop linksboven het terugkijken terug bij dezelfde zet, ' +
+    'en daarbuiten brengen Klaar en de knop linksboven terug naar de lijst', async function (check) {
+    const a = await waaromBewaard();
+    const p0 = klaarGelezen(a)[0], borden = bordenVan(WAAROM);
+    check('testopzet: het potje staat in de lijst met de kosten van elke zet van het kind, ook de laatste', !!p0 && JSON.stringify(p0.moves) === JSON.stringify(WAAROM) &&
+      Object.keys(p0.kosten || {}).length === 11);
+    check('testopzet: het terugkijken zonder sessie bij de laatste zet, met zijn stippen, en linksboven ‹ Terug', a.get('session === null') && zichtbaar(a, 'grafiek') &&
+      bordOpScherm(a) === borden[21] && JSON.stringify(stipPlekken(a, 21)) === JSON.stringify(WAAROM_STIPPEN) && tekstVan(a, 'backBtn') === '‹ Terug');
+    check('het potje eindigt op een stip: de strook zegt de stip en biedt meteen Waarom (' + strookHtml(a) + ')', strookHtml(a) === 'Zet 11: hier had je een betere zet.' &&
+      kanTikken(a, 'Waarom'));
+    const beeld = function () { return JSON.stringify([bordOpScherm(a), strookHtml(a), kanTikken(a, 'Waarom'), rijKijk(a), laatsteZet(a), a.get('kijk && kijk.k')]); };
     let k = 21;
-    for (const p of WAAROM_STIPPEN) {
+    for (const p of WAAROM_STIPPEN.slice().reverse()) {
       k = tikNaar(a, k, p + 1);
-      const strook = strookHtml(a), rij = JSON.stringify(rijKijk(a));
+      const voor = beeld();
       const st = await lesLezen(a, 'Waarom');
       check('zet ' + p + ': de stappen van zijn les (' + st.map(function (x) { return x.zin + ' ' + x.pijl; }).join(' | ') + ')', stappenZoals(st, WAAROM_LESSEN[p]) &&
         a.get('session === null'));
-      tikTekst(a, 'Terug');
+      tikTekst(a, '◀ Terug');
       await wacht();
-      check('zet ' + p + ': Terug brengt het terugkijken terug, met Waarom en ' + rij, bordOpScherm(a) === borden[p + 1] && strookHtml(a) === strook && kanTikken(a, 'Waarom') &&
-        JSON.stringify(rijKijk(a)) === rij);
+      check('zet ' + p + ': ◀ Terug brengt het terugkijken terug zoals het was (' + beeld() + ')', beeld() === voor);
+      tikTekst(a, 'Waarom');
+      await wacht();
+      tikTekst(a, 'Verder');
+      await wacht();
+      check('zet ' + p + ', testopzet: stap 2, en linksboven ‹ Terug', tekstVan(a, 'backBtn') === '‹ Terug' && strookZin(a) === WAAROM_LESSEN[p][1][0]);
+      a.tik('backBtn');
+      await wacht();
+      check('zet ' + p + ': de knop linksboven in de stappen doet wat ◀ Terug doet, niet de lijst (' + beeld() + ')', beeld() === voor && opSpeelscherm(a));
     }
     tikTekst(a, 'Klaar');
     await wacht();
-    check('Klaar: thuis, en de grafiek is weg', opThuis(a) && !zichtbaar(a, 'grafiek'));
-  });
-
-  await regel('[7.12.6] Terug midden in een zet laat die zet vallen: het terugkijken staat er zoals het was', async function (check) {
-    const a = await waaromEinde({ beweging: true });
-    tikTekst(a, 'Bekijk het bord');
+    check('Klaar na Waarom: op Ik, met de lijst in beeld', opDeLijst(a));
+    tikRij(a, 0);
     await wacht();
-    tikNaar(a, 21, 5);
-    const beeld = function () { return JSON.stringify([bordOpScherm(a), strookHtml(a), kanTikken(a, 'Waarom'), rijKijk(a), pijlen(a), laatsteZet(a)]); };
-    const voor = beeld();
     tikTekst(a, 'Waarom');
     await wacht();
-    tikTekst(a, 'Verder');
-    check('testopzet: de zet van stap 2 schuift nog, en Verder staat uit (' + JSON.stringify(rijKijk(a)) + ')', JSON.stringify(rijKijk(a)) === JSON.stringify(['Verder ▶ (uit)', '◀ Terug']));
-    tikTekst(a, 'Terug');
+    tikTekst(a, '◀ Terug');
     await wacht();
-    check('na het schuiven: het terugkijken zoals het was, zonder de zet of de stap (' + beeld() + ')', beeld() === voor);
+    a.tik('backBtn');
+    await wacht();
+    check('buiten de stappen brengt de knop linksboven terug naar de lijst', opDeLijst(a));
+  });
+
+  await regel('[7.12.6] uit de stappen midden in een zet, met ◀ Terug na een potje of met de knop linksboven in een bewaard potje: die zet valt weg, ' +
+    'en het terugkijken staat er zoals het was', async function (check) {
+    for (const wat of ['◀ Terug na een potje', 'de knop linksboven in een bewaard potje']) {
+      const bewaard = wat !== '◀ Terug na een potje';
+      const a = bewaard ? await waaromBewaard({ beweging: true }) : await waaromEinde({ beweging: true });
+      if (!bewaard) { tikTekst(a, 'Bekijk het bord'); await wacht(); }
+      tikNaar(a, 21, 5);
+      const beeld = function () { return JSON.stringify([bordOpScherm(a), strookHtml(a), kanTikken(a, 'Waarom'), rijKijk(a), pijlen(a), laatsteZet(a)]); };
+      const voor = beeld();
+      tikTekst(a, 'Waarom');
+      await wacht();
+      tikTekst(a, 'Verder');
+      check(wat + ', testopzet: de zet van stap 2 schuift nog, en Verder staat uit (' + JSON.stringify(rijKijk(a)) + ')',
+        JSON.stringify(rijKijk(a)) === JSON.stringify(['Verder ▶ (uit)', '◀ Terug']));
+      if (bewaard) a.tik('backBtn'); else tikTekst(a, '◀ Terug');
+      await wacht();
+      check(wat + ': na het schuiven het terugkijken zoals het was, zonder de zet of de stap (' + beeld() + ')', beeld() === voor);
+    }
   });
 
   await regel('[7.12.6] wie bij Waarom naar huis gaat, krijgt in een volgend potje geen Waarom, geen knoppen van de stappen en een bord dat zetten aanneemt', async function (check) {
@@ -6499,6 +6531,28 @@ async function orakelFlow() {
         pijlen(a) === '' && !zichtbaar(a, 'grafiek') && zichtbaar(a, 'verschil') && a.get('BD.mode') === 'move');
       check(wat + ': geen Waarom, Verder, Nog eens of Terug', !kanTikken(a, 'Waarom') && !kanTikken(a, 'Verder') && !kanTikken(a, 'Nog eens') && !kanTikken(a, 'Terug'));
     }
+  });
+
+  /* 1.e3 b6 2.Pf3 La6 3.De2? Lxe2 4.Lxe2: de dame staat op e2 gedekt, Turbo slaat haar, en het kind slaat terug. Of het kind
+     terugsloeg, leest de les in de halve zet na het antwoord van Turbo. */
+  const SLAG_TERUG = ['e2e3', 'b7b6', 'g1f3', 'c8a6', 'd1e2', 'a6e2', 'f1e2', 'e7e6', 'e1g1', 'f8e7', 'b1c3', 'g8f6', 'd2d4', 'e8g8', 'a2a3', 'd7d6',
+    'h2h3', 'b8d7', 'b2b4', 'c7c5'];
+  await regel('[7.12.8] Waarom bij een les die leest wat het kind na het antwoord van Turbo deed (het sloeg terug): dezelfde stappen als de les van de eindkaart, ' +
+    'met "Na het terugslaan"', async function (check) {
+    const kosten = {};
+    kosten[4] = verwachteKost(SLAG_TERUG.slice(0, 4), SLAG_TERUG[4]);
+    const a = await geefOpIn(SLAG_TERUG, { maat: 1, kosten: kosten, hoe: hoeVan(10) });
+    const eind = await lesLezen(a, 'Leermoment');
+    tikTekst(a, 'Uitslag');
+    await wacht();
+    tikTekst(a, 'Bekijk het bord');
+    await wacht();
+    tikNaar(a, 20, 5);
+    const st = await lesLezen(a, 'Waarom');
+    const zin = 'Je dame op e2 kon ik slaan met mijn loper. Na het terugslaan was je 6 punten kwijt.';
+    check('testopzet: de les van de eindkaart is de slag op e2, en het kind sloeg terug (' + (eind[1] && eind[1].zin) + ')', !!eind[1] && eind[1].zin === zin);
+    check('Waarom: dezelfde zinnen, pijlen en borden als de eindkaart (' + st.map(function (x) { return x.zin; }).join(' | ') + ')', st.length === 4 &&
+      JSON.stringify(st.map(function (x) { return [x.zin, x.pijl, x.bord]; })) === JSON.stringify(eind.map(function (x) { return [x.zin, x.pijl, x.bord]; })));
   });
 
   /* ================= [7.13.x] "💭 Je plan?": wat Turbo bij zijn zet vooruitkijkt ================= */

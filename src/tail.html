@@ -5134,8 +5134,9 @@ const POTJE_DEELS_BEWAARD = zet => 'Niet alles kon ik bewaren. Je kunt later ver
 const RONDJE_DEELS_BEWAARD = k => 'Niet alles kon ik bewaren. Je kunt later verder bij opdracht ' + k + '.';
 /* Pauze: nooit een vraag, het potje of rondje blijft staan */
 function pauze() {
-  /* een bewaard afgelopen potje bekijkt het kind zonder sessie: terug is dan wat de laatste knop van het terugkijken doet */
-  if (!session && kijk) { kijk.laatste.fn(); return; }
+  /* een bewaard afgelopen potje bekijkt het kind zonder sessie: terug gaat een stap terug, uit de stappen van Waarom naar het
+     terugkijken, en anders wat de laatste knop van het terugkijken doet */
+  if (!session && kijk) { if (momentLoop) lesUit(); else kijk.laatste.fn(); return; }
   if (session && session.cloud) exitCloud();
   let melding = null;
   if (session && session.kind === 'game' && !session.over) {
@@ -8669,7 +8670,6 @@ function momentBordOp(loop, ply) {
 function momentStap(i) {
   const loop = momentLoop, st = loop.stappen[i], S = loop.S;
   const nogDeze = () => momentLoop === loop && (kijk ? kijk.S : session && session.S) === S;
-  const uit = () => { momentLoop = null; loop.uit.fn(loop); };
   const toon = () => {
     const p = st.pijl && st.pijl();
     nieuweStand(S);
@@ -8678,8 +8678,8 @@ function momentStap(i) {
     updateTrays();
     say(st.zin());
     setActions(i === loop.stappen.length - 1 ?
-      [{ label: '↺ Nog eens', cls: 'plain', fn: () => momentStap(0), id: 'momentOpnieuw' }, { label: loop.uit.laatst || loop.uit.label, cls: 'sun', fn: uit, id: loop.uit.id }] :
-      [{ label: 'Verder ▶', cls: 'sun', fn: () => momentStap(i + 1), id: 'momentVerder' }, { label: loop.uit.label, cls: 'plain', fn: uit, id: loop.uit.id }]);
+      [{ label: '↺ Nog eens', cls: 'plain', fn: () => momentStap(0), id: 'momentOpnieuw' }, { label: loop.uit.laatst || loop.uit.label, cls: 'sun', fn: lesUit, id: loop.uit.id }] :
+      [{ label: 'Verder ▶', cls: 'sun', fn: () => momentStap(i + 1), id: 'momentVerder' }, { label: loop.uit.label, cls: 'plain', fn: lesUit, id: loop.uit.id }]);
   };
   if (!st.speel) { momentBordOp(loop, st.ply); toon(); return; }
   momentBordOp(loop, st.ply - 1);
@@ -8692,6 +8692,12 @@ function momentStap(i) {
     momentBordOp(loop, st.ply);
     toon();
   });
+}
+/* de laatste knop van de stappen; de les gaat eerst dicht, zodat een zet die nog schuift niet meer landt */
+function lesUit() {
+  const loop = momentLoop;
+  momentLoop = null;
+  loop.uit.fn(loop);
 }
 function momentUitslag(loop) {
   momentBordOp(loop, loop.zetten.length);
@@ -8735,13 +8741,11 @@ function kijkNaar(k, zeg) {
   kijkActies();
 }
 function kijkStrook() {
-  const p = kijk.k - 1, zet = 'Zet ' + (Math.floor(p / 2) + 1), vanKind = p % 2 === 0;
-  /* voor de zin: say meet of die past in de ruimte naast de knop */
-  $('waaromBar').classList.toggle('hidden', !kijk.stippen.includes(kijk.k));
+  const p = kijk.k - 1, zet = 'Zet ' + (Math.floor(p / 2) + 1), vanKind = p % 2 === 0, stip = kijk.stippen.includes(kijk.k);
   /* eerst de knop en dan de zin: say kiest de kleinere letter met de breedte die de zin dan heeft */
   const hoe = vanKind ? null : (kijk.potje.hoe || [])[(p - 1) / 2];
-  kijkVraag(HOE.includes(hoe) ? { label: '💭 Je plan?', fn: () => kijkPlan(hoe) } : null);
-  if (kijk.stippen.includes(kijk.k)) {
+  kijkVraag(stip ? { label: '👀 Waarom?', fn: waarom } : HOE.includes(hoe) ? { label: '💭 Je plan?', fn: () => kijkPlan(hoe) } : null);
+  if (stip) {
     const v = kijk.kosten[p].punten.verschil;
     say(zet + (v ? ': er was een zet die ' + punten(v) + ' beter was.' : ': hier had je een betere zet.'));
     return;
@@ -8839,14 +8843,12 @@ function waarom() {
   const k = kijk.k, S = kijk.S;
   while (S.hist.length < kijk.zetten.length) makeMove(S, kijk.zetten[S.hist.length]);
   const les = lesVan(S, k - 1, kijk.kosten[k - 1]);
-  $('waaromBar').classList.add('hidden');
+  kijkVraag(null);
   toonLes(S, kijk.zetten, les, momentTekst(les), { label: '◀ Terug', id: 'waaromTerug', fn: () => kijkNaar(k, true) });
 }
-$('waarom').addEventListener('click', waarom);
 function kijkDicht() {
   if (!kijk) return;
   kijk = null;
-  $('waaromBar').classList.add('hidden');
   $('kijkBar').classList.add('hidden');
   $('grafiek').classList.add('hidden');
   $('grafiek').innerHTML = '';
