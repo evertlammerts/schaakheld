@@ -44,7 +44,8 @@ README.md voor de spelvormen en de opbouw.
   zomaar en met beide kleuren, en drukt per paar winst, remise en verlies
   van de sterkere stap af en zijn score. Hetzelfde zaad geeft dezelfde
   tabel; `stap=waarden` meet een kandidaat zonder `src/engine.js` te
-  veranderen. Wie een stap ertussen verandert, meet opnieuw: elke stap
+  veranderen. Na zo'n opening staat geen stelling meer in het openingsboek:
+  wat het boek een stap oplevert, zit niet in de getallen. Wie een stap ertussen verandert, meet opnieuw: elke stap
   scoort over 240 potjes tussen 60 en 75 procent tegen de stap eronder. De
   engine-suite legt de vorm van de groepen vast (`[7.6.2]`) en vraagt ook
   iets van de getallen: stap 15 zoekt minder posities dan de eerste ronde in
