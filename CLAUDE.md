@@ -95,8 +95,11 @@ README.md voor de spelvormen en de opbouw.
   één lijst, `SAMEN_VELDEN`, die bewaren en hervatten allebei aflopen), per
   vriend de staat van hun potje zoals dit apparaat hem kent met de rij
   handelingen die nog weg moeten (`schaakheld-paar`), de plek in de
-  voorraad trucs (`schaakheld-trucplek`), de geziene uitnodigingen
-  (`schaakheld-inv`), het koppelaccount (`schaakheld-acc`), de id van het
+  voorraad trucs (`schaakheld-trucplek`), de stap waarop het laatst een
+  potje tegen Turbo begon met het voorstel van toen (`schaakheld-stap`:
+  `{stap, voorstel}`; de schuif in "Tegen wie speel je?" opent daar zolang
+  het voorstel hetzelfde is, en wat niet te lezen is, telt niet), de
+  geziene uitnodigingen (`schaakheld-inv`), het koppelaccount (`schaakheld-acc`), de id van het
   apparaat (`schaakheld-dev`) en een ander serveradres
   (`schaakheld-server`).
 - Wat een kind nog moet zien (een zin in de strook, een venster, wat een
