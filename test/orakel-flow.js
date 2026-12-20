@@ -656,6 +656,220 @@ async function orakelFlow() {
     check('het onleesbare potje op niveau 2 staat er nog', /"2":\{[^}]*"e2e4","e2e4"/.test(a.opslag.getItem(POTJE) || ''));
   });
 
+  /* ================= [7.5.x] een potje tegen Turbo telt één keer ================= */
+
+  /* wat een kind verdiend heeft: elke teller als som over de apparaten, de trofeeën, de winsten van vandaag per sterkte,
+     de weekdoel-bonus en de XP in de balk */
+  const verdiendNu = function (a) {
+    return a.get('(function () { var c = {}; for (var k in DOC.cnt) { var s = 0; for (var d in DOC.cnt[k]) s += +DOC.cnt[k][d] || 0; c[k] = s; }' +
+      ' return { cnt: c, badges: Object.keys(DOC.set.badges).filter(function (b) { return DOC.set.badges[b]; }).sort(),' +
+      ' dag: Object.assign({}, P.day && P.day.winsByLvl), goal: JSON.stringify(DOC.max.goal || {}), xp: P.xp }; })()');
+  };
+  /* wat er tussen twee momenten bij kwam: per teller het verschil, de nieuwe trofeeën en de winsten van vandaag */
+  const verschilVerdiend = function (voor, na) {
+    const uit = {};
+    for (const k of Object.keys(Object.assign({}, voor.cnt, na.cnt))) { const d = (na.cnt[k] || 0) - (voor.cnt[k] || 0); if (d) uit[k] = d; }
+    const nieuw = na.badges.filter(function (b) { return voor.badges.indexOf(b) < 0; });
+    if (nieuw.length) uit.trofeeen = nieuw.join(',');
+    for (const l of [1, 2, 3]) { const d = (na.dag[l] || 0) - (voor.dag[l] || 0); if (d) uit['vandaag' + l] = d; }
+    if (na.goal !== voor.goal) uit.weekdoel = na.goal;
+    if (na.xp - voor.xp !== (uit.xp || 0)) uit.xpBuitenTeller = na.xp - voor.xp - (uit.xp || 0);
+    return uit;
+  };
+  const alsTekst = function (o) { return JSON.stringify(Object.keys(o).sort().map(function (k) { return [k, o[k]]; })); };
+  /* de tellers van de week erbij, zoals bumpWeek ze schrijft: elke weekteller telt ook de dag mee */
+  const metWeek = function (a, o, week) {
+    const w = 'wk.' + a.get('curWeek()') + '.', uit = Object.assign({}, o);
+    let n = 0;
+    for (const s in week) { uit[w + s] = week[s]; n += week[s]; }
+    if (n) uit[w + 'd' + a.get('dagIdx()')] = n;
+    return uit;
+  };
+
+  /* 1.e4 f6 2.d4 g5: wit zet mat met Dh5. 1.f3 e5: na 2.g4 zet Turbo mat met Dh4. De kortste pat (Sam Loyd): na deze
+     achttien halve zetten zet 10.De6 zwart pat. */
+  const MAT_DOOR_KIND = ['e2e4', 'f7f6', 'd2d4', 'g7g5'], MAT_DOOR_TURBO = ['f2f3', 'e7e5'];
+  const PAT_NA_19 = ['e2e3', 'a7a5', 'd1h5', 'a8a6', 'h5a5', 'h7h5', 'h2h4', 'a6h6', 'a5c7', 'f7f6', 'c7d7', 'e8f7', 'd7b7', 'd8d3',
+    'b7b8', 'd3h7', 'b8c8', 'f7g6'];
+  /* een bewaard potje zoals de app het vandaag schrijft, met desgewenst meer velden, zoals het merk dat het al telde */
+  const opslagMetRecord = function (niveau, zetten, extra) {
+    const o = maakOpslag(), games = {};
+    games[niveau] = Object.assign({ level: niveau, moves: zetten, tips: 3, drawAsked: null, started: 1794700000000, updated: 1794700000000,
+      patXP: 0, herhaalGezegd: null }, extra || {});
+    o.setItem(POTJE, JSON.stringify({ v: 2, games: games }));
+    return o;
+  };
+  const totHetEinde = async function (a) { for (let i = 0; i < 60 && !a.get('!!(session && session.over)'); i++) await wacht(500); };
+  /* elk soort einde vanuit een bewaard potje, met de tik van het kind die het brengt */
+  const EINDES = [
+    { soort: 'het kind zet mat', zetten: MAT_DOOR_KIND, doe: async function (a) { await zetEnWacht(a, 'd1h5'); }, kop: 'Gewonnen!', zin: 'Schaakmat! Ik buig voor jou.' },
+    { soort: 'Turbo zet mat', niveau: 3, zetten: MAT_DOOR_TURBO, doe: async function (a) { zet(a, 'g2g4'); await totHetEinde(a); },
+      kop: 'Turbo wint dit potje', zin: 'Schaakmat. Goed volgehouden!' },
+    { soort: 'opgeven na twintig halve zetten', zetten: TWINTIG, doe: geefOp, kop: 'Turbo wint dit potje', zin: 'Je gaf op.' },
+    { soort: 'remise na twintig halve zetten', zetten: TWINTIG, doe: biedRemise, kop: 'Gelijkspel!', zin: 'Remise afgesproken' },
+    { soort: 'pat na negentien halve zetten', zetten: PAT_NA_19, doe: async function (a) { await zetEnWacht(a, 'c8e6'); }, kop: 'Gelijkspel!', zin: 'Pat!' },
+    { soort: 'opgeven na zes halve zetten', zetten: TWINTIG.slice(0, 6), doe: geefOp, kop: 'Turbo wint dit potje', zin: 'Je gaf op.' }
+  ];
+  const eindeVan = function (soort) { return EINDES.filter(function (e) { return e.soort === soort; })[0]; };
+  /* het bewaarde potje hervatten zoals een kind, het laten eindigen, en wat er tussen vlak voor het einde en de kaart bij kwam */
+  const speelEinde = async function (e, opties) {
+    opties = opties || {};
+    const a = nieuwKind({ opslag: opslagMetRecord(opties.niveau || e.niveau || 2, e.zetten, opties.record) });
+    await wacht();
+    a.tik('verderKaart');
+    await wacht();
+    const geladen = a.get('!!session && session.kind === "game" && !session.over && session.S.hist.length === ' + e.zetten.length);
+    if (opties.klaar) a.ev(opties.klaar);
+    const voor = verdiendNu(a);
+    await e.doe(a);
+    await wacht(2000);
+    return { a: a, geladen: geladen, over: a.get('!!(session && session.over)'), verschil: verschilVerdiend(voor, verdiendNu(a)),
+      kaart: zichtbaar(a, 'eindkaart') ? tekstVan(a, 'eindkaart') : '', strook: tekstVan(a, 'bubble') };
+  };
+  const TELDE_AL = 'Dit potje telde de eerste keer al.';
+
+  /* een eerste einde telt precies zoals vandaag: per soort einde wat er bij komt, en de XP-regel op de kaart */
+  const EERSTE_KEER = [
+    ['het kind zet mat op niveau 2', 'het kind zet mat', 2, null, { xp: 100, wins: 1, 'c.gamesPlayed': 1, 'c.winsL2': 1, trofeeen: 'potje,turbo2,winst', vandaag2: 1 },
+      { potjes2: 1, wins2: 1 }],
+    ['het kind zet mat op niveau 1, met al twee winsten vandaag', 'het kind zet mat', 1, 'ensureDay(); P.day.winsByLvl[1] = 2; saveP()',
+      { xp: 15, wins: 1, 'c.gamesPlayed': 1, trofeeen: 'potje,winst', vandaag1: 1 }, { potjes1: 1, wins1: 1 }],
+    ['het kind zet mat op niveau 3', 'het kind zet mat', 3, null, { xp: 180, wins: 1, 'c.gamesPlayed': 1, 'c.winsL3': 1, trofeeen: 'potje,raket,winst', vandaag3: 1 },
+      { potjes3: 1, wins3: 1 }],
+    ['Turbo zet mat', 'Turbo zet mat', 3, null, { xp: 15, 'c.gamesPlayed': 1, trofeeen: 'potje' }, { potjes3: 1 }],
+    ['opgeven na twintig halve zetten', 'opgeven na twintig halve zetten', 2, null, { xp: 15, 'c.gamesPlayed': 1, trofeeen: 'potje' }, { potjes2: 1 }],
+    ['remise na twintig halve zetten', 'remise na twintig halve zetten', 2, null, { xp: 30, 'c.gamesPlayed': 1, trofeeen: 'potje' }, { potjes2: 1 }],
+    ['pat na negentien halve zetten, een einde dat het bord afdwingt', 'pat na negentien halve zetten', 2, null, { xp: 30, 'c.gamesPlayed': 1, trofeeen: 'potje' },
+      { potjes2: 1 }],
+    ['opgeven na zes halve zetten', 'opgeven na zes halve zetten', 2, null, {}, {}]
+  ];
+  for (const [naam, soort, niveau, klaar, verwacht, week] of EERSTE_KEER) {
+    await regel('[7.5.1] een eerste einde telt zoals altijd: ' + naam, async function (check) {
+      const r = await speelEinde(eindeVan(soort), { niveau: niveau, klaar: klaar });
+      check('testopzet: het potje laadde en is uit', r.geladen && r.over);
+      const v = metWeek(r.a, verwacht, week);
+      check('precies deze tellers (' + alsTekst(r.verschil) + ', verwacht ' + alsTekst(v) + ')', alsTekst(r.verschil) === alsTekst(v));
+      check('de XP-regel op de kaart (' + r.kaart + ')', verwacht.xp ? r.kaart.indexOf('+' + verwacht.xp + ' XP') >= 0 && r.kaart.indexOf(TELDE_AL) < 0 :
+        r.kaart.indexOf('Dit potje telt niet mee: het was korter dan tien zetten.') >= 0);
+      if (klaar) check('Turbo die moe is, zegt het in de strook (' + r.strook + ')', /^Ik ben moe van al dat verliezen\./.test(r.strook));
+    });
+  }
+
+  for (const [soort, niveau, xp] of [['het kind zet mat', 2, 100], ['remise na twintig halve zetten', 2, 30], ['Turbo zet mat', 3, 15]]) {
+    await regel('[7.5.2] na een einde dat telt (' + soort + ') draagt het potje het merk met de XP van dat einde', async function (check) {
+      const r = await speelEinde(eindeVan(soort), { niveau: niveau });
+      check('testopzet: het einde gaf ' + xp + ' XP', r.over && r.verschil.xp === xp);
+      const merk = r.a.get('JSON.stringify(potjeInhoud().geteld)');
+      check('het merk (' + merk + ')', merk === JSON.stringify({ xp: xp }));
+    });
+  }
+  await regel('[7.5.2] een einde dat niets telde (opgeven na zes halve zetten), laat geen merk', async function (check) {
+    const r = await speelEinde(eindeVan('opgeven na zes halve zetten'));
+    check('testopzet: het einde telde niets', r.over && alsTekst(r.verschil) === '[]');
+    check('geen merk', !r.a.get('"geteld" in potjeInhoud()') && !r.a.get('session.geteld'));
+  });
+
+  for (const e of EINDES) {
+    await regel('[7.5.3] een later einde van een potje dat al telde (' + e.soort + '): geen teller, geen XP, geen winst van vandaag en geen trofee; ' +
+      'de kaart toont de nieuwe uitslag en in plaats van de XP "' + TELDE_AL + ' Die 100 XP heb je nog!"', async function (check) {
+      const r = await speelEinde(e, { record: { geteld: { xp: 100 } } });
+      check('testopzet: het potje laadde en is uit', r.geladen && r.over);
+      check('niets veranderd (' + alsTekst(r.verschil) + ')', alsTekst(r.verschil) === '[]');
+      check('de uitslag (' + r.kaart + ')', r.kaart.indexOf(e.kop) >= 0 && r.kaart.indexOf(e.zin) >= 0);
+      check('de zin dat het potje al telde', r.kaart.indexOf(TELDE_AL + ' Die 100 XP heb je nog!') >= 0);
+      check('geen XP en geen reden dat het niet meetelt', !/\+\d+ XP/.test(r.kaart) && r.kaart.indexOf('telt niet mee') < 0);
+      check('Revanche en Naar huis', kanTikken(r.a, 'Revanche') && kanTikken(r.a, 'Naar huis'));
+    });
+  }
+
+  await regel('[7.5.4] een merk zonder bedrag: de kaart zegt alleen "' + TELDE_AL + '"', async function (check) {
+    const r = await speelEinde(eindeVan('het kind zet mat'), { record: { geteld: { xp: 0 } } });
+    check('testopzet: het potje laadde, is uit en telde niets', r.geladen && r.over && alsTekst(r.verschil) === '[]');
+    check('alleen de eerste zin (' + r.kaart + ')', r.kaart.indexOf(TELDE_AL) >= 0 && r.kaart.indexOf('heb je nog') < 0 && !/\d XP/.test(r.kaart));
+  });
+  await regel('[7.5.4] de zin over het merk staat als rustige regel met een harde spatie voor XP, en Turbo die moe is, zegt niets', async function (check) {
+    const r = await speelEinde(eindeVan('het kind zet mat'), { niveau: 1, record: { geteld: { xp: 180 } }, klaar: 'ensureDay(); P.day.winsByLvl[1] = 2; saveP()' });
+    const html = r.a.get('document.getElementById("eindkaart").innerHTML');
+    check('testopzet: het potje laadde, is uit en telde niets', r.geladen && r.over && alsTekst(r.verschil) === '[]');
+    check('de XP uit het merk (' + r.kaart + ')', r.kaart.indexOf(TELDE_AL + ' Die 180 XP heb je nog!') >= 0);
+    check('een harde spatie tussen het getal en XP', html.indexOf('180\u00a0XP') >= 0 && !/\d XP/.test(html));
+    check('niet in de opmaak van de XP', !/class="ek-xp"[^>]*>Dit potje/.test(html));
+    check('de strook zegt de uitslag, niet dat Turbo moe is (' + r.strook + ')', r.strook === 'Gewonnen!');
+  });
+
+  await regel('[7.5.5] in een potje dat al telde geeft de denk-bonus op de zet die mat zet 5 XP, en verder verandert er niets', async function (check) {
+    const r = await speelEinde(eindeVan('het kind zet mat'), { record: { geteld: { xp: 100 } }, klaar: 'patFull = true' });
+    check('testopzet: het potje laadde en is uit', r.geladen && r.over);
+    check('alleen de denk-bonus (' + alsTekst(r.verschil) + ')', alsTekst(r.verschil) === alsTekst({ xp: 5, 'c.patienceBonus': 1 }));
+  });
+
+  await regel('[7.5.6] het merk gaat mee: na een zet en een herlading draagt het bewaarde potje het nog, het einde telt niets, en Revanche begint zonder merk', async function (check) {
+    const a = nieuwKind({ opslag: opslagMetRecord(2, TWINTIG, { geteld: { xp: 100 } }) });
+    await wacht();
+    a.tik('verderKaart');
+    await wacht();
+    await zetEnWacht(a, 'a3a4');
+    await wacht(3000);
+    const r1 = turboPotje(a, 2);
+    check('testopzet: Turbo zette terug', !!r1 && r1.moves.length === 22);
+    check('na de zet staat het merk bewaard', !!r1 && JSON.stringify(r1.geteld) === JSON.stringify({ xp: 100 }));
+    const b = herlaad(a);
+    await wacht();
+    check('na de herlading staat het er nog', JSON.stringify((turboPotje(b, 2) || {}).geteld) === JSON.stringify({ xp: 100 }));
+    b.tik('verderKaart');
+    await wacht();
+    const voor = verdiendNu(b);
+    await geefOp(b);
+    await wacht(2000);
+    check('testopzet: opgegeven na tweeëntwintig halve zetten', b.get('!!(session && session.over) && session.S.hist.length === 22'));
+    check('het einde telt niets (' + alsTekst(verschilVerdiend(voor, verdiendNu(b))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(b))) === '[]');
+    check('de kaart zegt dat het al telde', tekstVan(b, 'eindkaart').indexOf(TELDE_AL + ' Die 100 XP heb je nog!') >= 0);
+    tikTekst(b, 'Revanche');
+    await wacht();
+    await zetEnWacht(b, 'e2e4');
+    const nieuw = turboPotje(b, 2);
+    check('Revanche: een nieuw potje, bewaard zonder merk', !!nieuw && nieuw.moves[0] === 'e2e4' && !('geteld' in nieuw) && !b.get('session.geteld'));
+  });
+
+  /* het bewaarde potje van elke vorm: wat een app van vandaag schreef, telt nog; een merk dat niet te lezen is, telt als geteld */
+  await regel('[7.5.7] compat: een bewaard potje van vandaag, in de vorm van nu en in de vorige vorm, laadt en telt bij zijn einde als eerste einde', async function (check) {
+    for (const [vorm, opslag] of [['de vorm van nu', opslagMetRecord(2, MAT_DOOR_KIND)], ['de vorige vorm', opslagMetPotje(2, MAT_DOOR_KIND)]]) {
+      const a = nieuwKind({ opslag: opslag });
+      await wacht();
+      check(vorm + ': de Verder-kaart noemt het potje', /Verder: je potje tegen Turbo/.test(tekstVan(a, 'verder')));
+      a.tik('verderKaart');
+      await wacht();
+      check(vorm + ': het potje gaat verder', a.get('!!session && session.S.hist.length === 4'));
+      const voor = verdiendNu(a);
+      await zetEnWacht(a, 'd1h5');
+      await wacht(2000);
+      const v = metWeek(a, { xp: 100, wins: 1, 'c.gamesPlayed': 1, 'c.winsL2': 1, trofeeen: 'potje,turbo2,winst', vandaag2: 1 }, { potjes2: 1, wins2: 1 });
+      check(vorm + ': telt als eerste einde (' + alsTekst(verschilVerdiend(voor, verdiendNu(a))) + ')', alsTekst(verschilVerdiend(voor, verdiendNu(a))) === alsTekst(v));
+      check(vorm + ': de kaart met de XP', tekstVan(a, 'eindkaart').indexOf('+100 XP') >= 0);
+    }
+  });
+  const KAPOTTE_MERKEN = [['tekst', 'ja'], ['null', null], ['true', true], ['een lijst', [100]], ['een leeg object', {}],
+    ['xp als tekst', { xp: '100' }], ['xp negatief', { xp: -5 }], ['xp geen geheel getal', { xp: 2.5 }]];
+  for (const [wat, merk] of KAPOTTE_MERKEN) {
+    await regel('[7.5.7] compat: een bewaard potje met een merk dat niet te lezen is (' + wat + ') laadt, telt bij zijn einde niets, en de kaart zegt alleen dat het al telde', async function (check) {
+      const r = await speelEinde(eindeVan('het kind zet mat'), { record: { geteld: merk } });
+      check('het potje laadde', r.geladen);
+      check('het einde telt niets (' + alsTekst(r.verschil) + ')', r.over && alsTekst(r.verschil) === '[]');
+      check('alleen de eerste zin (' + r.kaart + ')', r.kaart.indexOf(TELDE_AL) >= 0 && r.kaart.indexOf('heb je nog') < 0);
+    });
+  }
+  await regel('[7.5.7] compat: een merk dat niet te lezen is, staat na de volgende zet bewaard als geteld zonder bedrag', async function (check) {
+    const a = nieuwKind({ opslag: opslagMetRecord(2, TWINTIG, { geteld: 'ja' }) });
+    await wacht();
+    a.tik('verderKaart');
+    await wacht();
+    await zetEnWacht(a, 'a3a4');
+    await wacht(3000);
+    const r = turboPotje(a, 2);
+    check('testopzet: Turbo zette terug', !!r && r.moves.length === 22);
+    check('het merk (' + JSON.stringify(r && r.geteld) + ')', !!r && JSON.stringify(r.geteld) === JSON.stringify({ xp: 0 }));
+  });
+
   await regel('[4.8] zonder server opent "Ik typ woorden" niet alsof alles goed is: de app zegt het meteen', async function (check) {
     const a = nieuwKind();
     const echt = fetch;

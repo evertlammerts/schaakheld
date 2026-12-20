@@ -4842,15 +4842,19 @@ function leesRecord(r, k) {
     else if (!geheel(r.patXP, 0, 3)) r.patXP = 3;
     /* zonder een geldig getal stond de regel over herhaling er nog nooit; op de beginstelling kan hij er niet staan */
     if (!geheel(r.herhaalGezegd, 1, r.moves.length)) r.herhaalGezegd = null;
+    /* een merk dat niet te lezen is, telt als geteld zonder bedrag: zo telt een potje nooit twee keer */
+    if (r.geteld !== undefined) r.geteld = { xp: r.geteld && geheel(r.geteld.xp, 0, Number.MAX_SAFE_INTEGER) ? r.geteld.xp : 0 };
     return { r, S };
   } catch (e) { return { kapot: true }; }
 }
 /* een potje zonder zet is er nog niet: dan staat er ook niets */
 function potjeInhoud() {
   const S = session.cloud ? session.cloud.realS : session.S;
-  return { level: session.level, moves: S.hist.map(h => moveKey(h.m)), tips: session.tips,
+  const inhoud = { level: session.level, moves: S.hist.map(h => moveKey(h.m)), tips: session.tips,
     drawAsked: session.drawAsked == null ? null : session.drawAsked, started: session.started, patXP: session.patXP || 0,
     herhaalGezegd: session.herhaalGezegd == null ? null : session.herhaalGezegd };
+  if (session.geteld) inhoud.geteld = { xp: session.geteld.xp };
+  return inhoud;
 }
 function bewaarPotje() {
   if (!session || session.kind !== 'game' || session.online || session.over) return;
@@ -6810,7 +6814,8 @@ function startGame(level, bewaard) {
   gezien();
   session = { kind: 'game', S: bewaard ? bewaard.S : newGame(), level, tips: bewaard ? bewaard.r.tips : 3, over: false,
     pending: null, drawAsked: bewaard ? bewaard.r.drawAsked : null, started: bewaard ? bewaard.r.started : Date.now(),
-    patXP: bewaard ? bewaard.r.patXP || 0 : 0, herhaalGezegd: bewaard ? bewaard.r.herhaalGezegd : null };
+    patXP: bewaard ? bewaard.r.patXP || 0 : 0, herhaalGezegd: bewaard ? bewaard.r.herhaalGezegd : null,
+    geteld: bewaard ? bewaard.r.geteld || null : null };
   showScreen('play');
   /* in de balk de naam zonder het plaatje van de niveaukeuze: zo past de naam */
   $('modeTitle').textContent = TURBO_NAMES[level].replace(/^\S+\s/, '');
@@ -7958,6 +7963,31 @@ function momentTekst(k) {
     default: return { tekst: 'Netjes gespeeld: je gaf geen stuk weg.' };
   }
 }
+/* Een potje tegen Turbo telt bij zijn eerste einde dat telt. Het merk session.geteld, dat met het potje bewaard wordt,
+   zegt dat het al telde en hoeveel XP dat gaf. */
+function turboEindeTelt(st) { return !session.geteld && eindeTelt(st.reason, session.S.hist.length); }
+/* niets anders telt een einde tegen Turbo */
+function telTurboEinde(st) {
+  /* het merk staat er voor de eerste teller: wat er daarna ook misgaat, een volgend einde telt niet nog eens */
+  session.geteld = { xp: 0 };
+  bump('c.gamesPlayed', 1);
+  bumpWeek('potjes' + session.level, 1);
+  let xp, moe = null;
+  if (st.result === 'w') {
+    bump('wins', 1);
+    if (session.level === 2) bump('c.winsL2', 1);
+    if (session.level === 3) bump('c.winsL3', 1);
+    ensureDay();
+    xp = gameWinXP(session.level);
+    /* Turbo die moe is, zegt dat in de strook: op de kaart past het niet meer naast het moment en de trofeeën */
+    if (xp === TIRED_XP) moe = 'Ik ben moe van al dat verliezen. Vandaag krijg je voor deze Turbo nog ' + TIRED_XP + ' XP per winst. Probeer een sterkere Turbo!';
+    P.day.winsByLvl[session.level] = (P.day.winsByLvl[session.level] || 0) + 1;
+    bumpWeek('wins' + session.level, 1);
+  } else xp = st.result === 'b' ? 15 : 30;
+  addXP(xp, st.result === 'w' ? 'Gewonnen! 🏆' : 'Goed gespeeld!');
+  session.geteld.xp = xp;
+  return { xp, moe };
+}
 function endGame(st, stil) {
   /* een potje eindigt precies één keer: een zet-animatie die nog uitloopt
      of een laat relay-bericht mag geen tweede einde inluiden */
@@ -7978,16 +8008,15 @@ function endGame(st, stil) {
     '50': 'Vijftig zetten zonder slaan of pionzet.', materiaal: 'Te weinig stukken om mat te zetten.',
     remise: 'Remise afgesproken: jullie vonden het allebei gelijk.', herhaling: 'Remise: drie keer dezelfde stelling. Niemand wint, niemand verliest.',
     lang: 'Remise: dit potje duurde ' + LANGSTE_POTJE / 2 + ' zetten, en langer kan niet. Wat een marathon!' };
-  /* een einde dat de spelers vlak na het begin kiezen, telt nergens voor mee; een potje samen telt per kind één keer */
   const oudId = session.oud ? session.oud.gameId : MP && MP.gameId, eindPaar = session.oud ? session.oud.paar : MP && MP.paar;
   /* een potje met een vriend op de staat van het paar telt het apparaat waarvan het merk in de staat staat
      (telPaar); hier is het alleen te zien */
   const opDeStaat = !!session.online && !!eindPaar && vriendOpStaat(eindPaar);
-  const zouTellen = eindeTelt(st.reason, session.S.hist.length);
-  const nieuw = !opDeStaat, telt = nieuw && zouTellen;
-  if (telt) bump('c.gamesPlayed', 1);
   if (!stil) afgemaakt('game');
   if (session.online) {
+    /* een einde dat de spelers vlak na het begin kiezen, telt nergens voor mee; een potje samen telt per kind één keer */
+    const nieuw = !opDeStaat, telt = nieuw && eindeTelt(st.reason, session.S.hist.length);
+    if (telt) bump('c.gamesPlayed', 1);
     /* de uitslag blijft bewaard tot de ander hem ook kent; hier is hij nu te zien */
     if (samenInBeeld()) {
       if (!MP.result) MP.result = uitslagUit(st, MP.S.hist.length);
@@ -8014,41 +8043,33 @@ function endGame(st, stil) {
     endGameOnline(st, drawTxt, nieuw, xp, eindTelRegel(xp, !doelVoor && goalDoneWeek(curWeek()), nieuw));
     return;
   }
-  if (telt) bumpWeek('potjes' + session.level, 1);
-  let h, p, xp, moe = null;
+  const eerder = session.geteld, tel = turboEindeTelt(st) ? telTurboEinde(st) : null;
+  let h, p;
   if (st.result === 'w') {
     h = 'Gewonnen!';
     p = 'Schaakmat! Ik buig voor jou. Wat een partij.';
-    bump('wins', 1);
-    if (session.level === 2) bump('c.winsL2', 1);
-    if (session.level === 3) bump('c.winsL3', 1);
-    ensureDay();
-    xp = gameWinXP(session.level);
-    /* Turbo die moe is, zegt dat in de strook: op de kaart past het niet meer naast het moment en de trofeeën */
-    if (xp === TIRED_XP) moe = 'Ik ben moe van al dat verliezen. Vandaag krijg je voor deze Turbo nog ' + TIRED_XP + ' XP per winst. Probeer een sterkere Turbo!';
-    P.day.winsByLvl[session.level] = (P.day.winsByLvl[session.level] || 0) + 1;
-    bumpWeek('wins' + session.level, 1);
     snd.win(); celebrate();
   } else if (st.result === 'b') {
     h = 'Turbo wint dit potje';
     p = st.reason === 'opgave' ? 'Je gaf op. Dit potje is klaar.' : 'Schaakmat. Goed volgehouden!';
-    xp = telt ? 15 : 0; if (!stil) snd.bad();
+    if (!stil) snd.bad();
   } else {
     h = 'Gelijkspel!';
     p = drawTxt[st.reason] || 'Niemand wint, niemand verliest.';
-    xp = telt ? 30 : 0; snd.good();
+    snd.good();
   }
-  if (xp) addXP(xp, st.result === 'w' ? 'Gewonnen! 🏆' : 'Goed gespeeld!');
   checkBadges();
   saveP();
   if (stil) return;
+  const xpRegel = eerder ? '<p>Dit potje telde de eerste keer al.' + (eerder.xp ? ' Die ' + eerder.xp + '\u00a0XP heb je nog!' : '') + '</p>' :
+    tel ? '<p class="ek-xp">+' + tel.xp + '\u00a0XP</p>' : '<p>Dit potje telt niet mee: het was korter dan tien zetten.</p>';
   const lvl = session.level, km = sleutelMoment(session.S), mt = momentTekst(km);
   later(() => {
-    say(moe || h);
+    say((tel && tel.moe) || h);
     toonEindkaart('<div class="ek-turbo">🐢</div><h2>' + h + '</h2><p>' + p + '</p>' +
       '<div class="ek-moment">' + (km ? '<button class="btn plain" id="ekMoment">' +
         (km.kind === 'goed' ? '👀 Dit was een topzet' : '👀 Leermoment') + '</button>' : '<p>' + mt.tekst + '</p>') + '</div>' +
-      (xp ? '<p class="ek-xp">+' + xp + '\u00a0XP</p>' : '<p>Dit potje telt niet mee: het was korter dan tien zetten.</p>') + '<!--trofeeen-->' +
+      xpRegel + '<!--trofeeen-->' +
       '<div class="ek-btns twee"><button class="btn sun" id="mAgain">Revanche! 🔁</button>' +
       '<button class="btn plain" id="mHome">🏠 Naar huis</button></div>', () => {
         $('mAgain').addEventListener('click', () => startGame(lvl));

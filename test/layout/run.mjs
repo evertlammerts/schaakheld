@@ -29,7 +29,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.5.4', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -999,6 +999,51 @@ for (const [W, H] of [[375, 553], [360, 640], [375, 647]]) {
       check(n, wat + ': de moe-zin staat heel in de strook (' + k.strook + ')', /^Ik ben moe van al dat verliezen/.test(k.strook) && k.strookPast);
       check(n, wat + ': het bord bleef staan', gelijk(voor, await rect('#board')));
       }` });
+}
+
+/* de eindkaart van een potje dat al telde: in plaats van de XP de langste zin die daar kan staan (een merk van drie
+   cijfers), met de knop naar het moment, drie nieuwe trofeeën en een level */
+for (const [W, H] of [[375, 553], [360, 640], [375, 647]]) {
+  const n = '[7.5.4] ' + W + 'x' + H + ': de eindkaart van een potje dat al telde past: de uitslag, de knop naar het moment, de zin dat het potje al telde, trofeeën en beide knoppen in beeld';
+  const potje = JSON.stringify({ v: 2, games: { 3: { level: 3, moves: ['e2e4', 'f7f6', 'd2d4', 'g7g5'], tips: 3, drawAsked: null,
+    started: Date.now() - 600000, updated: Date.now() - 60000, patXP: 0, herhaalGezegd: null, geteld: { xp: 180 } } } });
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      const rustig = JSON.parse(DOC);
+      rustig.lww.guard = { v: false, t: 1 };
+      rustig.lww.predict = { v: false, t: 1 };
+      await vers(${W}, ${H}, { schaakheld1: JSON.stringify(rustig), 'schaakheld-potje': ${JSON.stringify(potje)} });
+      await klik('#verderKaart');
+      await page.waitForTimeout(500);
+      check(n, 'testopzet: het potje gaat verder', await page.evaluate(() => !!session && session.S.hist.length === 4));
+      const voor = await rect('#board');
+      await page.evaluate(moment => {
+        const lang = LEVELS.reduce((a, b, i) => b.n.length > LEVELS[a].n.length ? i : a, 1);
+        P.lastLevel = levelIdx(P.xp); bewaarVoorKaart({ e: LEVELS[lang].g, n: 'Level ' + LEVELS[lang].n });
+        BADGES.forEach(b => { P.badges[b.id] = true; if (!P.shownBadges.includes(b.id)) P.shownBadges.push(b.id); });
+        BADGES.slice(0, 3).forEach(b => bewaarVoorKaart(b));
+        sleutelMoment = () => moment;
+      }, ${JSON.stringify(KNOPPEN_NAAR_MOMENT[0][1])});
+      await zet('d1h5');
+      await page.waitForTimeout(1600);
+      const k = await page.evaluate(() => { const e = document.getElementById('eindkaart'); if (!e || !e.getClientRects().length) return null;
+        const r = x => { const b = x.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, w: b.width, h: b.height }; };
+        const zin = [...e.querySelectorAll('p')].find(x => x.textContent.includes('Dit potje telde'));
+        const leer = [...e.querySelectorAll('.btn')].find(x => x.textContent.includes('Leermoment'));
+        return { sh: e.scrollHeight, ch: e.clientHeight, kaart: r(e), titel: r(e.querySelector('h2')), knoppen: [...e.querySelectorAll('.ek-btns .btn')].map(r),
+          leer: leer ? r(leer) : null, zin: zin ? r(zin) : null, zinTekst: zin ? zin.textContent : '', trofeeen: e.querySelectorAll('.ek-badge').length }; });
+      check(n, 'testopzet: de eindkaart met vier dingen erop en de knop', !!k && k.trofeeen === 4 && !!k.leer);
+      check(n, 'de zin dat het potje al telde (' + (k ? k.zinTekst : '') + ')', !!k && /^Dit potje telde de eerste keer al\\. Die 180\\sXP heb je nog!$/.test(k.zinTekst));
+      if (k) {
+        const binnenKaart = x => !!x && x.top >= k.kaart.top - 0.5 && x.bottom <= k.kaart.bottom + 0.5;
+        check(n, 'niets scrolt in de kaart (' + k.sh + ' in ' + k.ch + ')', k.sh <= k.ch + 1);
+        check(n, 'de titel in beeld', binnen(k.titel, ${W}, ${H}) && binnenKaart(k.titel));
+        check(n, 'de zin heel in de kaart en in beeld', binnen(k.zin, ${W}, ${H}) && binnenKaart(k.zin));
+        check(n, 'de knop naar het moment in de kaart, in beeld en minstens 44 hoog', binnen(k.leer, ${W}, ${H}) && binnenKaart(k.leer) && k.leer.h >= 44);
+        check(n, 'beide knoppen in de kaart, in beeld en minstens 44 hoog', k.knoppen.length === 2 && k.knoppen.every(x => binnen(x, ${W}, ${H}) && binnenKaart(x) && x.h >= 44));
+      }
+      check(n, 'het bord bleef staan', gelijk(voor, await rect('#board')));
+      await foto('7.5.4-${W}x${H}');` });
 }
 
 /* het bord bekijken na het einde: de knop onder het bord past zonder dat het scherm scrolt, met de kaart opzij staat het
