@@ -165,6 +165,13 @@ README.md voor de spelvormen en de opbouw.
   (`schaakheld-inv`), het koppelaccount (`schaakheld-acc`), de id van het
   apparaat (`schaakheld-dev`) en een ander serveradres
   (`schaakheld-server`).
+- De les op de eindkaart van een potje tegen Turbo komt alleen uit de kosten
+  die het potje bewaarde; bij het einde wordt niets opnieuw gemeten. De les is
+  de duurste zet van het kind van minstens 2,00 (`rankLessons`), benoemd door
+  `lessonKind`. Zonder les is er "Dit was een topzet" voor de beste zet van het
+  kind (`topMove`), alleen als die hoogstens 0,50 kostte of mat zette; zonder
+  beide, en alleen als elke zet van het kind kosten heeft, zegt de kaart dat er
+  geen grote fout was. Een post telt alleen bij de zet die er staat.
 - Wat een kind nog moet zien (een zin in de strook, een venster, wat een
   potje verdiende) staat bij het bewaarde potje of bij het paar, nooit
   alleen in een variabele in het geheugen: een herlading of een app die
@@ -244,8 +251,9 @@ README.md voor de spelvormen en de opbouw.
 - Engine-wijzigingen: perft-counts in `test/test-engine.js` zijn heilig.
   Nooit een verwachte count aanpassen om een test groen te krijgen. De
   regels over schaken die in de engine wonen (de voorraden, het
-  blunder-alarm, herhaling, de knopenbudgetten, het belangrijkste moment)
-  staan in `test/orakel-engine.js`.
+  blunder-alarm, herhaling, de knopenbudgetten, wat een zet kostte, de
+  rangorde en de soorten van de les, en de topzet) staan in
+  `test/orakel-engine.js`.
 - Alles wat pas misgaat als beide kanten echt draaien (samen spelen,
   vrienden, uitnodigen, potjes over dagen, koppelen en sync) hoort in de
   tests met twee apparaten: twee (of meer) volledige app-instanties met
