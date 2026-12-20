@@ -115,12 +115,14 @@ README.md voor de spelvormen en de opbouw.
   vriend de staat van hun potje zoals dit apparaat hem kent met de rij
   handelingen die nog weg moeten (`schaakheld-paar`), de plek in de
   voorraad trucs (`schaakheld-trucplek`), de stap waarop het laatst een
-  potje tegen Turbo begon, met het voorstel dat het kind het laatst zag, in
-  "Tegen wie speel je?" of op een kaart op Thuis die het noemde
-  (`schaakheld-stap`: `{stap, voorstel}`; een begin zonder voorstel, zoals
-  Revanche, Verder of een kaart die om een merk vraagt, verandert alleen de
-  stap; de schuif opent op die stap zolang het voorstel hetzelfde is, en
-  wat niet te lezen is, telt niet), de geziene uitnodigingen
+  potje tegen Turbo begon, met het voorstel van het laatste begin dat er een
+  liet zien, in "Tegen wie speel je?" of op een kaart op Thuis die het
+  noemde (`schaakheld-stap`: `{stap, voorstel}`, met `voorstel: null`
+  zolang nog geen begin een voorstel liet zien; een begin zonder voorstel,
+  zoals Revanche, Verder of een kaart die om een merk vraagt, verandert
+  alleen de stap; de schuif opent op die stap zolang het voorstel hetzelfde
+  is, en anders op het voorstel; wat niet te lezen is, telt niet), de
+  geziene uitnodigingen
   (`schaakheld-inv`), het koppelaccount (`schaakheld-acc`), de id van het
   apparaat (`schaakheld-dev`) en een ander serveradres
   (`schaakheld-server`).
