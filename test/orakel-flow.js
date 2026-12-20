@@ -6319,7 +6319,7 @@ async function orakelFlow() {
     const hoe = alleHoe(MET_SLAGEN, 'zoek');
     let a = await kijkOpStap(1, MET_SLAGEN, hoe);
     stapNaar(a, bordenVan(MET_SLAGEN), 4);
-    vergelijk(check, 'stap 1, 2...dxe4', await vraagPlan(a), zinnen(MET_SLAGEN, 4, [['Ik kijk hier alleen wat ik kan pakken.'], [PLAN_LAATSTE]]));
+    vergelijk(check, 'stap 1, 2...dxe4', await vraagPlan(a), zinnen(MET_SLAGEN, 4, [['Ik kijk hier alleen naar slaan: wat ik kan pakken, en wat jij dan terugpakt.'], [PLAN_LAATSTE]]));
     a = await kijkOpStap(11, MET_SLAGEN, hoe);
     stapNaar(a, bordenVan(MET_SLAGEN), 4);
     vergelijk(check, 'stap 11, 2...dxe4', await vraagPlan(a), zinnen(MET_SLAGEN, 4,
@@ -6334,12 +6334,12 @@ async function orakelFlow() {
   /* per stap die zoekt: het potje, de zet van Turbo in beeld, en wat hij zin voor zin zegt, met de pijl en de zetten van de lijn op het bord */
   const ZOEK_PLANNEN = [
     ['een punt winnen', 15, MET_SLAGEN, 4, [['Ik verwacht dit van jou: <b>Loper f1 → b5</b>', 'f1b5:a-sun'], ['En dan speel ik dit: <b>Paard b8 → c6</b>', 'b8c6:a-coral', ['f1b5']],
-      ['Daarmee win ik 1 punt.', '', ['f1b5', 'b8c6']], [PLAN_LAATSTE]]],
+      ['Zo ver als ik kijk, win ik daarmee 1 punt.', '', ['f1b5', 'b8c6']], [PLAN_LAATSTE]]],
     ['twee punten winnen', 15, MET_SLAGEN, 18, [['Ik verwacht dit van jou: <b>Paard c3 → d5</b>', 'c3d5:a-sun'], ['En dan speel ik dit: <b>korte rokade (O-O)</b>', 'e8g8:a-coral', ['c3d5']],
-      ['Daarmee win ik 2 punten.', '', ['c3d5', 'e8g8']], [PLAN_LAATSTE]]],
+      ['Zo ver als ik kijk, win ik daarmee 2 punten.', '', ['c3d5', 'e8g8']], [PLAN_LAATSTE]]],
     ['niets winnen', 21, MET_SLAGEN, 10, [['Ik verwacht dit van jou: <b>Dame d1 → d3, slaat dame</b>', 'd1d3:a-sun'],
-      ['En dan speel ik dit: <b>Pion e7 → e5</b>', 'e7e5:a-coral', ['d1d3']], ['Iets winnen zie ik nog niet.', '', ['d1d3', 'e7e5']], [PLAN_LAATSTE]]],
-    ['een lijn van een zet', 15, TWINTIG, 8, [['Ik verwacht dit van jou: <b>korte rokade (O-O)</b>', 'e1g1:a-sun'], ['Iets winnen zie ik nog niet.', '', ['e1g1']], [PLAN_LAATSTE]]],
+      ['En dan speel ik dit: <b>Pion e7 → e5</b>', 'e7e5:a-coral', ['d1d3']], ['Zo ver als ik kijk, win ik er niets mee.', '', ['d1d3', 'e7e5']], [PLAN_LAATSTE]]],
+    ['een lijn van een zet', 15, TWINTIG, 8, [['Ik verwacht dit van jou: <b>korte rokade (O-O)</b>', 'e1g1:a-sun'], ['Zo ver als ik kijk, win ik er niets mee.', '', ['e1g1']], [PLAN_LAATSTE]]],
     ['meteen mat', 16, MAT_METEEN, 20, [['Ik verwacht dit van jou: <b>Loper f4 → c1</b>', 'f4c1:a-sun'], ['En dan speel ik dit: <b>Dame b1 → c1, slaat loper</b>', 'b1c1:a-coral', ['f4c1']],
       ['Dan sta jij mat.', '', ['f4c1', 'b1c1']], [PLAN_LAATSTE]]],
     ['later mat', 19, MAT_LATER, 20, [['Ik verwacht dit van jou: <b>Koning d1 → e2</b>', 'd1e2:a-sun'], ['En dan speel ik dit: <b>Dame c6 → e6</b>', 'c6e6:a-coral', ['d1e2']],
@@ -6356,20 +6356,74 @@ async function orakelFlow() {
     });
   }
 
-  await regel('[7.13.10] een zet die zelf mat zet, op een stap die zoekt en op een stap die twee kijkt: "Dan sta jij mat." en de laatste zin', async function (check) {
-    for (const stap of [21, 11]) {
-      Math.random = function () { return 0.5; };
-      const a = await opentPotje(opslagOpStap(stap, MAT_DOOR_TURBO));
-      zet(a, 'g2g4');
+  /* 1.e4 e5 2.Lc4 Pc6 3.Dh5 Pf6? en 4.Dxf7 zet Turbo mat; 1.e4 d6 2.Lc4 Lf5 3.exf5 e6 4.fxe6 Pc6 5.exf7+ Kd7? en 6.Dg4+ Ke7 7.De6 ook */
+  const TURBO_MAT_METEEN = ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5', 'g8f6'];
+  const TURBO_MAT_LATER = ['e2e4', 'd7d6', 'f1c4', 'c8f5', 'e4f5', 'e7e6', 'f5e6', 'b8c6', 'e6f7', 'e8d7'];
+  await regel('[7.13.17] een stap die zoekt en een lijn ziet waarin hij zelf mat staat: "Dan sta ik mat. Knap gedaan!" na de zet die hij van het kind verwacht, ' +
+    'en "Daarna kun jij mij mat zetten. Knap gedaan!" na zijn eigen volgende zet als de mat later komt, zonder zin over winnen', async function (check) {
+    for (const [soort, stap, zetten, lijst] of [
+      ['meteen', 15, TURBO_MAT_METEEN, [['Ik verwacht dit van jou: <b>Dame h5 → f7, slaat pion</b>', 'h5f7:a-sun'], ['Dan sta ik mat. Knap gedaan!', '', ['h5f7']], [PLAN_LAATSTE]]],
+      ['later', 19, TURBO_MAT_LATER, [['Ik verwacht dit van jou: <b>Dame d1 → g4</b>', 'd1g4:a-sun'], ['En dan speel ik dit: <b>Koning d7 → e7</b>', 'd7e7:a-coral', ['d1g4']],
+        ['Daarna kun jij mij mat zetten. Knap gedaan!', '', ['d1g4', 'd7e7']], [PLAN_LAATSTE]]]]) {
+      const a = await kijkOpStap(stap, zetten, alleHoe(zetten, 'zoek'));
+      tikTekst(a, '◀');
+      stapNaar(a, bordenVan(zetten), zetten.length);
+      vergelijk(check, soort + ' (stap ' + stap + ')', await vraagPlan(a), zinnen(zetten, zetten.length, lijst));
+    }
+  });
+
+  /* Turbo zet per halve zet wat de test zegt, en koos hem zoals de test zegt */
+  const turboKiest = function (perZet, hoe) {
+    const echt = turboZet;
+    turboZet = function (S, stap, rng, budget, keuze) {
+      if (keuze) keuze.hoe = hoe;
+      return legalMoves(S).find(function (x) { return moveKey(x) === perZet[S.hist.length]; }) || null;
+    };
+    return function () { turboZet = echt; };
+  };
+  /* 1.a3 e6 2.a4 Dh4 ... 10.Kg3 De3: Turbo zet wit pat */
+  const PAT_DOOR_TURBO = ['a2a3', 'e7e6', 'a3a4', 'd8h4', 'a1a3', 'h4a4', 'h2h4', 'h7h5', 'a3h3', 'a4c2', 'f2f3', 'c2d2', 'e1f2', 'd2b2', 'd1d6', 'b2b1',
+    'd6h2', 'b1c1', 'f2g3', 'c1e3'];
+  const SCHUIF_TURBO = { 21: 'f6g8', 23: 'g8f6', 25: 'f6g8', 27: 'g8f6' };
+  /* het potje op deze stap tot de zetten van het kind, dan zijn zetten en die van Turbo tot het einde; het kind kijkt terug bij de laatste zet */
+  const eindeDoorTurbo = async function (stap, zetten, kind, perZet, hoe) {
+    Math.random = function () { return 0.5; };
+    const terug = perZet ? turboKiest(perZet, hoe) : function () {};
+    try {
+      const a = await opentPotje(opslagOpStap(stap, zetten));
+      for (const k of kind) { zet(a, k); await wacht(); }
       await totHetEinde(a);
       await wacht();
-      const zetten = MAT_DOOR_TURBO.concat(['g2g4', 'd8h4']);
-      check('stap ' + stap + ': testopzet: Turbo zette mat met Dh4, door vooruit te kijken', a.get('gameEnd(session.S).reason') === 'mat' && a.get('JSON.stringify(hoeInPotje(session.S))') === '[null,"zoek"]');
       tikTekst(a, 'Bekijk het bord');
       await wacht();
       tikTekst(a, '◀');
       tikTekst(a, '▶');
-      vergelijk(check, 'stap ' + stap, await vraagPlan(a), zinnen(zetten, 4, [['Dan sta jij mat.'], [PLAN_LAATSTE]]));
+      return a;
+    } finally { terug(); }
+  };
+  await regel('[7.13.18] een zet die hij met vooruitkijken koos en die zelf het potje beëindigt: één zin, zonder zin over hoe ver hij kijkt en zonder laatste zin; ' +
+    'een zet uit het boek of zomaar houdt zijn zin en de laatste zin', async function (check) {
+    const mat = MAT_DOOR_TURBO.concat(['g2g4', 'd8h4']), herhaald = TWINTIG.concat(['f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6']);
+    const gevallen = [
+      ['mat, stap 21', 21, MAT_DOOR_TURBO, ['g2g4'], null, null, mat, 'mat', 'Met deze zet sta jij mat.'],
+      ['mat, stap 11', 11, MAT_DOOR_TURBO, ['g2g4'], null, null, mat, 'mat', 'Met deze zet sta jij mat.'],
+      ['mat, stap 1', 1, MAT_DOOR_TURBO, ['g2g4'], { 3: 'd8h4' }, 'zoek', mat, 'mat', 'Met deze zet sta jij mat.'],
+      ['pat, stap 21', 21, PAT_DOOR_TURBO.slice(0, 18), ['f2g3'], { 19: 'c1e3' }, 'zoek', PAT_DOOR_TURBO, 'pat', 'Met deze zet sta jij pat. Dat is remise.'],
+      ['de derde keer dezelfde stelling, stap 12', 12, TWINTIG, ['f3g1', 'g1f3', 'f3g1', 'g1f3'], SCHUIF_TURBO, 'zoek', herhaald, 'herhaling', 'Met deze zet is het remise.'],
+      ['de derde keer dezelfde stelling, stap 15', 15, TWINTIG, ['f3g1', 'g1f3', 'f3g1', 'g1f3'], SCHUIF_TURBO, 'zoek', herhaald, 'herhaling', 'Met deze zet is het remise.']
+    ];
+    for (const [soort, stap, zetten, kind, perZet, hoe, alle, einde, zin] of gevallen) {
+      const a = await eindeDoorTurbo(stap, zetten, kind, perZet, hoe);
+      check(soort + ': testopzet: Turbo beëindigde het potje met zijn zet, door vooruit te kijken (' + a.get('JSON.stringify([gameEnd(session.S), hoeInPotje(session.S)])') + ')',
+        a.get('gameEnd(session.S).reason') === einde && a.get('hoeInPotje(session.S).slice(-1)[0]') === 'zoek' && bordOpScherm(a) === bordVan(alle));
+      vergelijk(check, soort, await vraagPlan(a), zinnen(alle, alle.length, [[zin]]));
+      tikTekst(a, 'Oké');
+      check(soort + ': Oké zet het terugkijken terug bij de zet', strookHtml(a) === zetZin(alle, alle.length) && planKnop(a));
+    }
+    for (const [hoe, eerste] of [['toeval', 'Die zet deed ik zomaar. Ik lette even niet op! 😴'], ['boek', 'Die zet ken ik uit mijn openingsboek.']]) {
+      const a = await eindeDoorTurbo(11, MAT_DOOR_TURBO, ['g2g4'], { 3: 'd8h4' }, hoe);
+      check(hoe + ': testopzet: mat, en zo gekozen', a.get('gameEnd(session.S).reason') === 'mat' && a.get('hoeInPotje(session.S).slice(-1)[0]') === hoe);
+      vergelijk(check, hoe + ' en mat', await vraagPlan(a), zinnen(mat, 4, [[eerste], [PLAN_LAATSTE]]));
     }
   });
 
@@ -6458,6 +6512,7 @@ async function orakelFlow() {
       stapNaar(a, borden, 10);
       tikTekst(a, '💭 Je plan?');
       check('vooruitgekeken: de spinner staat er, en de strook is nog die van de zet', zichtbaar(a, 'spin') && strookHtml(a) === zetZin(MET_SLAGEN, 10));
+      check('en er is nog niets berekend: dat gebeurt pas als de spinner in beeld is (' + teller.n + ')', teller.n === 0);
       await wacht();
       check('daarna één keer berekend, de spinner is weg en Turbo zegt wat hij verwacht (' + teller.n + ', ' + strookHtml(a) + ')', teller.n === 1 && !zichtbaar(a, 'spin') &&
         /^Ik verwacht dit van jou: /.test(strookHtml(a)));

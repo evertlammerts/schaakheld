@@ -8770,11 +8770,14 @@ function kijkPlan(hoe) {
 }
 /* per zin: de zin, de zetten van de lijn die dan op het bord staan, en hoogstens een pijl. Een zin over een zet die niet in de
    lijn staat, valt weg. */
+const PLAN_EINDE = { mat: 'Met deze zet sta jij mat.', pat: 'Met deze zet sta jij pat. Dat is remise.' };
 function planStappen(hoe, r) {
   const laatste = { zin: 'Verder kijk ik niet. Jij kunt verder kijken dan ik!', bord: [] };
   if (hoe === 'boek') return [{ zin: 'Die zet ken ik uit mijn openingsboek.', bord: [] }, laatste];
   if (hoe === 'toeval') return [{ zin: 'Die zet deed ik zomaar. Ik lette even niet op! 😴', bord: [] }, laatste];
-  if (r.kijk === 'een') return [{ zin: 'Ik kijk hier alleen wat ik kan pakken.', bord: [] }, laatste];
+  /* na een zet die het potje beëindigt, valt er niets meer vooruit te kijken */
+  if (r.einde) return [{ zin: PLAN_EINDE[r.einde] || 'Met deze zet is het remise.', bord: [] }];
+  if (r.kijk === 'een') return [{ zin: 'Ik kijk hier alleen naar slaan: wat ik kan pakken, en wat jij dan terugpakt.', bord: [] }, laatste];
   const S = kijk.S, lijn = [], namen = [];
   for (const k of r.zetten.slice(0, 2)) {
     const m = legalMoves(S).find(x => moveKey(x) === k);
@@ -8783,17 +8786,14 @@ function planStappen(hoe, r) {
     makeMove(S, m);
   }
   for (let i = 0; i < lijn.length; i++) unmakeMove(S);
-  /* mat met de zet die het laatst genoemd is: die van Turbo in de lijn, of zonder lijn zijn zet in beeld */
-  const mat = r.mat === 0 || r.mat === 2 ? 'Dan sta jij mat.' : null, stappen = [];
-  if (r.kijk === 'twee') {
-    if (lijn.length) stappen.push({ zin: 'Ik kijk één zet van jou vooruit. Ik verwacht dit: <b>' + namen[0] + '</b>', bord: [], pijl: [lijn[0], 'a-sun'] });
-    else if (mat) stappen.push({ zin: mat, bord: [] });
-  } else {
-    if (lijn.length > 0) stappen.push({ zin: 'Ik verwacht dit van jou: <b>' + namen[0] + '</b>', bord: [], pijl: [lijn[0], 'a-sun'] });
-    if (lijn.length > 1) stappen.push({ zin: 'En dan speel ik dit: <b>' + namen[1] + '</b>', bord: lijn.slice(0, 1), pijl: [lijn[1], 'a-coral'] });
-    stappen.push({ zin: mat || (r.mat ? 'Daarna kan ik mat zetten.' : r.punten > 0 ? 'Daarmee win ik ' + punten(r.punten) + '.' : 'Iets winnen zie ik nog niet.'), bord: lijn });
-  }
-  return stappen.concat([laatste]);
+  if (r.kijk === 'twee') return [{ zin: 'Ik kijk één zet van jou vooruit. Ik verwacht dit: <b>' + namen[0] + '</b>', bord: [], pijl: [lijn[0], 'a-sun'] }, laatste];
+  const stappen = [{ zin: 'Ik verwacht dit van jou: <b>' + namen[0] + '</b>', bord: [], pijl: [lijn[0], 'a-sun'] }];
+  if (r.turboMat === 1) return stappen.concat([{ zin: 'Dan sta ik mat. Knap gedaan!', bord: lijn }, laatste]);
+  if (lijn.length > 1) stappen.push({ zin: 'En dan speel ik dit: <b>' + namen[1] + '</b>', bord: lijn.slice(0, 1), pijl: [lijn[1], 'a-coral'] });
+  /* het getal is dat van het eind van de hele lijn, terwijl het bord alleen de twee genoemde zetten laat zien: daarom "zo ver als ik kijk" */
+  const uitkomst = r.mat === 2 ? 'Dan sta jij mat.' : r.mat ? 'Daarna kan ik mat zetten.' : r.turboMat ? 'Daarna kun jij mij mat zetten. Knap gedaan!' :
+    r.punten > 0 ? 'Zo ver als ik kijk, win ik daarmee ' + punten(r.punten) + '.' : 'Zo ver als ik kijk, win ik er niets mee.';
+  return stappen.concat([{ zin: uitkomst, bord: lijn }, laatste]);
 }
 function planStap(stappen, i) {
   const st = stappen[i], S = kijk.S;

@@ -1228,6 +1228,13 @@
       }
       const n = Object.keys(grenzen).map(function (g) { return grenzen[g]; });
       check('testopzet: elke grens kijkt hier naar een ander aantal posities (' + n.join(', ') + ')', n.length === 4 && n.every(function (a, i) { return n.indexOf(a) === i; }));
+      /* de stap koos in de stelling voor de zet; een zet die het laatste stuk van wit slaat, maakt van de keuze geen zoektocht */
+      for (const [fen, k] of [['q3k3/8/8/8/8/8/P7/7K b - - 0 1', 'a8a2'], ['4k3/8/8/8/8/3q4/3N4/4K3 b - - 0 1', 'd3d2']]) {
+        const y = uitFen(fen, k), soorten = [];
+        for (const stap of [2, 5, 6, 11, 14]) soorten.push(stap + ':' + E.turboPlan(y.S, y.m, stap).kijk);
+        check(fen + ', ' + k + ' slaat het laatste stuk van wit: de stap koos voor de zet, zonder kale koning (' + soorten.join(' ') + ')',
+          soorten.join(' ') === '2:een 5:een 6:twee 11:twee 14:twee' && naZet(y, function (S) { return E.piecesOf(S, 'w').length; }) === 1);
+      }
     });
 
     regel('[7.13.2] wat hij verwacht: bij een halve zet niets, bij twee het beste antwoord van een halve zet vanaf na zijn zet, en bij zoeken een legale lijn ' +
@@ -1269,6 +1276,11 @@
       }
       const x = uitPotje(MET_SLAGEN, 9), r = E.turboPlan(x.S, x.m, 11);
       check('ook bij twee halve zetten: 5...Dxd3 6.Dxd3 kost Turbo de dame voor een loper (' + r.zetten.join(' ') + ', ' + r.punten + ')', r.zetten[0] === 'd1d3' && r.punten === -6);
+      /* Pxd1: alleen het paard blijft over, dus het potje is uit, en de koning slaat het paard niet meer */
+      const y = uitFen('7k/8/8/8/8/8/5n2/3RK3 b - - 0 1', 'f2d1'), uit = [];
+      check('testopzet: na Pxd1 is het potje uit door te weinig materiaal', naZet(y, function (S) { return E.gameEnd(S).reason; }) === 'materiaal');
+      for (const stap of [11, 15, 21]) { const q = E.turboPlan(y.S, y.m, stap); uit.push(stap + ':' + q.zetten.length + '/' + q.punten); }
+      check('het potje is uit: geen slag meer, de toren telt (' + uit.join(' ') + ')', uit.join(' ') === '11:0/5 15:0/5 21:0/5');
     });
 
     regel('[7.13.4] mat in de lijn: meteen na de zet die hij noemt, later, met zijn zet zelf, en een lijn waarin Turbo zelf mat staat, heeft geen getal en geen mat', function (check) {
@@ -1352,6 +1364,50 @@
           const blad = E.search(S, 0, -Infinity, Infinity, 0) * (S.turn === kant ? 1 : -1);
           for (let i = 0; i < lijn.length; i++) E.unmakeMove(S);
           check(wie + ': de lijn ' + lijn.map(E.moveKey).join(' ') + ' begint met de zet en eindigt met de score (' + blad + ')', lijn.length >= b.depth && lijn[0] === b.m && blad === b.score);
+        }
+      }
+    });
+
+    /* 10.Kg3 De3 zet wit pat; na vier keer heen en weer met de paarden staat de stelling er met g8f6 voor de derde keer */
+    const PAT_DOOR_TURBO = ['a2a3', 'e7e6', 'a3a4', 'd8h4', 'a1a3', 'h4a4', 'h2h4', 'h7h5', 'a3h3', 'a4c2', 'f2f3', 'c2d2', 'e1f2', 'd2b2', 'd1d6', 'b2b1',
+      'd6h2', 'b1c1', 'f2g3', 'c1e3'];
+    const HERHAALD = TWINTIG.concat(['f3g1', 'f6g8', 'g1f3', 'g8f6', 'f3g1', 'f6g8', 'g1f3', 'g8f6']);
+
+    regel('[7.13.15] hoe zijn zet zelf het potje beëindigt: mat, pat, te weinig materiaal of de derde keer dezelfde stelling, bij elke soort stap; ' +
+      'dan verwacht hij niets, en bij een potje dat doorgaat is het geen einde', function (check) {
+      if (!bestaat(check)) return;
+      const gevallen = [['Ta1', uitFen(MAT_NU, 'a7a1'), 'mat'], ['De3', uitPotje(PAT_DOOR_TURBO, 19), 'pat'],
+        ['Pxd1', uitFen('7k/8/8/8/8/8/5n2/3RK3 b - - 0 1', 'f2d1'), 'materiaal'], ['Pf6', uitPotje(HERHAALD, 27), 'herhaling'], ['2...dxe4', uitPotje(MET_SLAGEN, 3), null]];
+      for (const [naam, x, einde] of gevallen) {
+        check(naam + ': testopzet: het potje na de zet (' + naZet(x, function (S) { return JSON.stringify(E.gameEnd(S)); }) + ')',
+          naZet(x, function (S) { const st = E.gameEnd(S); return st.over ? st.reason : null; }) === einde);
+        for (const stap of [1, 5, 11, 15, 21]) {
+          const r = E.turboPlan(x.S, x.m, stap);
+          check(naam + ', stap ' + stap + ': einde ' + r.einde + (einde ? ', en geen lijn (' + r.zetten.join(' ') + ')' : ''), r.einde === einde && (!einde || (r.zetten.length === 0 && r.nodes === 0)));
+        }
+      }
+    });
+
+    regel('[7.13.16] een lijn waarin Turbo zelf mat staat: na het antwoord dat hij van het kind verwacht, of later; een lijn waarin hij mat zet of die doorgaat, niet', function (check) {
+      if (!bestaat(check)) return;
+      const eindigt = function (x, r) { return aanHetEind(x, r.zetten, function (S) { const st = E.gameStatus(S); return st.over ? st.reason + ' ' + st.result : 'open'; }); };
+      /* 1.e4 e5 2.Lc4 Pc6 3.Dh5 Pf6? 4.Dxf7 mat; 1.e4 d6 2.Lc4 Lf5 3.exf5 e6 4.fxe6 Pc6 5.exf7+ Kd7? 6.Dg4+ Ke7 7.De6 mat */
+      const SCHOLAR = ['e2e4', 'e7e5', 'f1c4', 'b8c6', 'd1h5', 'g8f6'];
+      const LATER = ['e2e4', 'd7d6', 'f1c4', 'c8f5', 'e4f5', 'e7e6', 'f5e6', 'b8c6', 'e6f7', 'e8d7'];
+      for (const stap of [15, 19, 21]) {
+        let x = uitPotje(SCHOLAR, 5), r = E.turboPlan(x.S, x.m, stap);
+        check('stap ' + stap + ', 3...Pf6: Dxf7 en Turbo staat mat na 1 (' + JSON.stringify(r) + ')', r.zetten.join(' ') === 'h5f7' && r.turboMat === 1 && r.mat === null &&
+          r.punten === null && eindigt(x, r) === 'mat w');
+        x = uitPotje(LATER, 9);
+        r = E.turboPlan(x.S, x.m, stap);
+        check('stap ' + stap + ', 5...Kd7: Turbo staat mat na 3 (' + JSON.stringify(r) + ')', r.zetten.length === 3 && r.turboMat === 3 && r.mat === null && r.punten === null &&
+          eindigt(x, r) === 'mat w');
+        x = uitFen(TURBO_MAT, 'd8d4');
+        r = E.turboPlan(x.S, x.m, stap);
+        check('stap ' + stap + ', Td4: Turbo staat mat na 3 (' + r.zetten.join(' ') + ', ' + r.turboMat + ')', r.turboMat === 3 && eindigt(x, r) === 'mat w');
+        for (const [naam, y] of [['Tb2, Turbo zet mat', uitFen(MAT_METEEN, 'b7b2')], ['2...dxe4, de lijn gaat door', uitPotje(MET_SLAGEN, 3)], ['Ta1 is zelf mat', uitFen(MAT_NU, 'a7a1')]]) {
+          const q = E.turboPlan(y.S, y.m, stap);
+          check('stap ' + stap + ', ' + naam + ': Turbo staat niet mat (' + q.turboMat + ')', q.turboMat === null);
         }
       }
     });

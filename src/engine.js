@@ -750,21 +750,25 @@ function turboZet(S, stap, rng, budgetMs, keuze) {
 
 /* Wat Turbo op stap `stap` na zijn zet m in S vooruitkijkt, vanaf de stelling na m en zoals die stap in S vooruitkijkt.
    Een stap die zoekt, zoekt met zijn eigen grens aan posities, een eigen tabel (zo verandert de tabel van een potje dat
-   loopt nooit) en zonder klok, zodat dezelfde vraag hetzelfde antwoord geeft. Geeft {kijk, zetten, punten, mat, nodes}:
-   kijk 'een' (een halve zet: na m ziet hij niets meer), 'twee' (zijn zet en het antwoord) of 'zoek'; zetten de lijn die
-   hij na m verwacht, de zet van de ander eerst, bij 'twee' alleen dat antwoord en leeg als het potje na m uit is; punten
-   wat Turbo aan het eind van de lijn meer heeft dan voor m, in hele punten van de tabel van de kinderen met de slagen
-   uitgespeeld, of null als de lijn in mat eindigt; mat na hoeveel halve zetten van de lijn Turbo mat zet (0 is m zelf), of
-   null; nodes de posities van de zoektocht. */
+   loopt nooit) en zonder klok, zodat dezelfde vraag hetzelfde antwoord geeft. Geeft {kijk, einde, zetten, punten, mat,
+   turboMat, nodes}: kijk 'een' (een halve zet: na m ziet hij niets meer), 'twee' (zijn zet en het antwoord) of 'zoek';
+   einde hoe m zelf het potje beëindigt, met de reden van gameEnd, of null; zetten de lijn die hij na m verwacht, de zet van
+   de ander eerst, bij 'twee' alleen dat antwoord en leeg als het potje na m uit is; punten wat Turbo aan het eind van de
+   lijn meer heeft dan voor m, in hele punten van de tabel van de kinderen met de slagen uitgespeeld, of null als de lijn in
+   mat eindigt; mat na hoeveel halve zetten van de lijn Turbo mat zet (0 is m zelf), en turboMat na hoeveel Turbo zelf mat
+   staat, anders null; nodes de posities van de zoektocht. */
 function turboPlan(S, m, stap) {
   const st = TURBO_STAPPEN[stap - 1], turbo = S.turn, kant = turbo === 'w' ? 1 : -1, voor = pointsOf(S) * kant;
   /* zoals turboZet en pickMove kiezen: tegen een kale koning zoekt elke stap behalve Slaapkop Turbo */
   const knopen = st.niveau === 3 ? SUPER_NODES : st.niveau === 1 ? 0 :
     bareKing(S, other(turbo)) ? Math.max(st.knopen || 0, TURBO_BARE_NODES) : st.knopen || 0;
-  const uit = { kijk: knopen ? 'zoek' : st.niveau === 1 || st.diepte === 1 ? 'een' : 'twee', zetten: [], punten: null, mat: null, nodes: 0 };
+  const uit = { kijk: knopen ? 'zoek' : st.niveau === 1 || st.diepte === 1 ? 'een' : 'twee', einde: null, zetten: [], punten: null, mat: null,
+    turboMat: null, nodes: 0 };
   makeMove(S, m);
+  const na = gameEnd(S);
+  if (na.over) uit.einde = na.reason;
   let lijn = [];
-  if (uit.kijk !== 'een' && !gameEnd(S).over) {
+  if (uit.kijk !== 'een' && !na.over) {
     if (uit.kijk === 'twee') {
       const n0 = NODES;
       lijn = [rootScores(S, 1)[0].m];
@@ -777,7 +781,7 @@ function turboPlan(S, m, stap) {
   }
   for (const x of lijn) makeMove(S, x);
   const eind = gameEnd(S);
-  if (eind.over && eind.reason === 'mat') { if (eind.result === turbo) uit.mat = lijn.length; }
+  if (eind.over && eind.reason === 'mat') { if (eind.result === turbo) uit.mat = lijn.length; else uit.turboMat = lijn.length; }
   else uit.punten = ((eind.over ? pointsOf(S) : forcedPoints(S)) * kant - voor) / 100;
   for (let i = 0; i <= lijn.length; i++) unmakeMove(S);
   uit.zetten = lijn.map(moveKey);
