@@ -2855,6 +2855,166 @@ function keyMoment(S, perMove) {
   return chooseMoment(moments, S);
 }
 
+/* --- wat een zet kostte --- */
+
+/* zoveel posities zijn op het traagste apparaat ongeveer een seconde */
+const LES_NODES = 40000;
+/* Beide scores eerst afgekapt op 10,00 naar beide kanten, een mat valt daar ook onder: in een stelling die toch al
+   verloren is, lijkt zo geen zet een nieuwe fout. Open: wie aan zet was, stond nog geen 9,00 achter. */
+function lessonCost(s, e) {
+  const kap = x => Math.max(-1000, Math.min(1000, x));
+  return { cost: kap(s) - kap(e), open: s > -900 };
+}
+/* hashOf zoals de regels van het schaken een herhaling tellen: het en-passantveld alleen als een pion daar kan slaan */
+function repetitionHash(S) {
+  if (S.ep < 0 || legalMoves(S).some(m => m.flags === 'e')) return hashOf(S);
+  const ep = S.ep;
+  S.ep = -1;
+  const k = hashOf(S);
+  S.ep = ep;
+  return k;
+}
+/* Wat zet m van wie aan zet is kostte, uit een zoektocht van de stelling ervoor die een halve zet per ronde dieper
+   gaat, tot hoogstens `nodes` posities (LES_NODES) en zonder tijdgrens, zodat elk apparaat hetzelfde geeft. In elke
+   ronde gaat m eerst en helemaal, zodat beide scores uit de diepste afgemaakte ronde komen. Geeft null voor een zet
+   die niet kan, anders {z, b, s, e, lz, lb, einde, d, cost, open, punten, nodes}: z de zet en b de beste zet; s en e
+   hun scores, van wie aan zet is, een mat als MATE min de halve zetten; lz en lb de lijnen die de zoektocht na z en
+   na b verwacht, de zet van de ander eerst; einde {z, b} hoe elke lijn het potje beëindigt, met de reden van gameEnd
+   ('mat', 'pat', 'herhaling', '50', 'materiaal'), of null; d de diepte van de ronde; cost en open uit lessonCost;
+   punten {verlies, winst, verschil} in hele punten van de tabel van de kinderen: de stand voor de zet tegen die aan
+   het eind van elke lijn, met de slagen uitgespeeld, nooit onder nul, en null waar een lijn in mat eindigt; nodes de
+   posities van de zoektocht. */
+function moveCost(S, m, nodes) {
+  const maxNodes = nodes || LES_NODES;
+  const legal = legalMoves(S), z = legal.find(x => moveKey(x) === moveKey(m));
+  if (!z) return null;
+  /* een eigen tabel, leeg bij elke aanroep: zo verandert ze nooit wat Turbo speelt */
+  const tt = new Map(), killers = [], hist = new Map(), seen = new Map(), lines = [], NONE = [];
+  let count = 0, aborted = false, finish = false;
+  const tick = () => {
+    if (aborted) return true;
+    NODES++;
+    if ((++count & 255) === 0 && !finish && count >= maxNodes) aborted = true;
+    return aborted;
+  };
+  /* een stelling is remise als ze voor de derde keer zou staan: die van het potje sinds de laatste slag of pionzet en
+     die op de lijn tellen samen */
+  const see = (k, n) => { const c = (seen.get(k) || 0) + n; if (c) seen.set(k, c); else seen.delete(k); };
+  for (const k of earlierPositions(S, repetitionHash)) see(k, 1);
+  see(repetitionHash(S), 1);
+  const toTT = (s, ply) => s > MATE - 1000 ? s + ply : (s < -MATE + 1000 ? s - ply : s);
+  const fromTT = (s, ply) => s > MATE - 1000 ? s - ply : (s < -MATE + 1000 ? s + ply : s);
+  const order = (moves, ttMove, ply) => {
+    const k = killers[ply] || [];
+    return moves.map(x => {
+      let key = mvvLva(S, x);
+      if (ttMove && x.from === ttMove.from && x.to === ttMove.to && (x.promo || null) === (ttMove.promo || null)) key = 1e6;
+      else if (!key) {
+        if (k.some(y => y.from === x.from && y.to === x.to)) key = 900;
+        else key = (hist.get(x.from * 128 + x.to) || 0) / 100;
+      }
+      return { m: x, key };
+    }).sort((a, b) => b.key - a.key).map(a => a.m);
+  };
+  function ab(depth, alpha, beta, ply) {
+    lines[ply] = NONE;
+    if (tick()) return 0;
+    let key = -1, low = 0;
+    if (S.half >= 4) {
+      key = hashOf(S); low = hashLow;
+      if ((seen.get(key) || 0) >= 2) return 0;
+    }
+    const chk = inCheck(S);
+    if (chk) depth++;
+    if (depth <= 0) return quiesce(S, alpha, beta, 6, evalSTM, tick);
+    if (S.half >= 100) return 0;
+    if (key < 0) { key = hashOf(S); low = hashLow; }
+    const e = tt.get(key);
+    let ttMove = null;
+    if (e && e.v === low) {
+      ttMove = e.m;
+      /* alleen precies deze diepte: dan is een score de waarde van die diepte, wat de volgorde van de zetten en de
+         inhoud van de tabel ook zijn, en is hij wat een losse zoektocht van die diepte geeft */
+      if (e.d === depth) {
+        const s = fromTT(e.s, ply);
+        if (e.f === 0) { lines[ply] = e.pv; return s; }
+        if (e.f === 1 && s >= beta) return s;
+        if (e.f === 2 && s <= alpha) return s;
+      }
+    }
+    const moves = legalMoves(S);
+    if (!moves.length) return chk ? -MATE + ply : 0;
+    const alpha0 = alpha;
+    let best = -Infinity, bestM = null, pv = NONE;
+    see(key, 1);
+    for (const x of order(moves, ttMove, ply)) {
+      makeMove(S, x);
+      const sc = -ab(depth - 1, -beta, -alpha, ply + 1);
+      unmakeMove(S);
+      if (aborted) { see(key, -1); return 0; }
+      if (sc > best) { best = sc; bestM = x; }
+      if (sc > alpha) {
+        alpha = sc;
+        pv = [x].concat(lines[ply + 1]);
+        if (alpha >= beta) {
+          if (!isCapture(S, x)) {
+            const k = killers[ply] || (killers[ply] = []);
+            if (!k.some(y => y.from === x.from && y.to === x.to)) { k.unshift(x); if (k.length > 2) k.pop(); }
+            hist.set(x.from * 128 + x.to, (hist.get(x.from * 128 + x.to) || 0) + depth * depth);
+          }
+          break;
+        }
+      }
+    }
+    see(key, -1);
+    const f = best <= alpha0 ? 2 : (best >= beta ? 1 : 0);
+    if (f === 0) lines[ply] = pv;
+    tt.set(key, { d: depth, s: toTT(best, ply), f, m: bestM, v: low, pv: lines[ply] });
+    return best;
+  }
+  const others = legal.filter(x => x !== z);
+  let found = null, done = 0;
+  const round = d => {
+    let alpha = -Infinity, b = null, s = -Infinity, e = 0, lz = NONE, lb = NONE;
+    for (const x of [z].concat(order(others, found && found.b, 0))) {
+      makeMove(S, x);
+      const sc = -ab(d - 1, -Infinity, -alpha, 1);
+      unmakeMove(S);
+      if (aborted) return false;
+      if (x === z) { e = sc; lz = lines[1]; }
+      if (sc > s) { s = sc; b = x; lb = lines[1]; }
+      if (sc > alpha) alpha = sc;
+    }
+    found = { b, s, e, lz, lb };
+    done = d;
+    return true;
+  };
+  for (let d = 1; d <= 30; d++) {
+    if (!round(d)) break;
+    /* een mat stopt alleen als hij van de gespeelde zet is: elke andere gespeelde zet moet even diep bekeken worden,
+       anders telt een zet die pat geeft waar mat kon nog met de slagen na een ronde */
+    if (Math.abs(found.s) >= MATE - 100 && found.b === z) break;
+    /* zoals think: na een ronde over de helft van de posities past de volgende er niet meer in */
+    if (count >= maxNodes / 2) break;
+  }
+  if (!done) { aborted = false; finish = true; round(1); }
+  const kant = S.turn === 'w' ? 1 : -1, voor = pointsOf(S) * kant;
+  const eind = (x, line) => {
+    makeMove(S, x);
+    for (const y of line) makeMove(S, y);
+    const st = gameEnd(S);
+    const v = st.over && st.reason === 'mat' ? null : (st.over ? pointsOf(S) : forcedPoints(S)) * kant;
+    for (let i = 0; i <= line.length; i++) unmakeMove(S);
+    return { v, einde: st.over ? st.reason : null };
+  };
+  const nz = eind(z, found.lz), nb = eind(found.b, found.lb), punt = v => Math.max(0, v) / 100;
+  return Object.assign({ z: moveKey(z), b: moveKey(found.b), s: found.s, e: found.e, lz: found.lz.map(moveKey),
+    lb: found.lb.map(moveKey), einde: { z: nz.einde, b: nb.einde }, d: done }, lessonCost(found.s, found.e), {
+    punten: { verlies: nz.v === null ? null : punt(voor - nz.v), winst: nb.v === null ? null : punt(nb.v - voor),
+      verschil: nz.v === null || nb.v === null ? null : punt(nb.v - nz.v) },
+    nodes: count });
+}
+
 /* --- the verified stock of tricks (src/trucs.js, made by tools/make-trucs.js) --- */
 
 /* A type serves only with this many verified puzzles: fewer, and a child who
@@ -2982,6 +3142,7 @@ if (typeof module !== 'undefined') {
     winnableCaptures, slagVeld, nullMoved, ookGoed, ookMag, lijnDiep, threatDetails, mateScore, matesIn, matesWithin, matingMoves, SAVE_DEPTH, SAVE_MAX_EVAL, SAVE_MS, saveHolds, colorFlipped,
     genKingTask, genPieceTask, BOOK_LINES, bookMoves, bookMove, moveKey, hashOf, think, clearTT,
     repetitions, positionKey, pointsOf, forcedPoints, TABEL, lossStart, ALARM_NODES, SUPER_NODES, CHECK_NODES, SAFE_NODES, checkSafeTask, checkPieceTask, lineAfter, nodesSearched,
+    moveCost, lessonCost, LES_NODES,
     POINTS, moveMoment, chooseMoment, keyMoment, mateReply, TRUC_MIN, trucTask, trucTypes, saveKind, pieceTaskFrom };
 }
 'use strict';
