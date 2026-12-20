@@ -29,7 +29,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.5.4', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.5.4', '7.7.12', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -1927,6 +1927,50 @@ GEVALLEN.push({ regels: [versieRegel], code: `
     check(n, 'de eerste staat erop, met de versie van de app', /^[0-9a-f]{64}$/.test(uit.eerste) && uit.toont1 === uit.eerste && uit.seq1 === 1);
     check(n, 'de tweede noemde die versie en staat er ook: seq 2, en niets wacht', uit.seq2 === 2 && uit.rij === 0 && uit.toont2 === uit.tweede &&
       uit.spel === null);` });
+
+/* De langste naam van een stap, Slaapkop Turbo +9, in de balk van een bewaard potje op stap 10: heel op één regel,
+   met "✔ bewaard" en het knopje van het puntenverschil heel eronder */
+const OP_STAP_10 = moves => JSON.stringify({ v: 2, games: { stap10: { level: 1, stap: 10, moves, tips: 3, drawAsked: null,
+  started: 1, updated: 1, patXP: 0, herhaalGezegd: null } } });
+for (const [W, H] of [[360, 640], [375, 553], [390, 844], [768, 1004], [1024, 748]]) {
+  const n = '[7.7.12] ' + W + 'x' + H + ': de balk noemt de langste stap, Slaapkop Turbo +9, heel op één regel, met ✔ bewaard en het knopje heel in de regel eronder';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H}, { 'schaakheld-potje': ${JSON.stringify(OP_STAP_10(['e2e4', 'd7d5', 'e4d5', 'g8f6']))} });
+      await klik('#verderKaart'); await page.waitForTimeout(800);
+      const t = await page.evaluate(() => { const e = document.getElementById('modeTitle'); if (!e || !e.getClientRects().length) return null;
+        const z = document.createRange(); z.selectNodeContents(e);
+        return { tekst: e.textContent, heel: e.scrollWidth <= e.clientWidth + 1,
+          regels: new Set([...z.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size }; });
+      check(n, 'de naam in de balk (' + JSON.stringify(t) + ')', !!t && t.tekst === 'Slaapkop Turbo +9');
+      check(n, 'heel en op één regel', !!t && t.heel && t.regels === 1);
+      const p = await page.evaluate(${JSON.stringify(PIL)}), bewaard = await page.evaluate(() => { const b = document.getElementById('bewaard');
+        return { te_zien: b.getClientRects().length > 0, heel: b.scrollWidth <= b.clientWidth + 1 }; });
+      check(n, '✔ bewaard staat heel in beeld', bewaard.te_zien && bewaard.heel);
+      check(n, 'het knopje Jij +1 staat heel in de regel (' + JSON.stringify(p) + ')', !!p && /♟ Jij \\+1/.test(p.tekst) && p.inRegel && p.heel);
+      await foto('balk-stap10-${W}x${H}');` });
+}
+/* Spelen met een bewaard potje op stap 10 en een rondje: de kaart met de langste naam van een stap houdt de spelknoppen
+   boven de tabbalk, en niets is afgeknipt */
+for (const [W, H] of [[360, 640], [375, 553], [375, 647]]) {
+  const n = '[7.7.12] ' + W + 'x' + H + ': met een bewaard potje op stap 10 en een rondje staan de kaart, de weekregel en beide spelknoppen boven de tabbalk, en niets is afgeknipt';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H}, { 'schaakheld-potje': ${JSON.stringify(OP_STAP_10(['e2e4', 'e7e5', 'g1f3', 'b8c6']))},
+        'schaakheld-rondjes': JSON.stringify({ scan: { round: 2, earned: 6 } }) });
+      check(n, 'testopzet: de kaart noemt Slaapkop Turbo +9', await page.evaluate(() => /Verder: je potje tegen Slaapkop Turbo \\+9/.test(document.getElementById('verder').textContent)));
+      const tab = await rect('.tabbar');
+      for (const s of ['#verder', '#weekStrip', '#spelTurbo', '#spelVriend']) {
+        const r = await rect(s);
+        check(n, s + ' boven de tabbalk', !!r && !!tab && r.top >= 0 && r.bottom <= tab.top + 0.5);
+      }
+      const geknipt = await page.evaluate(() => [...document.querySelectorAll('#view-spelen *')]
+        .filter(e => e.getClientRects().length && e.children.length === 0 && e.textContent.trim() &&
+          (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1) && getComputedStyle(e).overflow !== 'visible')
+        .map(e => e.textContent.trim().slice(0, 30)));
+      check(n, 'geen tekst afgeknipt' + (geknipt.length ? ': ' + geknipt.join(' | ') : ''), geknipt.length === 0);
+      await foto('spelen-stap10-${W}x${H}');` });
+}
 
 function draai(geval) {
   const code = 'async page => {' + HELPERS + '\ntry {' + geval.code + '\n} catch (e) { for (const r of ' +

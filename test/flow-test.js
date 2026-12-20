@@ -443,7 +443,7 @@ ok('trucs: na 2 fouten onthulling', session.phase === 'review' && session.earned
   fS2.hist.length === 1);
 
 /* ---------- game: predict, guard, mate ---------- */
-startGame(2);
+startGame(11);
 ok('game: started, white to move', session.kind === 'game' && session.S.turn === 'w');
 P.guard = false; P.predict = false;
 /* kid plays e2-e4 via board clicks; no predict, Turbo replies by himself */
@@ -775,9 +775,9 @@ P.xp = gSave.xp; P.c.perfectScans = gSave.ps; P.c.winsL2 = gSave.w2; P.c.winsL3 
 /* afnemende winst-xp per dag per sterkte */
 ensureDay();
 P.day.winsByLvl = { 1: 0, 2: 0, 3: 0 };
-ok('winxp: eerste winst betaalt vol', gameWinXP(1) === 40 && gameWinXP(2) === 100 && gameWinXP(3) === 180);
+ok('winxp: eerste winst betaalt vol', gameWinXP(1) === 40 && gameWinXP(11) === 100 && gameWinXP(21) === 180);
 P.day.winsByLvl[1] = 2;
-ok('winxp: derde babywinst is een fooi', gameWinXP(1) === 15 && gameWinXP(2) === 100);
+ok('winxp: derde babywinst is een fooi', gameWinXP(1) === 15 && gameWinXP(11) === 100);
 
 /* ISO-weken: maandag begint de week, jaarwissel klopt */
 ok('isoweek: bekende data', isoWeek(new Date(2026, 8, 6)) === '2026-W36' && isoWeek(new Date(2026, 0, 1)) === '2026-W01' &&
@@ -2559,7 +2559,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   })());
 
   /* tegen Turbo: opgeven vraagt, weglopen is opgeven, remise alleen bij een echt gelijke stand */
-  startGame(2);
+  startGame(11);
   drainTimers();
   ok('[2.3] turbo: de hulpjes staan onder het bord, opgeven en remise achter ⋯',
     !!actionBtns.cloudBtn && !!actionBtns.tip && !!actionBtns.undo && !actionBtns.resignBtn && !actionBtns.drawBtn);
@@ -2572,7 +2572,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   ok('[1.1] turbo: Pauze voor de eerste zet vraagt niets, bewaart niets en zegt dat het potje nog niet begonnen was',
     session === null && __els.overlay.classList.contains('hidden') && leesPotje() === null &&
     document.getElementById('toast').textContent.indexOf('nog niet begonnen') >= 0);
-  startGame(2);
+  startGame(11);
   drainTimers();
   ok('[1.1] turbo: daarna begint een nieuw potje zonder vraag', session !== null && session.over !== true &&
     __els.overlay.classList.contains('hidden'));
@@ -2585,7 +2585,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     P.c.gamesPlayed === gpT && P.xp === xpT && __els.eindkaart.innerHTML.indexOf('Je gaf op') >= 0);
   closeModal();
   /* na twintig zetten telt opgeven wel als gespeeld potje (en betaalt de troost-XP) */
-  startGame(2);
+  startGame(11);
   drainTimers();
   session.S = parseFEN('4k3/8/8/8/8/8/8/4K2R w - - 0 1');
   for (var pl = 0; pl < 20; pl++) session.S.hist.push({ m: { from: 0, to: 0 }, cap: null });
@@ -2597,7 +2597,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     wkGet(curWeek(), 'potjes2') === potjesT + 1);
   closeModal();
   /* remise: Turbo zegt nee als hij beter staat, ja bij gelijk na twintig zetten */
-  startGame(2);
+  startGame(11);
   drainTimers();
   session.S = parseFEN('4k3/8/8/8/8/8/8/4K2R w - - 0 1');
   for (pl = 0; pl < 20; pl++) session.S.hist.push({ m: { from: 0, to: 0 }, cap: null });

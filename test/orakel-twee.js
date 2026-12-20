@@ -150,6 +150,31 @@ async function orakelTwee() {
     check('Mees kreeg iets van de iPad en zegt het ook', mees.get('P.xp') === 10 && /andere apparaat/.test(tekstVan(mees, 'ikBewaard')));
   });
 
+  await regel('[7.7.6] twee apparaten van hetzelfde kind winnen allebei op stap 14: na de sync telt elk apparaat twee winsten op die stap en twee op Turbo', async function (check) {
+    /* 1.e4 f6 2.d4 g5: wit zet mat met Dh5, op stap 14 bewaard zoals de app het schrijft */
+    const potje = JSON.stringify({ v: 2, games: { stap14: { level: 2, stap: 14, moves: ['e2e4', 'f7f6', 'd2d4', 'g7g5'], tips: 3, drawAsked: null,
+      started: 1794700000000, updated: 1794700000000, patXP: 0, herhaalGezegd: null } } });
+    const tel = maakApparaat('Mees');
+    tel.ev('setPref("predict", false); setPref("guard", false)');
+    const tab = await tweedeApparaat(tel);
+    for (const x of [tel, tab]) x.opslag.setItem('schaakheld-potje', potje);
+    const apparaten = [['de telefoon', herlaad(tel)], ['de iPad', herlaad(tab)]];
+    await wacht();
+    for (const [wie, x] of apparaten) {
+      x.tik('verderKaart');
+      await wacht();
+      check(wie + ': testopzet, het potje op stap 14 loopt', x.get('!!session && session.S.hist.length === 4'));
+      zet(x, 'd1h5');
+      await wacht(3000);
+      check(wie + ': gewonnen', x.get('!!(session && session.over)') && x.get('P.c.winsL2') === 1);
+    }
+    for (const i of [0, 1, 0]) { await apparaten[i][1].ev('syncNow()'); await wacht(); }
+    for (const [wie, x] of apparaten) {
+      const uit = x.get('[P.wins, P.c.winsL2, P.c.stap[14], winsOp(P, 14), winsOp(P, 11)].join()');
+      check(wie + ': twee winsten, op Turbo en op stap 14, geen op stap 11 (' + uit + ')', uit === '2,2,2,2,0');
+    }
+  });
+
   /* ================= [4.x] samen spelen en vrienden ================= */
 
   /* niets anders haalt het bewaarde potje tegen Turbo weg, ook niet
