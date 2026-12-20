@@ -9,6 +9,9 @@
 #   node test/test-engine.js
 set -e
 cd "$(dirname "$0")"
+# De regels over dagen rekenen met de tijd van Nederland: in een andere tijdzone valt middernacht anders.
+TZ=Europe/Amsterdam
+export TZ
 # De suites lezen index.html en sw.js: zonder eerst te bouwen testen ze de vorige build, niet de wijziging.
 ./build.sh
 JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc

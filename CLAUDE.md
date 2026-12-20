@@ -182,16 +182,27 @@ README.md voor de spelvormen en de opbouw.
   staat door al zijn gebeurtenissen" in `test/orakel-twee-6.js` lezen elke
   sleutel van `MP` en falen op een veld zonder plek.
 - Na het einde van een potje tegen Turbo staat het potje niet meer bewaard.
-  Zolang de eindkaart er ligt, staat Zet terug naast Bekijk het bord (niet
-  als de kaart opzij ligt, niet in de stappen van de les, nooit na een potje
-  met een ander kind). Het neemt terug tot het kind weer aan zet is: twee
-  halve zetten als Turbo de laatste deed, anders een. Het potje loopt dan
-  verder en staat weer bewaard met zijn merk, dus een volgend einde telt
-  niet nog eens. Een herlading terwijl de kaart er ligt, sluit de kaart en
-  neemt Zet terug mee; dat is gewild. Zet terug tijdens en na het potje
-  delen `neemTerug`, en alleen `eindActies` bouwt de rij onder het bord na
-  het einde, behalve bij het terugkijken: dat heeft een eigen rij, zonder
-  Zet terug.
+  Zolang de eindkaart er ligt, staat Zet terug naast Bekijk het bord, op de
+  plek van Zet terug tijdens het potje: Bekijk het bord vult de eerste twee
+  kolommen van de hulpjes, Zet terug de derde, zodat een tweede snelle tik
+  weer Zet terug raakt en nooit de Speurbril (niet als de kaart opzij ligt,
+  niet in de stappen van de les, nooit na een potje met een ander kind).
+  Zet terug na het einde doet pas iets als zijn rij een halve seconde onder
+  het bord staat (`TERUG_RUST_MS`), zodat een tweede snelle tik die voor
+  Uitslag bedoeld was, of voor een andere rij die in de rij met de kaart
+  verandert, de kaart nooit kost. Het neemt terug tot het kind weer aan zet
+  is: twee halve zetten als Turbo de laatste deed, anders een. Het potje
+  loopt dan verder en staat weer bewaard, met zijn merk als het einde
+  telde; een einde dat niets telde, liet geen merk, en het volgende einde
+  telt dan wel. Na Zet terug, tijdens en na het potje, zegt de strook de
+  regel over een stelling die er al eens stond als de stelling die nu op
+  het bord staat er al eens stond, anders de zin van Zet terug (na het
+  einde met de woorden over de XP als het potje telde); over een oudere
+  tweede keer zegt Zet terug niets. Een herlading terwijl de kaart er ligt,
+  sluit de kaart en neemt Zet terug mee; dat is gewild. Zet terug tijdens
+  en na het potje delen `neemTerug`, dat ook de zin kiest, en alleen
+  `eindActies` bouwt de rij onder het bord na het einde, behalve bij het
+  terugkijken: dat heeft een eigen rij, zonder Zet terug.
 - Na een potje tegen Turbo is Bekijk het bord terugkijken
   (`terugkijken(potje, laatste)`): het bord zoals het eindigde, met ◀ en ▶
   een halve zet terug of verder, ⏭ Stip naar de volgende stip en Uitslag.
@@ -204,7 +215,15 @@ README.md voor de spelvormen en de opbouw.
   strook verandert pas bij de eerste stap; de zin van de zet in beeld maakt
   alleen `kijkStrook`. Een potje zonder kosten heeft geen stippen.
   `terugkijken` leest geen sessie, zodat het ook een bewaard afgelopen
-  potje uit `leesKlaar()` kan tonen, met een eigen laatste knop. Na een
+  potje uit `leesKlaar()` kan tonen, met een eigen laatste knop. Dat doet
+  de kaart "📜 Je laatste potjes" onderaan Ik (`kijkKlaar`): een tik op een
+  rij opent het terugkijken zonder sessie, met de stap in de balk, de
+  kosten via `leesKosten` alleen bij `maat === MAAT`, de strook met de zin
+  van de laatste zet, en Klaar, dat terug op Ik brengt met de kaart in
+  beeld; de terugknop doet dan wat Klaar doet. Kijken schrijft niets in de
+  opslag en laat geen potje lopen. `leesKlaar()` speelt elk potje na: de
+  kaart leest de lijst alleen als Ik in beeld komt (`showHomeTab('ik')`),
+  nooit in `renderHome`. Na een
   potje met een ander kind en na een openingsles is Bekijk het bord zoals
   voorheen.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
@@ -314,7 +333,10 @@ README.md voor de spelvormen en de opbouw.
   waarom een ruil wel of niet gunstig is), en wat de app zegt is waar op
   het bord dat er staat.
 - Puntentaal consistent houden: pion 1, paard 3, loper 3, toren 5, dame 9.
-  Punten zijn de waarde van stukken; wat een kind verdient heet XP.
+  Punten zijn de waarde van stukken; wat een kind verdient heet XP. Een
+  afgelopen potje tegen Turbo heet in een lijst "🏆 Gewonnen", "🤝 Remise"
+  of "🐢 Turbo won", nooit "verloren"; het aantal zetten is het nummer van
+  de laatste zet.
 - Schaaktermen kloppen: opgeven (niet stoppen), remise aanbieden, rokade.
 - Motivatie is het weekdoel plus het level; geen dagenreeks die kapot kan,
   geen klok op het potje (langzaam denken is snel winnen), en geen XP kwijt

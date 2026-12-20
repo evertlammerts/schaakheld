@@ -2118,7 +2118,7 @@ function vriendMenu(fid) {
 function friendSince(f) {
   if (!f.since) return 'kort geleden';
   const d = new Date(f.since);
-  return d.getDate() + ' ' + ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'][d.getMonth()];
+  return d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
 }
 function friendTrio(k) { return mpEmojiTrio('vriend:' + k); }
 
@@ -5134,6 +5134,8 @@ const POTJE_DEELS_BEWAARD = zet => 'Niet alles kon ik bewaren. Je kunt later ver
 const RONDJE_DEELS_BEWAARD = k => 'Niet alles kon ik bewaren. Je kunt later verder bij opdracht ' + k + '.';
 /* Pauze: nooit een vraag, het potje of rondje blijft staan */
 function pauze() {
+  /* een bewaard afgelopen potje bekijkt het kind zonder sessie: terug is dan wat de laatste knop van het terugkijken doet */
+  if (!session && kijk) { kijk.laatste.fn(); return; }
   if (session && session.cloud) exitCloud();
   let melding = null;
   if (session && session.kind === 'game' && !session.over) {
@@ -7915,7 +7917,10 @@ function startPatience() {
 }
 function stopPatience() { cancelAnimationFrame(patRAF); }
 
-function neemTerug(n) {
+/* Na Zet terug, tijdens het potje en na het einde, gaat de regel over een stelling die er al eens stond voor de zin van Zet
+   terug, maar alleen als die stelling nu op het bord staat: hij waarschuwt voor de zet die remise maakt. Over een oudere
+   tweede keer zegt Zet terug niets; de klem op herhaalGezegd laat zo'n regel als gezegd op deze beurt lijken. */
+function neemTerug(n, zin) {
   const S = session.S;
   for (let i = 0; i < n; i++) unmakeMove(S);
   session.laatsteVraag = null;
@@ -7926,13 +7931,14 @@ function neemTerug(n) {
   nieuweStand(S);
   renderBoard();
   updateTrays();
+  say(laatsteTweedeKeer(S) === S.hist.length && herhaalOpBeurt(S) || zin);
 }
 const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim? 🐢';
+const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢';
 function undoMove() {
   if (!session || session.kind !== 'game' || session.over || BD.mode !== 'move') return;
   if (session.S.hist.length < 2) return;
-  neemTerug(2);
-  say(TERUG_ZIN);
+  neemTerug(2, TERUG_ZIN);
   startPatience();
 }
 
@@ -8037,8 +8043,8 @@ function puntenwijzer() {
 }
 /* ⋯: wat je maar af en toe nodig hebt */
 function openMeer() {
-  if (!session) return;
-  const potje = session.kind === 'game' && !session.over;
+  if (!session && !kijk) return;
+  const potje = !!session && session.kind === 'game' && !session.over;
   const knoppen = (potje ? [['meerRemise', '🤝 Remise aanbieden'], ['meerOpgeven', '🏳️ Opgeven']] : [])
     .concat([['meerPunten', '🏅 Puntenwijzer']])
     .concat(potje && !session.online ? [['meerHulp', '⚙️ Hulp aan of uit']] : [])
@@ -8558,28 +8564,34 @@ function toonEindkaart(html, setup) {
   eindActies(false);
   if (setup) setup();
 }
-/* Zet terug staat alleen naast de kaart: wie het bord bekijkt, haalt eerst met Uitslag de kaart terug */
+/* Zet terug staat alleen naast de kaart: wie het bord bekijkt, haalt eerst met Uitslag de kaart terug. Hij staat waar Zet
+   terug van het potje staat, in de derde kolom van de hulpjes: de rij verandert onder de vinger, en zo raakt een tweede
+   snelle tik weer Zet terug en nooit de Speurbril. */
 function eindActies(opzij) {
   if (opzij) { setActions([{ label: 'Uitslag ▶', cls: 'sun', fn: toonUitslag, id: 'uitslag' }]); return; }
-  setActions([{ label: '👀 Bekijk het bord', cls: 'plain', fn: bekijkBord, id: 'bekijkBord' }].concat(kanTerugNaEinde() ?
-    [{ label: '↩ Zet terug', cls: 'plain', fn: zetTerugNaEinde, id: 'terugNaEinde' }] : []));
+  eindRijSinds = performance.now();
+  setActions([{ label: '👀 Bekijk het bord', cls: 'plain dubbel', fn: bekijkBord, id: 'bekijkBord' }].concat(kanTerugNaEinde() ?
+    [{ label: '↩\nZet terug', cls: 'plain small helper', fn: zetTerugNaEinde, id: 'terugNaEinde' }] : []));
 }
+/* Zet terug na het einde doet pas iets als zijn rij een halve seconde onder het bord staat: een tweede snelle tik die voor
+   Uitslag bedoeld was, of voor een andere rij die in de rij met de kaart verandert, kost het kind nooit de kaart */
+const TERUG_RUST_MS = 500;
+let eindRijSinds = 0;
 function kanTerugNaEinde() {
   return !!session && session.kind === 'game' && !session.online && session.over && session.S.hist.length > 0;
 }
-/* Na het einde neemt Zet terug zoveel halve zetten terug dat het kind weer aan zet is, welk einde het ook was. Het potje
-   loopt dan door met zijn merk, dus een volgend einde telt niet nog eens. */
+/* Na het einde neemt Zet terug zoveel halve zetten terug dat het kind weer aan zet is, welk einde het ook was. Een einde
+   dat telde, laat zijn merk op het potje, dus dat telt geen tweede keer; een einde dat niets telde, liet geen merk. */
 function zetTerugNaEinde() {
-  if (!kanTerugNaEinde()) return;
+  if (!kanTerugNaEinde() || performance.now() - eindRijSinds < TERUG_RUST_MS) return;
   sluitEindkaart();
   session.over = false;
-  /* wat van voor het einde nog wacht, zoals de beurt van Turbo na een truc, hoort niet bij het potje dat nu verder loopt */
+  /* wat van voor het einde nog wacht, zoals de randjes van een truc, hoort niet bij het potje dat nu verder loopt */
   session.stap = (session.stap || 0) + 1;
   $('patience').classList.remove('hidden');
   gameActions();
-  neemTerug(session.S.turn === 'w' ? 2 : 1);
+  neemTerug(session.S.turn === 'w' ? 2 : 1, session.geteld ? TERUG_GETELD : TERUG_ZIN);
   kidTurn(true);
-  say(herhaalOpBeurt(session.S) || (session.geteld ? 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢' : TERUG_ZIN));
 }
 /* Het bord zoals het eindigde: de kaart gaat opzij en Uitslag haalt hem terug. Niet met hidden, want daaraan ziet de code
    dat er geen kaart is; een kaart die opzij ligt, krijgt zijn updates gewoon. Na een potje tegen Turbo is het bord bekijken
@@ -9086,6 +9098,43 @@ function renderIkBewaard() {
     '<small>Een potje blijft hier staan vanaf de eerste zet, een rondje vanaf het eerste antwoord.</small>';
   if ($('ikKoppel')) $('ikKoppel').addEventListener('click', linkShareFlow);
 }
+/* De afgelopen potjes op Ik, een rij per potje. leesKlaar speelt elk potje na om het te controleren: daarom pas als Ik in
+   beeld komt, niet bij elke renderHome. */
+const KLAAR_WOORD = { gewonnen: '🏆 Gewonnen', remise: '🤝 Remise', verloren: '🐢 Turbo won' };
+const MAAND_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+function renderLaatstePotjes() {
+  const potjes = leesKlaar(), lijst = $('klaarLijst');
+  $('ikPotjes').classList.toggle('hidden', !potjes.length);
+  lijst.innerHTML = potjes.map((p, i) => '<button class="klaar-rij" data-klaar="' + i + '"><span>' + klaarRegel(p) +
+    '</span><span class="klaar-pijl">›</span></button>').join('');
+  lijst.querySelectorAll('.klaar-rij').forEach(b => b.addEventListener('click', () => kijkKlaar(potjes[+b.dataset.klaar])));
+}
+/* het aantal zetten is het nummer van de laatste zet, zoals het terugkijken hem noemt */
+function klaarRegel(p) {
+  const d = new Date(p.eind);
+  return KLAAR_WOORD[p.uitslag] + ' · ' + Math.ceil(p.moves.length / 2) + ' zetten · ' + d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
+}
+/* Zonder sessie: er loopt geen potje, dus niets valt terug te nemen of te bewaren. De kosten kijkt pas het openen na,
+   zoals bij een bewaard potje dat verder gaat. Wat een oefening onder het bord en in de balk liet staan, haalt naar huis
+   gaan niet weg. */
+function kijkKlaar(p) {
+  showScreen('play');
+  /* hier valt niets te pauzeren: de knop brengt terug naar de lijst */
+  $('backBtn').textContent = '‹ Terug';
+  $('modeTitle').textContent = stapNaam(p.stap);
+  $('roundChip').textContent = '';
+  $('drillStars').classList.add('hidden');
+  setTask(null);
+  setOptions(null);
+  hulpZin(null);
+  terugkijken({ moves: p.moves, kosten: p.maat === MAAT ? leesKosten(p.kosten, p.moves) : {}, stap: p.stap, hoe: p.hoe },
+    { label: 'Klaar', id: 'klaar', fn: naarLaatstePotjes });
+  kijkStrook();
+}
+function naarLaatstePotjes() {
+  goHome('ik');
+  $('ikPotjes').scrollIntoView({ block: 'start' });
+}
 
 function renderHome() {
   /* na de vensters van thuis zelf, zoals een trofee */
@@ -9112,6 +9161,7 @@ function showHomeTab(name) {
     $(HOME_TABS[t]).classList.toggle('on', t === name);
   }
   if (name !== 'spelen') renderHome(); /* inhoud vers, voortgang kan net veranderd zijn */
+  if (name === 'ik') renderLaatstePotjes();
   if (name === 'vrienden') renderFriends();
   /* Ik zegt of alles alleen hier staat: dan eerst kijken of een ander apparaat intussen koppelde */
   if (name === 'ik' && ACC && !anderApparaat()) leesProfiel();

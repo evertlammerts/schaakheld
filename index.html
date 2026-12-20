@@ -212,6 +212,14 @@
   .card-title { font-size: 15px; font-weight: bold; color: var(--ink-soft); margin-bottom: 10px; letter-spacing: .3px; }
   .card-sub { font-weight: normal; font-size: 12px; }
   .card-uitleg { margin: -4px 0 10px; font-size: var(--fs-cap); line-height: 1.35; color: var(--text-quiet); }
+  .home-card.hidden { display: none; }
+  .klaar-rij {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+    min-height: var(--tap-main); padding: 4px 0; border: 0; border-top: var(--border); background: none;
+    font: inherit; font-size: var(--fs-sm); color: var(--text); text-align: left; white-space: nowrap; cursor: pointer;
+  }
+  .klaar-rij:first-child { border-top: 0; }
+  .klaar-pijl { font-size: 24px; color: var(--text-quiet); }
 
   .level-path { display: flex; align-items: flex-start; }
   .lp-node {
@@ -638,6 +646,16 @@
   .tegen-sub #verschil.knopje::before { content: none; }
   .tegen-sub #verschil.knopje::after { content: '›'; }
   .tegen-sub > span:not(:empty):not(.hidden) ~ #verschil.knopje { margin-left: 6px; }
+  .tegen-sub #verschil.hidden { display: none; }
+  /* bij het terugkijken staat onder de naam een grafiek van wie er voor stond, op de plek van het puntenverschil */
+  .grafiek { position: relative; align-self: stretch; flex: none; height: calc(var(--bar-h) - 22px); border-radius: 4px; background: var(--track); }
+  .grafiek.hidden { display: none; }
+  .grafiek::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid rgba(23, 69, 111, .3); }
+  .grafiek i { position: absolute; }
+  .grafiek .voor { background: var(--leaf); }
+  .grafiek .achter { background: var(--coral); }
+  .grafiek .gk-lijn { top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+  .grafiek .gk-stip { top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 0 1.5px var(--ink); }
   .meer-btn {
     flex: none; width: 44px; height: 44px; border: 1.5px solid rgba(23, 69, 111, .25); border-radius: 50%;
     background: var(--surface); font-size: 20px; font-weight: 700; cursor: pointer;
@@ -741,6 +759,11 @@
   @media (max-height: 659px) and (orientation: portrait) { .play-bottom { gap: 6px; padding-bottom: 6px; } }
   .play-bottom .action-row { margin-top: auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
   .play-bottom .action-row .btn { min-height: 48px; padding: 0 10px; white-space: nowrap; }
+  /* bij het terugkijken: de pijltjes smaller dan Stip en de laatste knop, maar ook in de smalle zijkolom 44 breed */
+  .play-bottom .action-row .btn.pijl { grid-column: span 2; }
+  .play-bottom .action-row .btn.breed { grid-column: span 3; }
+
+  .play-bottom .action-row .btn.dubbel { grid-column: span 2; }
   .play-bottom #optionsBox { order: -1; }
   /* de zin die de opdracht uitlegt, een hint of een poging: onder het bord, boven de knoppen */
   .play-bottom #hulpZin { order: -2; font-size: var(--fs-sm); line-height: 1.33; }
@@ -1100,6 +1123,10 @@
         <div class="card-title">📖 Trucenboekje <span class="card-sub">(spot ze in het echt!)</span></div>
         <div id="patBook"></div>
       </div>
+      <div class="home-card hidden" id="ikPotjes">
+        <div class="card-title">📜 Je laatste potjes</div>
+        <div id="klaarLijst"></div>
+      </div>
     </div>
 
     <nav class="tabbar">
@@ -1116,6 +1143,7 @@
         <button id="materiaal" class="tegen" type="button">
           <span id="modeTitle" class="tegen-naam"></span>
           <span class="tegen-sub"><span id="roundChip"></span><span id="drillStars" class="hidden"></span><span id="bewaard" class="bewaard hidden">✔ bewaard</span><span id="verschil"></span></span>
+          <span id="grafiek" class="grafiek hidden" aria-hidden="true"></span>
         </button>
         <button id="meerBtn" class="meer-btn" aria-label="Meer: remise, opgeven, puntenwijzer">⋯</button>
       </div>
@@ -5650,7 +5678,7 @@ function vriendMenu(fid) {
 function friendSince(f) {
   if (!f.since) return 'kort geleden';
   const d = new Date(f.since);
-  return d.getDate() + ' ' + ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'][d.getMonth()];
+  return d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
 }
 function friendTrio(k) { return mpEmojiTrio('vriend:' + k); }
 
@@ -7870,8 +7898,10 @@ function clearBD() {
   BD.result = null; BD.arrows = [];
 }
 
+/* bij het terugkijken staat een eigen bord in beeld, nooit dat van het potje */
+let kijk = null;
 function renderBoard() {
-  const S = session && session.S;
+  const S = kijk ? kijk.S : session && session.S;
   for (let sq = 0; sq < 128; sq++) {
     if (sq & 0x88) continue;
     const el = cellEls[sq];
@@ -8664,6 +8694,8 @@ const POTJE_DEELS_BEWAARD = zet => 'Niet alles kon ik bewaren. Je kunt later ver
 const RONDJE_DEELS_BEWAARD = k => 'Niet alles kon ik bewaren. Je kunt later verder bij opdracht ' + k + '.';
 /* Pauze: nooit een vraag, het potje of rondje blijft staan */
 function pauze() {
+  /* een bewaard afgelopen potje bekijkt het kind zonder sessie: terug is dan wat de laatste knop van het terugkijken doet */
+  if (!session && kijk) { kijk.laatste.fn(); return; }
   if (session && session.cloud) exitCloud();
   let melding = null;
   if (session && session.kind === 'game' && !session.over) {
@@ -11445,11 +11477,12 @@ function startPatience() {
 }
 function stopPatience() { cancelAnimationFrame(patRAF); }
 
-function undoMove() {
-  if (!session || session.kind !== 'game' || session.over || BD.mode !== 'move') return;
+/* Na Zet terug, tijdens het potje en na het einde, gaat de regel over een stelling die er al eens stond voor de zin van Zet
+   terug, maar alleen als die stelling nu op het bord staat: hij waarschuwt voor de zet die remise maakt. Over een oudere
+   tweede keer zegt Zet terug niets; de klem op herhaalGezegd laat zo'n regel als gezegd op deze beurt lijken. */
+function neemTerug(n, zin) {
   const S = session.S;
-  if (S.hist.length < 2) return;
-  unmakeMove(S); unmakeMove(S);
+  for (let i = 0; i < n; i++) unmakeMove(S);
   session.laatsteVraag = null;
   /* kosten horen bij een zet in de geschiedenis: een teruggenomen zet neemt ze mee */
   for (const k in session.kosten || {}) if (+k >= S.hist.length) delete session.kosten[k];
@@ -11458,7 +11491,14 @@ function undoMove() {
   nieuweStand(S);
   renderBoard();
   updateTrays();
-  say('Oké! Kijk nog eens goed. Wat is hier slim? 🐢');
+  say(laatsteTweedeKeer(S) === S.hist.length && herhaalOpBeurt(S) || zin);
+}
+const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim? 🐢';
+const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢';
+function undoMove() {
+  if (!session || session.kind !== 'game' || session.over || BD.mode !== 'move') return;
+  if (session.S.hist.length < 2) return;
+  neemTerug(2, TERUG_ZIN);
   startPatience();
 }
 
@@ -11538,7 +11578,8 @@ function tegenNaam() { return !session || !session.online ? 'Turbo' : session.ou
 function punten(n) { return n + (n === 1 ? ' punt' : ' punten'); }
 /* het blad met geslagen stukken: wat het getal in de balk betekent */
 function openMateriaal() {
-  if (!session || session.kind !== 'game') return;
+  /* bij het terugkijken staat de grafiek in de balk, en die is alleen om te kijken */
+  if (!session || session.kind !== 'game' || kijk) return;
   updateTrays();
   const d = session.verschil, wie = escHtml(tegenNaam()), g = session.geslagen;
   showModal('<h2>' + (d > 0 ? 'Jij staat ' + punten(d) + ' voor.' :
@@ -11562,8 +11603,8 @@ function puntenwijzer() {
 }
 /* ⋯: wat je maar af en toe nodig hebt */
 function openMeer() {
-  if (!session) return;
-  const potje = session.kind === 'game' && !session.over;
+  if (!session && !kijk) return;
+  const potje = !!session && session.kind === 'game' && !session.over;
   const knoppen = (potje ? [['meerRemise', '🤝 Remise aanbieden'], ['meerOpgeven', '🏳️ Opgeven']] : [])
     .concat([['meerPunten', '🏅 Puntenwijzer']])
     .concat(potje && !session.online ? [['meerHulp', '⚙️ Hulp aan of uit']] : [])
@@ -11868,7 +11909,7 @@ function endGame(st, stil) {
      of een laat relay-bericht mag geen tweede einde inluiden */
   if (!session || session.kind !== 'game' || session.over) return;
   session.over = true;
-  if (!session.online) wisPotje(session.sterkte);
+  if (!session.online) { wisPotje(session.sterkte); session.laatstBewaard = null; }
   BD.mode = 'off';
   /* opgeven kan terwijl de voorspelvraag openstaat */
   session.pending = null;
@@ -12080,18 +12121,48 @@ function toonEindkaart(html, setup) {
   k.classList.remove('hidden');
   k.style.display = '';
   wijzer = null;
-  setActions([{ label: '👀 Bekijk het bord', cls: 'plain', fn: bekijkBord, id: 'bekijkBord' }]);
+  eindActies(false);
   if (setup) setup();
 }
+/* Zet terug staat alleen naast de kaart: wie het bord bekijkt, haalt eerst met Uitslag de kaart terug. Hij staat waar Zet
+   terug van het potje staat, in de derde kolom van de hulpjes: de rij verandert onder de vinger, en zo raakt een tweede
+   snelle tik weer Zet terug en nooit de Speurbril. */
+function eindActies(opzij) {
+  if (opzij) { setActions([{ label: 'Uitslag ▶', cls: 'sun', fn: toonUitslag, id: 'uitslag' }]); return; }
+  eindRijSinds = performance.now();
+  setActions([{ label: '👀 Bekijk het bord', cls: 'plain dubbel', fn: bekijkBord, id: 'bekijkBord' }].concat(kanTerugNaEinde() ?
+    [{ label: '↩\nZet terug', cls: 'plain small helper', fn: zetTerugNaEinde, id: 'terugNaEinde' }] : []));
+}
+/* Zet terug na het einde doet pas iets als zijn rij een halve seconde onder het bord staat: een tweede snelle tik die voor
+   Uitslag bedoeld was, of voor een andere rij die in de rij met de kaart verandert, kost het kind nooit de kaart */
+const TERUG_RUST_MS = 500;
+let eindRijSinds = 0;
+function kanTerugNaEinde() {
+  return !!session && session.kind === 'game' && !session.online && session.over && session.S.hist.length > 0;
+}
+/* Na het einde neemt Zet terug zoveel halve zetten terug dat het kind weer aan zet is, welk einde het ook was. Een einde
+   dat telde, laat zijn merk op het potje, dus dat telt geen tweede keer; een einde dat niets telde, liet geen merk. */
+function zetTerugNaEinde() {
+  if (!kanTerugNaEinde() || performance.now() - eindRijSinds < TERUG_RUST_MS) return;
+  sluitEindkaart();
+  session.over = false;
+  /* wat van voor het einde nog wacht, zoals de randjes van een truc, hoort niet bij het potje dat nu verder loopt */
+  session.stap = (session.stap || 0) + 1;
+  $('patience').classList.remove('hidden');
+  gameActions();
+  neemTerug(session.S.turn === 'w' ? 2 : 1, session.geteld ? TERUG_GETELD : TERUG_ZIN);
+  kidTurn(true);
+}
 /* Het bord zoals het eindigde: de kaart gaat opzij en Uitslag haalt hem terug. Niet met hidden, want daaraan ziet de code
-   dat er geen kaart is; een kaart die opzij ligt, krijgt zijn updates gewoon. */
+   dat er geen kaart is; een kaart die opzij ligt, krijgt zijn updates gewoon. Na een potje tegen Turbo is het bord bekijken
+   terugkijken. */
 function bekijkBord() {
   $('eindkaart').style.display = 'none';
-  setActions([{ label: 'Uitslag ▶', cls: 'sun', fn: toonUitslag, id: 'uitslag' }]);
+  if (session.online) eindActies(true); else kijkNaEinde();
 }
 function toonUitslag() {
   $('eindkaart').style.display = '';
-  setActions([{ label: '👀 Bekijk het bord', cls: 'plain', fn: bekijkBord, id: 'bekijkBord' }]);
+  eindActies(false);
   wijzerWeg();
 }
 /* wat op een kaart komt die opzij ligt, zegt de strook, anders ziet het kind het niet */
@@ -12114,6 +12185,7 @@ function sluitEindkaart() {
   k.innerHTML = '';
   wijzer = null;
   momentLoop = null;
+  kijkDicht();
   if (actionBtns.bekijkBord || actionBtns.uitslag) setActions([]);
 }
 
@@ -12185,6 +12257,92 @@ function momentUitslag() {
   updateTrays();
   say(loop.voor);
   toonUitslag();
+}
+
+/* Terugkijken op een afgelopen potje tegen Turbo. potje: {moves, kosten, stap, hoe}, met de nagekeken kosten per halve zet
+   van het kind; laatste: de knop rechts onder het bord, {label, id, fn}. Op een eigen bord, zodat geen potje erdoor verandert
+   en er geen lopende sessie voor nodig is. De strook verandert pas bij de eerste stap. */
+function terugkijken(potje, laatste) {
+  const S = newGame(), zetten = [], namen = [], stand = [];
+  for (const k of potje.moves) {
+    const m = legalMoves(S).find(x => moveKey(x) === k);
+    namen.push(moveNameNL(S, m));
+    makeMove(S, m);
+    zetten.push(m);
+    /* het getal van de balk tijdens een potje: tegen Turbo speelt het kind wit */
+    stand.push(pointsOf(S) / 100);
+  }
+  const kosten = potje.kosten || {};
+  const stippen = rankLessons(Object.keys(kosten).map(p => ({ ply: +p, r: kosten[p] }))).slice(0, 3).map(x => x.ply + 1).sort((a, b) => a - b);
+  kijk = { potje, S, zetten, namen, stand, kosten, stippen, k: zetten.length, laatste };
+  BD.mode = 'off';
+  $('verschil').classList.add('hidden');
+  $('grafiek').classList.remove('hidden');
+  kijkNaar(zetten.length, false);
+}
+function kijkNaar(k, zeg) {
+  const S = kijk.S;
+  while (S.hist.length > k) unmakeMove(S);
+  while (S.hist.length < k) makeMove(S, kijk.zetten[S.hist.length]);
+  kijk.k = k;
+  nieuweStand(S);
+  renderBoard();
+  $('grafiek').innerHTML = grafiekHtml();
+  if (zeg) kijkStrook();
+  kijkActies();
+}
+function kijkStrook() {
+  const p = kijk.k - 1, zet = 'Zet ' + (Math.floor(p / 2) + 1), vanKind = p % 2 === 0;
+  if (kijk.stippen.includes(kijk.k)) {
+    const v = kijk.kosten[p].punten.verschil;
+    say(zet + (v ? ': er was een zet die ' + punten(v) + ' beter was.' : ': hier had je een betere zet.'));
+    return;
+  }
+  say(zet + (vanKind ? ', jouw zet: ' : ', mijn zet: ') + zetB(kijk.namen[p]) +
+    (vanKind && !Object.keys(kijk.kosten).length ? ' Bij dit potje keek ik nog niet mee.' : ''));
+}
+function kijkActies() {
+  const n = kijk.zetten.length;
+  setActions([{ label: '◀', cls: 'plain pijl', fn: () => kijkNaar(kijk.k - 1, true), id: 'kijkTerug', disabled: kijk.k <= Math.min(1, n) },
+    { label: '▶', cls: 'plain pijl', fn: () => kijkNaar(kijk.k + 1, true), id: 'kijkVerder', disabled: kijk.k >= n }]
+    .concat(kijk.stippen.length ? [{ label: '⏭ Stip', cls: 'plain breed', fn: kijkStip, id: 'kijkStip' }] : [],
+      [Object.assign({}, kijk.laatste, { cls: (kijk.laatste.cls || 'sun') + ' breed' })]));
+}
+function kijkStip() {
+  kijkNaar(kijk.stippen.find(s => s > kijk.k) || kijk.stippen[0], true);
+}
+/* tien punten verschil is de halve hoogte; meer wordt afgekapt */
+function grafiekHtml() {
+  const n = kijk.stand.length, pct = x => +(x * 100 / n).toFixed(3) + '%';
+  if (!n) return '';
+  return kijk.stand.map((v, i) => {
+    const h = Math.min(Math.abs(v), 10) * 5;
+    return '<i class="gk-k' + (v > 0 ? ' voor' : v < 0 ? ' achter' : '') + '" style="left:' + pct(i) + ';width:' + pct(1) +
+      ';top:' + (v > 0 ? 50 - h : 50) + '%;height:' + h + '%"></i>';
+  }).join('') + kijk.stippen.map(k => '<i class="gk-stip" style="left:' + pct(k - 0.5) + '"></i>').join('') +
+    '<i class="gk-lijn" style="left:' + pct(kijk.k - 0.5) + '"></i>';
+}
+function kijkDicht() {
+  if (!kijk) return;
+  kijk = null;
+  $('grafiek').classList.add('hidden');
+  $('grafiek').innerHTML = '';
+  $('verschil').classList.remove('hidden');
+  updateTrays();
+}
+/* Uitslag zet de strook en wat er op het bord lag terug zoals het met de kaart was; het potje zelf bleef staan, dus Zet terug
+   werkt daarna als zonder terugkijken. */
+function kijkNaEinde() {
+  const voor = { strook: $('bubble').innerHTML, bd: { mode: BD.mode, sel: BD.sel, dots: new Set(BD.dots), marks: new Set(BD.marks), last: BD.last,
+    check: BD.check, glow: new Set(BD.glow), spy: new Set(BD.spy), result: BD.result, arrows: BD.arrows.slice() } };
+  terugkijken({ moves: session.S.hist.map(u => moveKey(u.m)), kosten: session.kosten, stap: session.sterkte, hoe: hoeInPotje(session.S) },
+    { label: 'Uitslag', id: 'uitslag', fn: () => {
+      kijkDicht();
+      Object.assign(BD, voor.bd);
+      renderBoard();
+      say(voor.strook);
+      toonUitslag();
+    } });
 }
 
 /* verdiende trofeeën eerst; een tegel op slot zegt wat hij vraagt, een tik vertelt het hele verhaal */
@@ -12484,6 +12642,43 @@ function renderIkBewaard() {
     '<small>Een potje blijft hier staan vanaf de eerste zet, een rondje vanaf het eerste antwoord.</small>';
   if ($('ikKoppel')) $('ikKoppel').addEventListener('click', linkShareFlow);
 }
+/* De afgelopen potjes op Ik, een rij per potje. leesKlaar speelt elk potje na om het te controleren: daarom pas als Ik in
+   beeld komt, niet bij elke renderHome. */
+const KLAAR_WOORD = { gewonnen: '🏆 Gewonnen', remise: '🤝 Remise', verloren: '🐢 Turbo won' };
+const MAAND_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+function renderLaatstePotjes() {
+  const potjes = leesKlaar(), lijst = $('klaarLijst');
+  $('ikPotjes').classList.toggle('hidden', !potjes.length);
+  lijst.innerHTML = potjes.map((p, i) => '<button class="klaar-rij" data-klaar="' + i + '"><span>' + klaarRegel(p) +
+    '</span><span class="klaar-pijl">›</span></button>').join('');
+  lijst.querySelectorAll('.klaar-rij').forEach(b => b.addEventListener('click', () => kijkKlaar(potjes[+b.dataset.klaar])));
+}
+/* het aantal zetten is het nummer van de laatste zet, zoals het terugkijken hem noemt */
+function klaarRegel(p) {
+  const d = new Date(p.eind);
+  return KLAAR_WOORD[p.uitslag] + ' · ' + Math.ceil(p.moves.length / 2) + ' zetten · ' + d.getDate() + ' ' + MAAND_KORT[d.getMonth()];
+}
+/* Zonder sessie: er loopt geen potje, dus niets valt terug te nemen of te bewaren. De kosten kijkt pas het openen na,
+   zoals bij een bewaard potje dat verder gaat. Wat een oefening onder het bord en in de balk liet staan, haalt naar huis
+   gaan niet weg. */
+function kijkKlaar(p) {
+  showScreen('play');
+  /* hier valt niets te pauzeren: de knop brengt terug naar de lijst */
+  $('backBtn').textContent = '‹ Terug';
+  $('modeTitle').textContent = stapNaam(p.stap);
+  $('roundChip').textContent = '';
+  $('drillStars').classList.add('hidden');
+  setTask(null);
+  setOptions(null);
+  hulpZin(null);
+  terugkijken({ moves: p.moves, kosten: p.maat === MAAT ? leesKosten(p.kosten, p.moves) : {}, stap: p.stap, hoe: p.hoe },
+    { label: 'Klaar', id: 'klaar', fn: naarLaatstePotjes });
+  kijkStrook();
+}
+function naarLaatstePotjes() {
+  goHome('ik');
+  $('ikPotjes').scrollIntoView({ block: 'start' });
+}
 
 function renderHome() {
   /* na de vensters van thuis zelf, zoals een trofee */
@@ -12510,6 +12705,7 @@ function showHomeTab(name) {
     $(HOME_TABS[t]).classList.toggle('on', t === name);
   }
   if (name !== 'spelen') renderHome(); /* inhoud vers, voortgang kan net veranderd zijn */
+  if (name === 'ik') renderLaatstePotjes();
   if (name === 'vrienden') renderFriends();
   /* Ik zegt of alles alleen hier staat: dan eerst kijken of een ander apparaat intussen koppelde */
   if (name === 'ik' && ACC && !anderApparaat()) leesProfiel();
