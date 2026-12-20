@@ -5094,11 +5094,14 @@ function nextStep(P, ctx) {
   if (bezig.length) return Object.assign({}, bezig[0], { ook: bezig.slice(1).map(b => b.ook), bezig });
   const st = stadium(P), vs = stapVoorstel(P, st), li = levelIdx(P.xp, P), lvl = LEVELS[li];
   const uit = (rule, title, text, button, action) => ({ rule, title, text, button, action, ook: [], bezig });
+  /* een kaart die om potjes of winsten op een merk vraagt, speelt op de stap waar de schuif opent (ctx.opent) als die bij
+     dat merk hoort, zodat het potje telt, en anders op de stap van het merk */
+  const opMerk = merk => { const s = ctx.opent || vs; return merkVan(s) === merk ? s : MERK_STAP[merk]; };
   /* lastSeen is per apparaat, de dagtellers komen ook van het andere apparaat: de laatste dag van de twee telt */
   const gezienOp = [P.lastSeen, laatsteDag(P)].filter(Boolean).sort().pop() || null;
   if (gezienOp && dagenSinds(gezienOp, ctx.now) >= 3) {
     return uit('R3', 'Speel een potje', 'Je bent nog steeds ' + lvl.n + ' ' + lvl.g + '. Zin in een potje tegen ' +
-      stapNaam(vs) + '?', 'Speel een potje', { go: 'game', level: merkVan(vs), stap: vs });
+      stapNaam(vs) + '?', 'Speel een potje', { go: 'game', level: merkVan(vs), stap: vs, voorstel: vs });
   }
   const g = P.weekGoal, W = isoWeek(ctx.now);
   if (g && !goalDoneWeek(W, P)) {
@@ -5107,8 +5110,8 @@ function nextStep(P, ctx) {
       const oef = g.kind === 'opdr' ? kiesOefening(P, st, ctx.now).kind : g.game;
       const R4 = {
         opdr: () => [meer ? 'opdrachten' : 'opdracht', 'Begin', { go: 'oefening', kind: oef }],
-        potjes: () => [(meer ? 'potjes' : 'potje') + ' tegen ' + turboNaam(g.lvl), 'Potje tegen ' + turboNaam(g.lvl), { go: 'game', level: g.lvl }],
-        wins: () => ['keer winnen van ' + turboNaam(g.lvl), 'Potje tegen ' + turboNaam(g.lvl), { go: 'game', level: g.lvl }],
+        potjes: () => [(meer ? 'potjes' : 'potje') + ' tegen ' + turboNaam(g.lvl), 'Potje tegen ' + stapNaam(opMerk(g.lvl)), { go: 'game', level: g.lvl, stap: opMerk(g.lvl) }],
+        wins: () => ['keer winnen van ' + turboNaam(g.lvl), 'Potje tegen ' + stapNaam(opMerk(g.lvl)), { go: 'game', level: g.lvl, stap: opMerk(g.lvl) }],
         vriend: () => [(meer ? 'potjes' : 'potje') + ' met een vriend', 'Naar Vrienden', { go: 'vrienden' }],
         top: () => [(meer ? 'toprondes' : 'topronde') + ' bij ' + DRILLS[oef].naam + TOP_UITLEG, DRILLS[oef].naam, { go: 'oefening', kind: oef }]
       }[g.kind]();
@@ -5124,20 +5127,20 @@ function nextStep(P, ctx) {
     return uit('R6', DRILLS[o.kind].naam, (o.reden ? o.reden + ' ' : '') + OEFENZIN[o.kind], 'Begin', { go: 'oefening', kind: o.kind });
   }
   const volgend = LEVELS[li + 1], poort = volgend && volgend.gate && !volgend.gate.done(P) ? volgend.gate : null;
-  /* een meesterproef vraagt winsten op een merk: die kaart speelt op de stap van het merk, elke andere op het voorstel */
-  const stap = poort && poort.lvl ? MERK_STAP[poort.lvl] : vs, gewonnen = winsOp(P, stap);
-  const zin = poort && poort.lvl && P.xp >= volgend.xp ? 'Win je, dan word je ' + volgend.n + ' ' + volgend.g + '!' :
-    poort && poort.lvl ? 'Dat is je volgende meesterproef: ' + poort.txt + ' (' + poort.prog(P) + ').' :
-    P.start === 'sterk' && P.c.winsL2 === 0 ? 'Win je van Turbo, dan wacht Super Turbo.' :
+  /* een meesterproef vraagt winsten op een merk; elke andere kaart noemt het voorstel, en wie haar tikt, zag dat voorstel */
+  const proef = !!(poort && poort.lvl), stap = proef ? opMerk(poort.lvl) : vs, gewonnen = winsOp(P, stap);
+  const zin = proef && P.xp >= volgend.xp ? 'Win je, dan word je ' + volgend.n + ' ' + volgend.g + '!' :
+    proef ? 'Dat is je volgende meesterproef: ' + poort.txt + ' (' + poort.prog(P) + ').' :
+    P.start === 'sterk' && P.c.winsL2 === 0 && stap === MERK_STAP[2] ? 'Win je twee keer van Turbo, dan wacht Turbo +1.' :
     gewonnen > 0 ? 'Je hebt ' + stapNaam(stap) + ' al ' + gewonnen + ' keer verslagen. Lukt het nog een keer?' : 'Die past nu bij jou.';
-  return uit('R7', 'Speel een potje', zin, 'Potje tegen ' + stapNaam(stap), { go: 'game', level: merkVan(stap), stap });
+  return uit('R7', 'Speel een potje', zin, 'Potje tegen ' + stapNaam(stap), Object.assign({ go: 'game', level: merkVan(stap), stap }, proef ? {} : { voorstel: vs }));
 }
 function doeActie(a) {
   if (a.go === 'rondje' || a.go === 'oefening') startDrill(a.kind);
   else if (a.go === 'game') {
     /* een kaart die alleen een merk noemt, speelt op de stap van dat merk */
     const stap = a.stap || MERK_STAP[a.level], b = leesPotje(stap);
-    if (b && b.kapot) startGameFlow(); else startGame(stap, b || undefined);
+    if (b && b.kapot) startGameFlow(); else startGame(stap, b || undefined, a.voorstel);
   }
   else if (a.go === 'samen') openSamen(a.gameId);
   else if (a.go === 'uitdagingJa') uitdagingJa(a.gameId);
@@ -5200,7 +5203,7 @@ function renderVerder() {
   const rj = leesRondjes(), alle = leesSamenAlles();
   const v = vriendItems(alle);
   const r = nextStep(P, { now: Date.now(), rondjes: Object.keys(rj).length ? rj : null,
-    samen: v.samen, uitnodiging: uitnodigingOpKaart(), moment: null });
+    samen: v.samen, uitnodiging: uitnodigingOpKaart(), moment: null, opent: openStap(stapVoorstel(P, stadium(P))) });
   /* de minuten op de kaart lopen met de klok mee, en na de tien minuten is de uitnodiging weg, ook zonder netwerk */
   clearTimeout(uitnodigingKlok);
   if (uitnodigingWacht) uitnodigingKlok = setTimeout(thuisVerversen, ((INVITE_TTL - (Date.now() - +uitnodigingWacht.inv.ts)) % 60000) + 50);
@@ -6853,8 +6856,8 @@ function stapZin(stap) {
   return MERK_STAP[merk] === stap ? MERK_ZIN[merk] :
     merk === 1 ? 'Sterker dan Slaapkop Turbo. Turbo is nog sterker.' : 'Sterker dan Turbo. Super Turbo is nog sterker.';
 }
-/* De stap die op dit apparaat het laatst begon, met het voorstel van toen: buiten het profiel en nooit gesynct. Wat niet
-   te lezen is, telt niet. */
+/* De stap die op dit apparaat het laatst begon, met het voorstel dat het kind het laatst zag: in dit venster, of op een
+   kaart op Thuis die het noemde. Buiten het profiel en nooit gesynct; wat niet te lezen is, telt niet. */
 const STAP_KEY = 'schaakheld-stap';
 function leesStapKeuze() {
   let d;
@@ -6862,22 +6865,28 @@ function leesStapKeuze() {
   const isStap = x => Number.isInteger(x) && x >= 1 && x <= TURBO_STAPPEN.length;
   return d && isStap(d.stap) && isStap(d.voorstel) ? d : null;
 }
-/* een ander voorstel dan toen gaat voor de stap van toen: dan heeft het kind iets nieuws verdiend */
+/* een ander voorstel dan het kind zag, gaat voor de stap van toen: dan heeft het kind iets nieuws verdiend */
 function openStap(voorstel) {
   const d = leesStapKeuze();
   return d && d.voorstel === voorstel ? d.stap : voorstel;
 }
+/* een begin dat geen voorstel liet zien (Revanche, Verder, een kaart die om een merk vraagt), houdt het voorstel dat er
+   al stond, zodat een nieuw voorstel dat het kind nog niet zag, de volgende keer in het venster staat */
+function bewaarStapKeuze(stap, getoond) {
+  const d = leesStapKeuze();
+  opslag(STAP_KEY, JSON.stringify({ stap, voorstel: getoond || (d ? d.voorstel : stapVoorstel(P, stadium(P))) }));
+}
 function startGameFlow() {
   const gelezen = leesPotjes(), alle = gelezen || {}, n = TURBO_STAPPEN.length;
-  /* wat niet te lezen is, met de naam van de stap als die er is */
-  const kapotte = gelezen ? Object.keys(gelezen).filter(k => gelezen[k].kapot) : ['?'];
-  const kapot = [...new Set(kapotte.map(k => stapVanSleutel(k) ? 'potje tegen ' + stapNaam(stapVanSleutel(k)) : 'oude potje'))]
-    .map(w => '<p>Je ' + w + ' kan ik niet meer openen. Een nieuw potje haalt het weg.</p>').join('');
   const bewaardOp = s => { const b = alle[sterkteSleutel(s)]; return b && !b.kapot ? b : null; };
-  const lopend = Object.keys(alle).map(k => alle[k]).filter(b => !b.kapot).sort((x, y) => x.stap - y.stap);
+  /* een nieuw potje haalt weg wat op zijn stap niet te lezen is, en alles als niets te lezen is: daar zegt de stap het */
+  const kapotOp = s => !gelezen || !!(alle[sterkteSleutel(s)] && alle[sterkteSleutel(s)].kapot);
+  /* hoogstens drie knopjes, voor de potjes die het laatst gespeeld zijn; de schuif bereikt de andere */
+  const lopend = Object.keys(alle).map(k => alle[k]).filter(b => !b.kapot).sort((x, y) => (+y.r.updated || 0) - (+x.r.updated || 0))
+    .slice(0, 3).sort((x, y) => x.stap - y.stap);
   const voorstel = stapVoorstel(P, stadium(P));
   let stap = openStap(voorstel);
-  showModal('<div class="m-emoji kies-emoji" id="kiesEmoji"></div><h2 class="kies-kop">Tegen wie speel je?</h2>' + kapot +
+  showModal('<div class="m-emoji kies-emoji" id="kiesEmoji"></div><h2 class="kies-kop">Tegen wie speel je?</h2>' +
     '<div class="kies-stap"><b class="kies-naam" id="kiesNaam"></b><p class="kies-zin" id="kiesZin"></p><p class="kies-past" id="kiesPast"></p></div>' +
     '<div class="kies-rij"><button class="kies-knop" id="kiesMin" aria-label="Zwakker">−</button>' +
     '<input type="range" class="kies-schuif" id="kiesSchuif" min="1" max="' + n + '" step="1" value="' + stap + '" aria-label="Hoe sterk is Turbo?">' +
@@ -6895,7 +6904,7 @@ function startGameFlow() {
         const b = bewaardOp(stap);
         $('kiesEmoji').textContent = TURBO_NAMES[merkVan(stap)].split(' ')[0];
         $('kiesNaam').textContent = stapNaam(stap);
-        $('kiesZin').textContent = stapZin(stap);
+        $('kiesZin').textContent = kapotOp(stap) ? 'Je potje hier kan ik niet meer openen. Een nieuw potje haalt het weg.' : stapZin(stap);
         $('kiesPast').textContent = stap === voorstel ? 'Deze past nu bij jou.' : '';
         $('kiesMin').disabled = stap <= 1;
         $('kiesPlus').disabled = stap >= n;
@@ -6906,15 +6915,14 @@ function startGameFlow() {
       $('kiesPlus').addEventListener('click', () => zet(stap + 1));
       document.querySelectorAll('.kies-merk').forEach(k => k.addEventListener('click', () => zet(MERK_STAP[+k.dataset.lvl])));
       document.querySelectorAll('.kies-potje').forEach(k => k.addEventListener('click', () => zet(+k.dataset.stap)));
-      $('kiesGo').addEventListener('click', () => { closeModal(); startGame(stap, bewaardOp(stap) || undefined); });
+      $('kiesGo').addEventListener('click', () => { closeModal(); startGame(stap, bewaardOp(stap) || undefined, voorstel); });
       zet(stap);
     }, true);
 }
 
-function startGame(stap, bewaard) {
+function startGame(stap, bewaard, getoond) {
   gezien();
-  /* de schuif opent de volgende keer op deze stap, zolang het voorstel van nu blijft */
-  opslag(STAP_KEY, JSON.stringify({ stap, voorstel: stapVoorstel(P, stadium(P)) }));
+  bewaarStapKeuze(stap, getoond);
   /* de stap van het potje heet in de sessie sterkte: session.stap is de teller waarmee later() de timers van een eerdere
      taak laat vallen */
   session = { kind: 'game', S: bewaard ? bewaard.S : newGame(), sterkte: stap, level: merkVan(stap), tips: bewaard ? bewaard.r.tips : 3, over: false,

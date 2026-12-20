@@ -50,10 +50,11 @@ het terug, ook na het sluiten van de app.
   11 Turbo en stap 21 Super Turbo; een stap ertussen heet naar die drie,
   zoals "Turbo +3" voor stap 14. In "Tegen wie speel je?" kies je de stap
   met een schuif, met min en plus, met de drie namen eronder of met het
-  knopje van een potje dat al loopt; de knop eronder begint op die stap of
-  gaat verder met het potje dat er staat. De schuif opent op de stap waar je
-  het laatst begon, of op de stap die nu bij je past als die sindsdien
-  veranderde: een stap boven de hoogste stap waarop je twee keer won.
+  knopje van een van de drie potjes die je het laatst speelde; de knop
+  eronder begint op die stap of gaat verder met het potje dat er staat. De
+  schuif opent op de stap waar je het laatst begon, of op de stap die nu bij
+  je past als je die nog niet zag: een stap boven de hoogste stap waarop je
+  twee keer won.
   Vanaf stap 6 opent Turbo uit een klein openingsboek; Super Turbo
   rekent het diepst. Hulp onder het bord: de Speurbril (drie keer per
   potje lichten alle aangevallen stukken op), de Denkwolk (een droomkopie

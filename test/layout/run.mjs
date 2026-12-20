@@ -1972,20 +1972,23 @@ for (const [W, H] of [[360, 640], [375, 553], [375, 647]]) {
       await foto('spelen-stap10-${W}x${H}');` });
 }
 
-/* "Tegen wie speel je?" met drie potjes bezig, met de langste namen en zetten van twee cijfers. Elk doel heel in beeld
+/* "Tegen wie speel je?" met drie potjes bezig, met de langste namen en zetten van twee cijfers, en op stap 14 een potje dat
+   niet te lezen is, waarvan de stap het in zijn zin zegt. Elk doel heel in beeld
    en 44 bij 44, bij elke stap de naam op één regel en de zin in zijn ruimte, en de schuif op dezelfde plek; slepen
    zoals een vinger: de duim pakken en hem naar de stap brengen. De duim is een doel van 44 breed, en zijn midden loopt
    van 22 px na het begin van de schuif tot 22 px voor het eind; landt een sleep ernaast, dan is hij ook geen 44 breed. */
 const TWINTIG_Z = ['e2e4', 'e7e5', 'g1f3', 'g8f6', 'f1c4', 'f8c5', 'b1c3', 'b8c6', 'd2d3', 'd7d6',
   'c1g5', 'c8g4', 'h2h3', 'h7h6', 'g5h4', 'g4h5', 'a2a3', 'a7a6', 'b2b4', 'b7b5'];
-const KIES_POTJES = JSON.stringify({ v: 2, games: Object.fromEntries([[9, 1], [10, 1], [20, 2]].map(([stap, merk], i) => ['stap' + stap,
-  { level: merk, stap, moves: TWINTIG_Z, tips: 3, drawAsked: null, started: 1, updated: 1 + i, patXP: 0, herhaalGezegd: null }])) });
+const KIES_POTJES = JSON.stringify({ v: 2, games: Object.assign(Object.fromEntries([[9, 1], [10, 1], [20, 2]].map(([stap, merk], i) => ['stap' + stap,
+  { level: merk, stap, moves: TWINTIG_Z, tips: 3, drawAsked: null, started: 1, updated: 1 + i, patXP: 0, herhaalGezegd: null }])),
+  { stap14: { level: 2, stap: 14, moves: ['e2e4', 'e2e4'], tips: 3, drawAsked: null, started: 1, updated: 0, patXP: 0, herhaalGezegd: null } }) });
+const KAPOT_HIER = 'Je potje hier kan ik niet meer openen. Een nieuw potje haalt het weg.';
 const STAPNAMEN = ['Slaapkop Turbo', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 'Slaapkop Turbo +' + d), 'Turbo',
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 'Turbo +' + d), 'Super Turbo'];
 const SLEEP_NAAR = [21, 1, 11, 5, 16, 20, 2, 14, 10, 12, 3, 19, 7, 17, 9, 4, 13, 18, 6, 15, 8];
 for (const [W, H] of MATEN) {
   const doelen = '[7.8.10] ' + W + 'x' + H + ': het venster "Tegen wie speel je?" met drie potjes scrolt niet, elk doel staat heel in beeld, is te tikken en is 44 bij 44, en de tekst van elke knop past';
-  const tekst = '[7.8.10] ' + W + 'x' + H + ': bij elke stap staat de naam op één regel, past de zin in twee regels, en blijft de schuif op zijn plek';
+  const tekst = '[7.8.10] ' + W + 'x' + H + ': bij elke stap staat de naam op één regel, past de zin in twee regels (ook die over een potje dat niet open kan), en blijft de schuif op zijn plek';
   const slepen = '[7.8.10] ' + W + 'x' + H + ': slepen met de duim van 44 breed landt op de stap onder de vinger, en het venster volgt al tijdens het slepen';
   GEVALLEN.push({ regels: [doelen, tekst, slepen], code: `
       const n1 = ${JSON.stringify(doelen)}, n2 = ${JSON.stringify(tekst)}, n3 = ${JSON.stringify(slepen)}, NAMEN = ${JSON.stringify(STAPNAMEN)};
@@ -2021,7 +2024,7 @@ for (const [W, H] of MATEN) {
           const regels = e => { const z = document.createRange(); z.selectNodeContents(e);
             return new Set([...z.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size; };
           const mr = m.getBoundingClientRect(), nr = naam.getBoundingClientRect(), zr = zin.getBoundingClientRect(), s = document.getElementById('kiesSchuif').getBoundingClientRect();
-          return { stap: +document.getElementById('kiesSchuif').value, naam: naam.textContent, naamRegels: regels(naam),
+          return { stap: +document.getElementById('kiesSchuif').value, naam: naam.textContent, zin: zin.textContent, naamRegels: regels(naam),
             naamHeel: naam.scrollWidth <= naam.clientWidth + 1 && nr.left >= mr.left - 0.5 && nr.right <= mr.right + 0.5,
             zinRegels: regels(zin), zinHeel: zin.scrollHeight <= zin.clientHeight + 1 && zr.left >= mr.left - 0.5 && zr.right <= mr.right + 0.5,
             schuif: { top: s.top, left: s.left, w: s.width, h: s.height } };
@@ -2030,6 +2033,7 @@ for (const [W, H] of MATEN) {
         check(n2, 'testopzet: plus brengt de schuif op stap ' + s + ' (' + t.stap + ')', t.stap === s && t.naam === NAMEN[s - 1]);
         check(n2, 'stap ' + s + ': de naam heel op één regel (' + t.naamRegels + ')', t.naamRegels === 1 && t.naamHeel);
         check(n2, 'stap ' + s + ': de zin heel in hoogstens twee regels (' + t.zinRegels + ')', t.zinRegels >= 1 && t.zinRegels <= 2 && t.zinHeel);
+        if (s === 14) check(n2, 'testopzet: op stap 14 zegt de zin dat het potje niet open kan (' + t.zin + ')', t.zin === ${JSON.stringify(KAPOT_HIER)});
         check(n2, 'stap ' + s + ': de schuif staat waar hij stond', gelijk(eerste, t.schuif));
         if (s === 10) await foto('kiezer-stap10-${W}x${H}');
       }
