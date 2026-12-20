@@ -1542,6 +1542,27 @@ async function orakelFlow5() {
       check('de strook (' + strook5(a) + ')', strook5(a) === 'Goed voorspeld! ' + zin);
     });
   }
+  /* tussen de merken zegt Turbo wat het merk van de stap zegt: op stap 5 als Slaapkop Turbo en op stap 14 als Turbo, dus
+     met het stuk dat hij bedreigt en met "Jij kunt terugpakken." */
+  for (const stap of [5, 14]) {
+    for (const [wat, fen, z, zin] of [['een slag', '6k1/8/8/5n2/3N4/2P5/8/6K1 b - - 0 10', 'f5d4', 'Ik pak je paard op d4 (3 punten). Jij kunt terugpakken.'],
+      ['een nieuwe dreiging', '6k1/r7/8/8/4N3/8/8/6K1 b - - 0 10', 'a7a4', 'Mijn toren op a4 valt je paard op e4 aan.']]) {
+      await regel('[7.7.3] Turbo op stap ' + stap + ', ' + wat + ': "' + zin + '"', async function (check) {
+        const o = maakOpslag();
+        o.setItem(POTJE, JSON.stringify({ v: 2, games: { ['stap' + stap]: { level: merkVan(stap), stap: stap, moves: ['e2e4', 'e7e5'], tips: 3, drawAsked: null,
+          started: 1794700000000, updated: 1794700000000, patXP: 0, herhaalGezegd: null } } }));
+        const a = nieuwKind({ opslag: o });
+        a.ev('setPref("guard", true)');
+        a.tik('verderKaart');
+        await wacht();
+        if (!check('testopzet: het potje op stap ' + stap + ' loopt', a.get('!!session && session.sterkte === ' + stap))) return;
+        const v = vraagOpen5(a, fen, z);
+        tikVeld(a, v.van);
+        await wacht(2000);
+        check('de strook (' + strook5(a) + ')', strook5(a) === 'Goed voorspeld! ' + zin);
+      });
+    }
+  }
   /* na opgeven: kort en zonder oordeel */
   await regel('[5.8] de eindkaart na opgeven: "Je gaf op. Dit potje is klaar."', async function (check) {
     const a = nieuwKind();

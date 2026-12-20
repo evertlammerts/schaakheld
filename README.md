@@ -40,14 +40,16 @@ In een potje staat in de balk wie er in punten voorstaat, als een knopje
 ("♟ Jij +3 ›"); een tik erop laat de geslagen stukken zien.
 
 Alles wat loopt blijft bewaard, na elke halve zet: een potje tegen Turbo
-(één per sterkte), een rondje oefenen (per oefening) en een potje met een
+(één per stap), een rondje oefenen (per oefening) en een potje met een
 ander kind. "‹ Pauze" gaat naar huis zonder iets te vragen; Verder brengt
 het terug, ook na het sluiten van de app.
 
 ## Potjes
 
-- **Tegen Turbo**, op drie sterktes: Slaapkop Turbo, Turbo en Super Turbo.
-  Turbo en Super Turbo openen uit een klein openingsboek; Super Turbo
+- **Tegen Turbo**, op een van 21 stappen. Stap 1 is Slaapkop Turbo, stap
+  11 Turbo en stap 21 Super Turbo; een stap ertussen heet naar die drie,
+  zoals "Turbo +3" voor stap 14. De kiezer begint een potje op stap 1, 11
+  of 21. Vanaf stap 6 opent Turbo uit een klein openingsboek; Super Turbo
   rekent het diepst. Hulp onder het bord: de Speurbril (drie keer per
   potje lichten alle aangevallen stukken op), de Denkwolk (een droomkopie
   van het bord om vrij vooruit te proberen) en Zet terug. Turbo vraagt soms

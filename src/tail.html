@@ -35,7 +35,7 @@ function defaultP() {
     theme: 'munt', badges: {}, day: null, weekSeen: null, wk: {}, log: {}, friends: {}, goalDone: {},
     c: { gamesPlayed: 0, winsL2: 0, winsL3: 0, winsOnline: 0, perfectScans: 0,
       safeCorrect: 0, best3Gold: 0, predictHits: 0, patienceBonus: 0,
-      cloudUsed: 0, drie: 0, pat: {}, pad: {} } };
+      cloudUsed: 0, drie: 0, pat: {}, pad: {}, stap: {} } };
 }
 const COUNTERS = ['xp', 'wins', 'stars', 'c.gamesPlayed', 'c.winsL2', 'c.winsL3',
   'c.winsOnline', 'c.perfectScans', 'c.safeCorrect', 'c.best3Gold',
@@ -304,7 +304,7 @@ function migrateLegacy(o, dev) {
 function viewFromDoc(d) {
   const p = defaultP();
   for (const path in d.cnt) {
-    if (COUNTERS.includes(path) || path.startsWith('c.pat.') || path.startsWith('c.pad.') || path.startsWith('wk.'))
+    if (COUNTERS.includes(path) || path.startsWith('c.pat.') || path.startsWith('c.pad.') || path.startsWith('c.stap.') || path.startsWith('wk.'))
       setPath(p, path, cntSum(d.cnt[path]));
   }
   for (const k in d.set.badges) if (d.set.badges[k]) p.badges[k] = true;
@@ -4782,7 +4782,7 @@ function toonBewaard(gelukt) {
   el.classList.remove('hidden');
   if (session) session.nietBewaard = !gelukt;
 }
-/* Eén potje tegen Turbo per niveau: {v: 2, games: {<niveau>: record}}. Een record van de vorige vorm (v: 1) is
+/* Eén potje tegen Turbo per stap: {v: 2, games: {<sleutel van de stap>: record}}. Een record van de vorige vorm (v: 1) is
    het potje van zijn niveau; het wordt pas in de nieuwe vorm geschreven bij de volgende zet. */
 function potjesRauw() {
   let d;
@@ -4792,7 +4792,7 @@ function potjesRauw() {
   if (d && d.v === 1) { const g = {}, r = Object.assign({}, d); delete r.v; g[d.level] = r; return g; }
   return d && d.v === 2 && d.games && typeof d.games === 'object' && !Array.isArray(d.games) ? Object.assign({}, d.games) : null;
 }
-/* per niveau het potje, of {kapot}; null als er niets te lezen valt */
+/* per sleutel het potje, of {kapot}; null als er niets te lezen valt */
 function leesPotjes() {
   const rauw = potjesRauw();
   if (!rauw) return null;
@@ -4800,11 +4800,11 @@ function leesPotjes() {
   for (const k in rauw) uit[k] = leesRecord(rauw[k], k);
   return uit;
 }
-/* het potje van een niveau, of zonder niveau het potje dat het laatst gespeeld is */
-function leesPotje(level) {
+/* het potje van een stap, of zonder stap het potje dat het laatst gespeeld is */
+function leesPotje(stap) {
   const alle = leesPotjes();
   if (!alle) return { kapot: true };
-  if (level != null) return alle[level] || null;
+  if (stap != null) return alle[sterkteSleutel(stap)] || null;
   const goed = Object.keys(alle).map(k => alle[k]).filter(b => !b.kapot);
   return goed.sort((x, y) => (+y.r.updated || 0) - (+x.r.updated || 0))[0] || null;
 }
@@ -4814,24 +4814,27 @@ function potjeKapot() {
   return !alle || Object.keys(alle).some(k => alle[k].kapot);
 }
 /* Weghalen op de kaart: alleen wat niet te lezen is */
-function wisKapottePotjes(level) {
+function wisKapottePotjes(stap) {
   const alle = leesPotjes(), rauw = potjesRauw();
   if (!alle || !rauw) { opslag(POTJE_KEY, null); return; }
-  for (const k in alle) if (alle[k].kapot && (level == null || String(k) === String(level))) delete rauw[k];
+  for (const k in alle) if (alle[k].kapot && (stap == null || k === sterkteSleutel(stap))) delete rauw[k];
   schrijfPotjes(rauw);
 }
 function schrijfPotjes(games) {
   return opslag(POTJE_KEY, Object.keys(games).length ? JSON.stringify({ v: 2, games }) : null);
 }
-function wisPotje(level) {
+function wisPotje(stap) {
   const rauw = potjesRauw();
   if (!rauw) return;
-  delete rauw[level];
+  delete rauw[sterkteSleutel(stap)];
   schrijfPotjes(rauw);
 }
+const HOE = ['boek', 'toeval', 'zoek'];
 function leesRecord(r, k) {
   try {
-    if (!r || typeof r !== 'object' || !Number.isInteger(r.level) || String(r.level) !== String(k) || !(r.level in TURBO_NAMES) || !Array.isArray(r.moves)) return { kapot: true };
+    /* het niveau van een record is het merk van de stap die zijn sleutel noemt */
+    const stap = stapVanSleutel(k);
+    if (!r || typeof r !== 'object' || !stap || r.level !== merkVan(stap) || !Array.isArray(r.moves)) return { kapot: true };
     const S = newGame();
     for (const z of r.moves) {
       const m = legalMoves(S).find(x => moveKey(x) === z);
@@ -4850,27 +4853,38 @@ function leesRecord(r, k) {
     /* een merk dat niet te lezen is, telt als geteld zonder bedrag: zo telt een potje nooit twee keer; meer dan 999 XP
        geeft geen einde, en zo'n bedrag zou de kaart niet waar maken */
     if (r.geteld !== undefined) r.geteld = { xp: r.geteld && geheel(r.geteld.xp, 0, 999) ? r.geteld.xp : 0 };
-    return { r, S };
+    /* de stap van een potje is die van zijn sleutel, wat er ook in het veld stap staat; hoe dat niet te lezen is, valt
+       weg, nooit het potje */
+    if (r.hoe !== undefined && !(Array.isArray(r.hoe) && r.hoe.length === Math.floor(r.moves.length / 2) &&
+      r.hoe.every(h => h === null || HOE.includes(h)))) delete r.hoe;
+    return { r, S, stap };
   } catch (e) { return { kapot: true }; }
+}
+/* per zet van Turbo die op het bord staat hoe hij hem koos, null als dat niet bekend is; Turbo speelt zwart, dus zijn
+   zetten zijn de oneven halve zetten, en een teruggenomen zet valt er zo ook af */
+function hoeInPotje(S) {
+  const n = Math.floor(S.hist.length / 2), h = (session.hoe || []).slice(0, n);
+  while (h.length < n) h.push(null);
+  return h;
 }
 /* een potje zonder zet is er nog niet: dan staat er ook niets */
 function potjeInhoud() {
   const S = session.cloud ? session.cloud.realS : session.S;
-  const inhoud = { level: session.level, moves: S.hist.map(h => moveKey(h.m)), tips: session.tips,
+  const inhoud = { level: session.level, stap: session.sterkte, moves: S.hist.map(h => moveKey(h.m)), tips: session.tips,
     drawAsked: session.drawAsked == null ? null : session.drawAsked, started: session.started, patXP: session.patXP || 0,
-    herhaalGezegd: session.herhaalGezegd == null ? null : session.herhaalGezegd };
+    herhaalGezegd: session.herhaalGezegd == null ? null : session.herhaalGezegd, hoe: hoeInPotje(S) };
   if (session.geteld) inhoud.geteld = { xp: session.geteld.xp };
   return inhoud;
 }
 function bewaarPotje() {
   if (!session || session.kind !== 'game' || session.online || session.over) return;
   const inhoud = potjeInhoud();
-  if (!inhoud.moves.length) { wisPotje(inhoud.level); session.laatstBewaard = null; $('bewaard').classList.add('hidden'); return; }
+  if (!inhoud.moves.length) { wisPotje(inhoud.stap); session.laatstBewaard = null; $('bewaard').classList.add('hidden'); return; }
   /* wat al zo bewaard staat, hoeft niet nog eens: een mislukte herhaling zou een verlies melden dat er niet is */
   const sleutel = JSON.stringify(inhoud);
   if (sleutel === session.laatstBewaard) { toonBewaard(true); return; }
   const games = potjesRauw() || {};
-  games[inhoud.level] = Object.assign({}, inhoud, { updated: Date.now() });
+  games[sterkteSleutel(inhoud.stap)] = Object.assign({}, inhoud, { updated: Date.now() });
   const gelukt = schrijfPotjes(games);
   if (gelukt) session.laatstBewaard = sleutel;
   toonBewaard(gelukt);
@@ -4936,7 +4950,7 @@ function pauze() {
   let melding = null;
   if (session && session.kind === 'game' && !session.over) {
     bewaarPotje();
-    const eerder = session.nietBewaard ? leesPotje(session.level) : null;
+    const eerder = session.nietBewaard ? leesPotje(session.sterkte) : null;
     melding = !session.S.hist.length ? 'Dit potje was nog niet begonnen.' :
       !session.nietBewaard ? '✔ Bewaard. Je kunt later verder bij zet ' + zetNummer(session.S) + '.' :
       eerder && !eerder.kapot ? POTJE_DEELS_BEWAARD(zetNummer(eerder.S)) : POTJE_NIET_BEWAARD;
@@ -5112,8 +5126,9 @@ function nextStep(P, ctx) {
 function doeActie(a) {
   if (a.go === 'rondje' || a.go === 'oefening') startDrill(a.kind);
   else if (a.go === 'game') {
-    const b = leesPotje(a.level);
-    if (b && b.kapot) startGameFlow(); else startGame(a.level, b || undefined);
+    /* een kaart die alleen een merk noemt, speelt op de stap van dat merk */
+    const stap = a.stap || MERK_STAP[a.level], b = leesPotje(stap);
+    if (b && b.kapot) startGameFlow(); else startGame(stap, b || undefined);
   }
   else if (a.go === 'samen') openSamen(a.gameId);
   else if (a.go === 'uitdagingJa') uitdagingJa(a.gameId);
@@ -5222,14 +5237,14 @@ function renderVerder() {
     setTimeout(() => { if (uitnodigingWacht === w && !session && !modalOpen) showInvite(w.fid, w.inv, true); }, 0);
   }
 }
-/* elk potje tegen Turbo dat bewaard staat, één per niveau, met het laatst gespeelde eerst */
+/* elk potje tegen Turbo dat bewaard staat, één per stap, met het laatst gespeelde eerst */
 function turboItems() {
   const alle = leesPotjes() || {};
   return Object.keys(alle).filter(k => !alle[k].kapot).map(k => {
-    const b = alle[k], n = b.r.moves.length, zet = Math.floor(n / 2) + 1, naam = TURBO_NAMES[+k].replace(/^\S+\s/, '');
-    return { rule: 'R2', title: 'Verder: je potje tegen ' + naam, button: 'Speel verder', wat: 'potje', volgorde: 3, tijd: +b.r.updated || 0, art: TURBO_NAMES[+k].split(' ')[0],
+    const b = alle[k], n = b.r.moves.length, zet = Math.floor(n / 2) + 1, naam = stapNaam(b.stap), merk = merkVan(b.stap);
+    return { rule: 'R2', title: 'Verder: je potje tegen ' + naam, button: 'Speel verder', wat: 'potje', volgorde: 3, tijd: +b.r.updated || 0, art: TURBO_NAMES[merk].split(' ')[0],
       soort: 'potje', text: 'Zet ' + zet + '. ' + (n % 2 === 0 ? 'Jij bent aan zet.' : 'Turbo is aan zet.'), ook: 'je potje tegen ' + naam + ', zet ' + zet,
-      rij: { titel: 'Je potje tegen ' + naam, plek: 'zet ' + zet }, action: { go: 'game', level: +k } };
+      rij: { titel: 'Je potje tegen ' + naam, plek: 'zet ' + zet }, action: { go: 'game', level: merk, stap: b.stap } };
   });
 }
 /* de regel die de rest telt: potjes, dan uitdagingen, dan rondjes; "een" bij één, "je rondje" bij één rondje */
@@ -6777,29 +6792,63 @@ function openingUitslag() {
 }
 /* ---------- game vs Turbo ---------- */
 const TURBO_NAMES = { 1: '😴 Slaapkop Turbo', 2: '🐢 Turbo', 3: '🚀 Super Turbo' };
-
-/* Winst-XP per sterkte; vanaf de derde winst per dag op dezelfde sterkte nog
-   maar een fooi, zodat Slaapkop Turbo verslaan geen XP-fabriek is. */
-const WIN_XP = { 1: 40, 2: 100, 3: 180 };
-const TIRED_XP = 15;
-function gameWinXP(level) {
-  ensureDay();
-  return (P.day.winsByLvl[level] || 0) >= 2 ? TIRED_XP : WIN_XP[level];
+/* Een potje speelt op een stap van 1 tot en met 21. De merken, stap 1, 11 en 21, zijn de niveaus Slaapkop Turbo, Turbo
+   en Super Turbo; wat een niveau leest (de tellers, het weekdoel, de trofeeën, de zinnen), is het merk van de stap. */
+const MERK_STAP = { 1: 1, 2: 11, 3: 21 };
+function stapNaam(stap) {
+  const merk = merkVan(stap), boven = stap - MERK_STAP[merk];
+  return turboNaam(merk) + (boven ? ' +' + boven : '');
+}
+/* in het bewaarde potje en in de winsten van vandaag houden de merken de sleutel van hun niveau */
+function sterkteSleutel(stap) {
+  const merk = merkVan(stap);
+  return MERK_STAP[merk] === stap ? String(merk) : 'stap' + stap;
+}
+function stapVanSleutel(k) {
+  for (let s = 1; s <= TURBO_STAPPEN.length; s++) if (sterkteSleutel(s) === k) return s;
+  return null;
+}
+/* gewonnen op een stap: een stap tussen de merken heeft een eigen teller; een merk is wat wins, c.winsL2 en c.winsL3
+   zeggen, min de stappen erboven tot het volgende merk */
+function winsOp(p, stap) {
+  const per = p.c.stap || {}, tussen = (van, tot) => { let n = 0; for (let s = van; s <= tot; s++) n += +per[s] || 0; return n; };
+  if (stap === 21) return p.c.winsL3;
+  if (stap === 11) return p.c.winsL2 - tussen(12, 20);
+  if (stap === 1) return p.wins - p.c.winsL2 - p.c.winsL3 - tussen(2, 10);
+  return +per[stap] || 0;
 }
 
-/* Eén potje per niveau: een niveau met een potje gaat verder, een niveau zonder begint er een. Nooit een vraag:
-   een nieuw potje op een niveau met een potje komt alleen na het einde, met Revanche. */
+/* Winst-XP per stap: die van het merk op de merken, ertussen op een rechte lijn en afgerond op 5. Vanaf de derde winst
+   van de dag op deze stap of een sterkere nog maar een fooi, zodat Slaapkop Turbo verslaan geen XP-fabriek is; een
+   stap hoger speelt altijd vol uit. */
+const WIN_XP = { 1: 40, 2: 100, 3: 180 };
+const TIRED_XP = 15;
+function stapXP(stap) {
+  const merk = Math.min(merkVan(stap), 2), van = MERK_STAP[merk], tot = MERK_STAP[merk + 1];
+  return Math.round((WIN_XP[merk] + (WIN_XP[merk + 1] - WIN_XP[merk]) * (stap - van) / (tot - van)) / 5) * 5;
+}
+function winstenVandaagVanaf(stap) {
+  ensureDay();
+  let n = 0;
+  for (let s = stap; s <= TURBO_STAPPEN.length; s++) n += +P.day.winsByLvl[sterkteSleutel(s)] || 0;
+  return n;
+}
+function gameWinXP(stap) { return winstenVandaagVanaf(stap) >= 2 ? TIRED_XP : stapXP(stap); }
+
+/* Eén potje per stap: een knop met een potje gaat verder, een knop zonder begint er een. Nooit een vraag: een nieuw
+   potje op een stap met een potje komt alleen na het einde, met Revanche. De drie knoppen zijn de merken. */
 const TURBO_KEUZE = [[1, '😴', 'Slaapkop Turbo', 'Doet soms een dutje. Fijn om mee te beginnen.'], [2, '🐢', 'Turbo', 'Denkt al best goed na.'],
   [3, '🚀', 'Super Turbo', 'Kijkt ver vooruit. Pittig!']];
 function startGameFlow() {
   const gelezen = leesPotjes(), alle = gelezen || {};
-  /* wat niet te lezen is, met de naam van het niveau als die er is */
+  /* wat niet te lezen is, met de naam van de stap als die er is */
   const kapotte = gelezen ? Object.keys(gelezen).filter(k => gelezen[k].kapot) : ['?'];
-  const kapot = [...new Set(kapotte.map(k => k in TURBO_NAMES ? 'potje tegen ' + turboNaam(k) : 'oude potje'))]
+  const kapot = [...new Set(kapotte.map(k => stapVanSleutel(k) ? 'potje tegen ' + stapNaam(stapVanSleutel(k)) : 'oude potje'))]
     .map(w => '<p>Je ' + w + ' kan ik niet meer openen. Een nieuw potje haalt het weg.</p>').join('');
+  const bewaardOp = lvl => { const b = alle[sterkteSleutel(MERK_STAP[lvl])]; return b && !b.kapot ? b : null; };
   showModal('<div class="m-emoji">🐢</div><h2>Tegen wie speel je?</h2>' + kapot + '<div class="m-btns">' +
     TURBO_KEUZE.map(([lvl, emoji, naam, zin]) => {
-      const b = alle[lvl] && !alle[lvl].kapot ? alle[lvl] : null;
+      const b = bewaardOp(lvl);
       return '<button class="btn plain lvl-btn" data-lvl="' + lvl + '"><span class="l-emoji">' + emoji + '</span><span class="l-txt"><b>' + naam + '</b>' +
         (b ? '<span class="l-sub verder-zet">Verder · zet ' + zetNummer(b.S) + '</span></span><span class="go-mini">▶</span>' :
           '<span class="l-sub">' + zin + '</span></span><span class="l-pijl">›</span>') + '</button>';
@@ -6807,22 +6856,24 @@ function startGameFlow() {
       document.querySelectorAll('.lvl-btn').forEach(k => {
         k.addEventListener('click', () => {
           closeModal();
-          const lvl = +k.dataset.lvl, b = alle[lvl] && !alle[lvl].kapot ? alle[lvl] : null;
-          startGame(lvl, b || undefined);
+          const lvl = +k.dataset.lvl;
+          startGame(MERK_STAP[lvl], bewaardOp(lvl) || undefined);
         });
       });
     }, true);
 }
 
-function startGame(level, bewaard) {
+function startGame(stap, bewaard) {
   gezien();
-  session = { kind: 'game', S: bewaard ? bewaard.S : newGame(), level, tips: bewaard ? bewaard.r.tips : 3, over: false,
+  /* de stap van het potje heet in de sessie sterkte: session.stap is de teller waarmee later() de timers van een eerdere
+     taak laat vallen */
+  session = { kind: 'game', S: bewaard ? bewaard.S : newGame(), sterkte: stap, level: merkVan(stap), tips: bewaard ? bewaard.r.tips : 3, over: false,
     pending: null, drawAsked: bewaard ? bewaard.r.drawAsked : null, started: bewaard ? bewaard.r.started : Date.now(),
     patXP: bewaard ? bewaard.r.patXP || 0 : 0, herhaalGezegd: bewaard ? bewaard.r.herhaalGezegd : null,
-    geteld: bewaard ? bewaard.r.geteld || null : null };
+    geteld: bewaard ? bewaard.r.geteld || null : null, hoe: bewaard && bewaard.r.hoe ? bewaard.r.hoe.slice() : [] };
   showScreen('play');
   /* in de balk de naam zonder het plaatje van de niveaukeuze: zo past de naam */
-  $('modeTitle').textContent = TURBO_NAMES[level].replace(/^\S+\s/, '');
+  $('modeTitle').textContent = stapNaam(stap);
   $('roundChip').textContent = '';
   clearBD();
   renderBoard();
@@ -6836,8 +6887,8 @@ function startGame(level, bewaard) {
   renderBoard();
   /* een hervat potje staat al precies zo bewaard; een nieuw potje haalt een oud record weg */
   if (bewaard) { session.laatstBewaard = JSON.stringify(potjeInhoud()); toonBewaard(true); } else {
-    /* een nieuw potje haalt weg wat op dit niveau niet te lezen is (dat zei de kiezer); andere niveaus blijven */
-    if (potjeKapot()) wisKapottePotjes(level);
+    /* een nieuw potje haalt weg wat op deze stap niet te lezen is (dat zei de kiezer); andere stappen blijven */
+    if (potjeKapot()) wisKapottePotjes(stap);
     bewaarPotje();
   }
   if (session.S.turn === 'w') kidTurn(); else { BD.mode = 'off'; turboTurn(); }
@@ -7092,7 +7143,7 @@ function cloudMoveDone() {
 
 function cloudTurbo() {
   if (!session || !session.cloud || session.cloud.over || BD.mode !== 'cloud') return;
-  const m = pickMove(session.S, session.level);
+  const m = turboZet(session.S, session.sterkte);
   if (!m) return;
   BD.mode = 'off';
   say('Dit zou ík hier doen! 🐢 Kijk maar.');
@@ -7452,8 +7503,9 @@ function turboTurn() {
   later(() => {
     if (!session || session.kind !== 'game' || session.over) return;
     bewaarMoment(S);
-    const m = pickMove(S, session.level);
+    const keuze = {}, m = turboZet(S, session.sterkte, undefined, undefined, keuze);
     if (!m) { const st = gameStatus(S); if (st.over) endGame(st); return; }
+    session.turboHoe = keuze.hoe || null;
     if (voorspelVraag(S, m)) { session.laatsteVraag = S.full; askPredict(m); }
     else doTurboMove(m);
   }, 80);
@@ -7560,6 +7612,9 @@ function turboZin(S, m) {
 function doTurboMove(m, na) {
   if (!session || session.kind !== 'game' || !m) return;
   const S = session.S;
+  /* hoe Turbo deze zet koos staat er voor de zet, want het bewaren na de zet neemt het mee */
+  session.hoe = hoeInPotje(S).concat([session.turboHoe || null]);
+  session.turboHoe = null;
   const co = patternCallout(S, m), stukTurbo = NAME_NL[S.board[m.from].toLowerCase()];
   const zin = co || na === 'remise' ? null : turboZin(S, m);
   playMove(m, () => {
@@ -7981,11 +8036,17 @@ function telTurboEinde(st) {
     bump('wins', 1);
     if (session.level === 2) bump('c.winsL2', 1);
     if (session.level === 3) bump('c.winsL3', 1);
+    /* een winst op een merk staat al in de tellers hierboven; een stap ertussen krijgt een eigen teller */
+    if (session.sterkte !== MERK_STAP[session.level]) bump('c.stap.' + session.sterkte, 1);
     ensureDay();
-    xp = gameWinXP(session.level);
-    /* Turbo die moe is, zegt dat in de strook: op de kaart past het niet meer naast het moment en de trofeeën */
-    if (xp === TIRED_XP) moe = 'Ik ben moe van al dat verliezen. Vandaag krijg je voor deze Turbo nog ' + TIRED_XP + ' XP per winst. Probeer een sterkere Turbo!';
-    P.day.winsByLvl[session.level] = (P.day.winsByLvl[session.level] || 0) + 1;
+    xp = gameWinXP(session.sterkte);
+    /* Turbo die moe is, zegt dat in de strook: op de kaart past het niet meer naast het moment en de trofeeën. Een
+       sterkere stap speelt alleen vol uit zolang de sterkste dat doet, want elke stap telt de winsten op de sterkste mee */
+    const sterkerVol = session.sterkte < TURBO_STAPPEN.length && winstenVandaagVanaf(TURBO_STAPPEN.length) < 2;
+    if (xp === TIRED_XP) moe = 'Ik ben moe van al dat verliezen. Vandaag krijg je voor deze Turbo nog ' + TIRED_XP + ' XP per winst.' +
+      (sterkerVol ? ' Probeer een sterkere Turbo!' : '');
+    const dag = sterkteSleutel(session.sterkte);
+    P.day.winsByLvl[dag] = (+P.day.winsByLvl[dag] || 0) + 1;
     bumpWeek('wins' + session.level, 1);
   } else xp = st.result === 'b' ? 15 : 30;
   addXP(xp, st.result === 'w' ? 'Gewonnen! 🏆' : 'Goed gespeeld!');
@@ -7997,7 +8058,7 @@ function endGame(st, stil) {
      of een laat relay-bericht mag geen tweede einde inluiden */
   if (!session || session.kind !== 'game' || session.over) return;
   session.over = true;
-  if (!session.online) wisPotje(session.level);
+  if (!session.online) wisPotje(session.sterkte);
   BD.mode = 'off';
   /* opgeven kan terwijl de voorspelvraag openstaat */
   session.pending = null;
@@ -8067,7 +8128,7 @@ function endGame(st, stil) {
   if (stil) return;
   const xpRegel = eerder ? '<p>Dit potje telde de eerste keer al.' + (eerder.xp ? ' Die ' + eerder.xp + '\u00a0XP heb je nog!' : '') + '</p>' :
     tel ? '<p class="ek-xp">+' + tel.xp + '\u00a0XP</p>' : '<p>Dit potje telt niet mee: het was korter dan tien zetten.</p>';
-  const lvl = session.level, km = sleutelMoment(session.S), mt = momentTekst(km);
+  const stap = session.sterkte, km = sleutelMoment(session.S), mt = momentTekst(km);
   later(() => {
     say((tel && tel.moe) || h);
     toonEindkaart('<div class="ek-turbo">🐢</div><h2>' + h + '</h2><p>' + p + '</p>' +
@@ -8076,7 +8137,7 @@ function endGame(st, stil) {
       xpRegel + '<!--trofeeen-->' +
       '<div class="ek-btns twee"><button class="btn sun" id="mAgain">Revanche! 🔁</button>' +
       '<button class="btn plain" id="mHome">🏠 Naar huis</button></div>', () => {
-        $('mAgain').addEventListener('click', () => startGame(lvl));
+        $('mAgain').addEventListener('click', () => startGame(stap));
         $('mHome').addEventListener('click', goHome);
         if ($('ekMoment')) $('ekMoment').addEventListener('click', () => bekijkMoment(km, mt));
       });

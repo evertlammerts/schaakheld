@@ -62,11 +62,15 @@ README.md voor de spelvormen en de opbouw.
   naam/thema/instellingen/weekdoel met `setPref`, trofeeën met `addBadge`,
   opdrachtresultaten met `logResult(spel, moeilijkheid, ms, sterren)` (de
   vorm-log, 28 dagen) en vrienden met `setFriend(id, f)` (LWW per vriend).
-  Nooit rechtstreeks `P.xp += n` schrijven: dat raakt alleen de weergave en
-  is weg na herladen.
+  Een winst op een andere stap dan 1, 11 of 21 telt ook in
+  `c.stap.<stap>`; de winsten op stap 1, 11 en 21 volgen uit `wins`,
+  `c.winsL2` en `c.winsL3` (`winsOp`). Nooit rechtstreeks `P.xp += n` schrijven: dat raakt alleen
+  de weergave en is weg na herladen.
 - Per apparaat, in `DOC.loc`, nooit samengevoegd: streak, lastLevel,
   lastKind, lastSeen, weekSeen, shownBadges (de trofeeën die dit apparaat
-  al liet zien) en de dag (`P.day`): de winst-XP per sterkte, en `vriend`,
+  al liet zien) en de dag (`P.day`): de winsten van vandaag per stap,
+  onder de sleutels van het bewaarde potje (de derde winst van de dag op
+  een stap of sterker geeft 15 XP), en `vriend`,
   de dagteller voor de XP van een potje met een ander kind. Die telt per
   kind, onder de id van de vriend of onder de naam zolang ze nog geen
   vrienden zijn; worden ze vrienden, dan gaat de telling van vandaag mee
@@ -81,7 +85,11 @@ README.md voor de spelvormen en de opbouw.
   zo ziet het andere apparaat bij de volgende sync dat het gekoppeld is.
   Samenvoegen houdt zo'n 0 vast.
 - Buiten het profiel, per apparaat en nooit gesynct: het bewaarde potje
-  tegen Turbo per sterkte (`schaakheld-potje`), de rondjes in uitvoering
+  tegen Turbo per stap (`schaakheld-potje`: de sleutels "1", "2" en "3"
+  zijn stap 1, 11 en 21, de stappen ertussen "stap2" tot en met "stap20";
+  de sleutel beslist de stap, en een potje dat sinds de stappen bewaard
+  is, draagt ook `stap` en per zet van Turbo hoe hij hem koos, `hoe`), de
+  rondjes in uitvoering
   (`schaakheld-rondjes`), de potjes in een kamer met een ander kind
   (`schaakheld-samen`; wat zo'n potje over een herlading houdt, staat in
   één lijst, `SAMEN_VELDEN`, die bewaren en hervatten allebei aflopen), per
