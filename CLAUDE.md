@@ -223,7 +223,14 @@ README.md voor de spelvormen en de opbouw.
   beeld; de terugknop doet dan wat Klaar doet. Kijken schrijft niets in de
   opslag en laat geen potje lopen. `leesKlaar()` speelt elk potje na: de
   kaart leest de lijst alleen als Ik in beeld komt (`showHomeTab('ik')`),
-  nooit in `renderHome`. Na een
+  nooit in `renderHome`. Bij een stip biedt de strook 👀 Waarom?
+  (`waarom`): de stappen van de les van die zet, uit zijn bewaarde kosten,
+  op het bord van het terugkijken, dus ook zonder sessie en zonder dat het
+  potje verandert; ◀ Terug brengt het terugkijken terug bij dezelfde zet,
+  met dezelfde strook. De knop staat er pas als de strook de zet noemt, dus
+  niet bij het openen. Elke les loopt door
+  `toonLes(S, zetten, les, tekst, uit)`: de les van de eindkaart en Waarom
+  verschillen alleen in het bord `S` en de laatste knop `uit`. Na een
   potje met een ander kind en na een openingsles is Bekijk het bord zoals
   voorheen.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
