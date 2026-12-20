@@ -164,7 +164,23 @@ README.md voor de spelvormen en de opbouw.
   niet nog eens. Een herlading terwijl de kaart er ligt, sluit de kaart en
   neemt Zet terug mee; dat is gewild. Zet terug tijdens en na het potje
   delen `neemTerug`, en alleen `eindActies` bouwt de rij onder het bord na
-  het einde.
+  het einde, behalve bij het terugkijken: dat heeft een eigen rij, zonder
+  Zet terug.
+- Na een potje tegen Turbo is Bekijk het bord terugkijken
+  (`terugkijken(potje, laatste)`): het bord zoals het eindigde, met ◀ en ▶
+  een halve zet terug of verder, ⏭ Stip naar de volgende stip en Uitslag.
+  Het kind stapt op een eigen bord, dus het potje van de sessie verandert
+  er nooit door; Uitslag zet het bord, de strook, de balk en de rij terug
+  zoals ze met de kaart waren, en Zet terug geeft daarna precies wat het
+  zonder terugkijken geeft. In de balk staat dan een grafiek van het
+  verschil in punten na elke halve zet (alleen om naar te kijken, afgekapt
+  op tien), met een stip bij de eerste drie lessen van `rankLessons`. De
+  strook verandert pas bij de eerste stap; de zin van de zet in beeld maakt
+  alleen `kijkStrook`. Een potje zonder kosten heeft geen stippen.
+  `terugkijken` leest geen sessie, zodat het ook een bewaard afgelopen
+  potje uit `leesKlaar()` kan tonen, met een eigen laatste knop. Na een
+  potje met een ander kind en na een openingsles is Bekijk het bord zoals
+  voorheen.
 - Bestaande punten mogen bij een update nooit verloren gaan: nieuwe
   tellerpaden en velden komen erbij, oude blijven staan, en elke verandering
   aan wat bewaard wordt krijgt een migratie en een compat-test (zie Testen).
