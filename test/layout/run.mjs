@@ -29,7 +29,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.3.9', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -93,7 +93,7 @@ const HELPERS = `
     document.getElementById('board').children[(7 - r) * 8 + f].click(); }, a);
   const zet = async (k) => { await veld(k.slice(0, 2)); await veld(k.slice(2, 4)); await page.waitForTimeout(700); };
   const startPotje = async () => { await klik('#spelTurbo', '.mode-card[data-mode="game"]'); await page.waitForTimeout(200);
-    await klik('[data-lvl="1"]'); await page.waitForTimeout(500); };
+    await klik('[data-lvl="1"]'); await klik('#kiesGo'); await page.waitForTimeout(500); };
   const startOefening = async (k) => { await klik('#oefen-' + k, '.mode-card[data-mode="' + k + '"]'); await page.waitForTimeout(1200); };
   /* Turbo vraagt pas bij een zet die ertoe doet, vanaf zijn vijfde zet: in dit
      bewaarde potje speelt wit 5.Pxe5, en Turbo's d6xe5 krijgt de voorspelvraag; het blunderalarm
@@ -2052,6 +2052,102 @@ for (const [W, H] of [[360, 640], [375, 553], [375, 647]]) {
         .map(e => e.textContent.trim().slice(0, 30)));
       check(n, 'geen tekst afgeknipt' + (geknipt.length ? ': ' + geknipt.join(' | ') : ''), geknipt.length === 0);
       await foto('spelen-stap10-${W}x${H}');` });
+}
+
+/* "Tegen wie speel je?" met drie potjes bezig, met de langste namen en zetten van twee cijfers, en op stap 14 een potje dat
+   niet te lezen is, waarvan de stap het in zijn zin zegt. Elk doel heel in beeld
+   en 44 bij 44, bij elke stap de naam op één regel en de zin in zijn ruimte, en de schuif op dezelfde plek; slepen
+   zoals een vinger: de duim pakken en hem naar de stap brengen. De duim is een doel van 44 breed, en zijn midden loopt
+   van 22 px na het begin van de schuif tot 22 px voor het eind; landt een sleep ernaast, dan is hij ook geen 44 breed. */
+const TWINTIG_Z = ['e2e4', 'e7e5', 'g1f3', 'g8f6', 'f1c4', 'f8c5', 'b1c3', 'b8c6', 'd2d3', 'd7d6',
+  'c1g5', 'c8g4', 'h2h3', 'h7h6', 'g5h4', 'g4h5', 'a2a3', 'a7a6', 'b2b4', 'b7b5'];
+const KIES_POTJES = JSON.stringify({ v: 2, games: Object.assign(Object.fromEntries([[9, 1], [10, 1], [20, 2]].map(([stap, merk], i) => ['stap' + stap,
+  { level: merk, stap, moves: TWINTIG_Z, tips: 3, drawAsked: null, started: 1, updated: 1 + i, patXP: 0, herhaalGezegd: null }])),
+  { stap14: { level: 2, stap: 14, moves: ['e2e4', 'e2e4'], tips: 3, drawAsked: null, started: 1, updated: 0, patXP: 0, herhaalGezegd: null } }) });
+const KAPOT_HIER = 'Je potje hier kan ik niet meer openen. Een nieuw potje haalt het weg.';
+const KAPOT_ALLES = 'Wat bewaard was, kan ik niet meer openen. Een nieuw potje haalt het weg.';
+const STAPNAMEN = ['Slaapkop Turbo', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 'Slaapkop Turbo +' + d), 'Turbo',
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 'Turbo +' + d), 'Super Turbo'];
+const SLEEP_NAAR = [21, 1, 11, 5, 16, 20, 2, 14, 10, 12, 3, 19, 7, 17, 9, 4, 13, 18, 6, 15, 8];
+for (const [W, H] of MATEN) {
+  const doelen = '[7.8.10] ' + W + 'x' + H + ': het venster "Tegen wie speel je?" met drie potjes scrolt niet, elk doel staat heel in beeld, is te tikken en is 44 bij 44, en de tekst van elke knop past';
+  const tekst = '[7.8.10] ' + W + 'x' + H + ': bij elke stap staat de naam op één regel, past de zin in twee regels (ook die over een potje dat niet open kan, en die als niets te lezen is), en blijft de schuif op zijn plek';
+  const slepen = '[7.8.10] ' + W + 'x' + H + ': slepen met de duim van 44 breed landt op de stap onder de vinger, en het venster volgt al tijdens het slepen';
+  GEVALLEN.push({ regels: [doelen, tekst, slepen], code: `
+      const n1 = ${JSON.stringify(doelen)}, n2 = ${JSON.stringify(tekst)}, n3 = ${JSON.stringify(slepen)}, NAMEN = ${JSON.stringify(STAPNAMEN)};
+      await vers(${W}, ${H}, { 'schaakheld-potje': ${JSON.stringify(KIES_POTJES)} });
+      await klik('#spelTurbo');
+      await page.waitForTimeout(500);
+      const meet = () => page.evaluate(() => {
+        const o = document.getElementById('overlay'), m = document.getElementById('modalBox');
+        const uit = { scrolt: o.scrollHeight > o.clientHeight + 1, aantal: 0, klein: [], weg: [], geknipt: [] };
+        for (const e of [...m.querySelectorAll('button, input')].filter(e => e.getClientRects().length)) {
+          const r = e.getBoundingClientRect(), naam = e.id || e.textContent.trim().slice(0, 24);
+          uit.aantal++;
+          if (r.width < 43.5 || r.height < 43.5) uit.klein.push(naam + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+          if (e.tagName === 'BUTTON' && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)) uit.geknipt.push(naam);
+          const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (r.top < -0.5 || r.left < -0.5 || r.bottom > innerHeight + 0.5 || r.right > innerWidth + 0.5 || !t || !e.contains(t)) uit.weg.push(naam);
+        }
+        return uit;
+      });
+      const d = await meet();
+      check(n1, 'testopzet: het venster staat open met de drie potjes', d.aantal >= 11 &&
+        await page.evaluate(() => document.querySelectorAll('#modalBox .kies-potje').length === 3));
+      check(n1, 'het venster scrolt niet (' + await page.evaluate(() => document.getElementById('overlay').scrollHeight) + ' in ${H})', !d.scrolt);
+      check(n1, 'elk doel is 44 bij 44' + (d.klein.length ? ': ' + d.klein.join(' | ') : ''), d.klein.length === 0);
+      check(n1, 'elk doel staat heel in beeld en is te tikken' + (d.weg.length ? ': ' + d.weg.join(' | ') : ''), d.weg.length === 0);
+      check(n1, 'de tekst van elke knop past erin' + (d.geknipt.length ? ': ' + d.geknipt.join(' | ') : ''), d.geknipt.length === 0);
+      await foto('kiezer-${W}x${H}');
+      let eerste = null;
+      for (let s = 1; s <= 21; s++) {
+        if (s > 1) await klik('#kiesPlus');
+        const t = await page.evaluate(() => {
+          const naam = document.getElementById('kiesNaam'), zin = document.getElementById('kiesZin'), m = document.getElementById('modalBox');
+          const regels = e => { const z = document.createRange(); z.selectNodeContents(e);
+            return new Set([...z.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size; };
+          const mr = m.getBoundingClientRect(), nr = naam.getBoundingClientRect(), zr = zin.getBoundingClientRect(), s = document.getElementById('kiesSchuif').getBoundingClientRect();
+          return { stap: +document.getElementById('kiesSchuif').value, naam: naam.textContent, zin: zin.textContent, naamRegels: regels(naam),
+            naamHeel: naam.scrollWidth <= naam.clientWidth + 1 && nr.left >= mr.left - 0.5 && nr.right <= mr.right + 0.5,
+            zinRegels: regels(zin), zinHeel: zin.scrollHeight <= zin.clientHeight + 1 && zr.left >= mr.left - 0.5 && zr.right <= mr.right + 0.5,
+            schuif: { top: s.top, left: s.left, w: s.width, h: s.height } };
+        });
+        if (!eerste) eerste = t.schuif;
+        check(n2, 'testopzet: plus brengt de schuif op stap ' + s + ' (' + t.stap + ')', t.stap === s && t.naam === NAMEN[s - 1]);
+        check(n2, 'stap ' + s + ': de naam heel op één regel (' + t.naamRegels + ')', t.naamRegels === 1 && t.naamHeel);
+        check(n2, 'stap ' + s + ': de zin heel in hoogstens twee regels (' + t.zinRegels + ')', t.zinRegels >= 1 && t.zinRegels <= 2 && t.zinHeel);
+        if (s === 14) check(n2, 'testopzet: op stap 14 zegt de zin dat het potje niet open kan (' + t.zin + ')', t.zin === ${JSON.stringify(KAPOT_HIER)});
+        check(n2, 'stap ' + s + ': de schuif staat waar hij stond', gelijk(eerste, t.schuif));
+        if (s === 10) await foto('kiezer-stap10-${W}x${H}');
+      }
+      const na = await meet();
+      check(n1, 'op stap 21 nog steeds: niets scrolt, elk doel heel en 44 bij 44, en elke tekst past', !na.scrolt && na.klein.length === 0 && na.weg.length === 0 &&
+        na.geknipt.length === 0);
+      const duim = 44;
+      for (const doel of ${JSON.stringify(SLEEP_NAAR)}) {
+        const r = await rect('#kiesSchuif'), nu = await page.evaluate(() => +document.getElementById('kiesSchuif').value);
+        const x = s => r.left + duim / 2 + (s - 1) * (r.w - duim) / 20, y = r.top + r.h / 2;
+        await page.mouse.move(x(nu), y);
+        await page.mouse.down();
+        await page.mouse.move(x(doel), y, { steps: 6 });
+        const tijdens = await page.evaluate(() => document.getElementById('kiesNaam').textContent);
+        await page.mouse.up();
+        const k = await page.evaluate(() => ({ stap: +document.getElementById('kiesSchuif').value, naam: document.getElementById('kiesNaam').textContent }));
+        check(n3, 'van stap ' + nu + ' naar ' + doel + ' (' + JSON.stringify(k) + ')', k.stap === doel && k.naam === NAMEN[doel - 1]);
+        check(n3, 'tijdens het slepen naar ' + doel + ' al ' + NAMEN[doel - 1] + ' (' + tijdens + ')', tijdens === NAMEN[doel - 1]);
+      }
+      await vers(${W}, ${H}, { 'schaakheld-potje': 'kapot{' });
+      await klik('#spelTurbo');
+      await page.waitForTimeout(500);
+      const alles = await page.evaluate(() => {
+        const zin = document.getElementById('kiesZin'), m = document.getElementById('modalBox'), z = document.createRange();
+        z.selectNodeContents(zin);
+        const r = zin.getBoundingClientRect(), mr = m.getBoundingClientRect();
+        return { zin: zin.textContent, regels: new Set([...z.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size,
+          heel: zin.scrollHeight <= zin.clientHeight + 1 && r.left >= mr.left - 0.5 && r.right <= mr.right + 0.5 };
+      });
+      check(n2, 'testopzet: als niets te lezen is, zegt de zin dat (' + alles.zin + ')', alles.zin === ${JSON.stringify(KAPOT_ALLES)});
+      check(n2, 'als niets te lezen is: de zin heel in hoogstens twee regels (' + alles.regels + ')', alles.regels >= 1 && alles.regels <= 2 && alles.heel);` });
 }
 
 /* Wat de zetten van het kind kostten, staat alleen in de opslag: een bewaard potje met en zonder kosten ziet er thuis, in
