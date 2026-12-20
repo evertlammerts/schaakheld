@@ -2222,7 +2222,7 @@
     check('en de rangorde laat ze weg', E.rankLessons([{ ply: 0, r: nep(-900, -1000) }, { ply: 2, r: nep(-950, -E.MATE + 2) }]).length === 0);
   });
 
-  regel('[7.2.19] niemand dekt een stuk als het kind na de slag van Turbo niet kan terugslaan met een zet die mag: een stuk dat aan zijn koning vastzit dekt niets, en een lijn door het slaande stuk heen dekt wel', function (check) {
+  regel('[7.2.19] niemand dekt een stuk als het kind na de slag van Turbo niet kan terugslaan met een zet die mag: een stuk dat aan zijn koning vastzit dekt niets, en een lijn door het slaande stuk heen dekt wel; een verdediger heet zo alleen als hij voor de zet had mogen terugslaan', function (check) {
     if (!lesBestaat(check)) return;
     /* Dh2-e5? Lxe5 Lxe5: de loper op b2 slaat terug door c3 heen, dus een ruil van 6 punten, geen onbeschermde dame */
     soortBeide(check, '6k1/8/8/8/1p6/2b5/1B5Q/6K1 w - - 0 1', 'h2e5', [], { kind: 'slag', by: 'loper', sq: 'e5', piece: 'dame', points: 9, verlies: 600, punish: 'c3e5' },
@@ -2235,6 +2235,31 @@
         E.unmakeMove(x.S);
         check(naam + ': maar niemand mag terugslaan', !kanTerug(x));
       });
+    /* Df3? Txf3 Kxf3: alleen de koning slaat terug, en ook dat is dekken */
+    soortBeide(check, '6k1/5r1p/8/8/8/8/P5K1/3Q4 w - - 0 1', 'd1f3', [], { kind: 'slag', by: 'toren', sq: 'f3', piece: 'dame', points: 9, verlies: 400, punish: 'f7f3' },
+      function (x, w, naam) {
+        E.makeMove(x.S, x.m);
+        E.makeMove(x.S, zet(x.S, x.r.lz[0]));
+        const terug = E.legalMoves(x.S).filter(function (y) { return y.to === E.sqFromAlg(w('f3')); });
+        check(naam + ': alleen de koning kan terugslaan', terug.length === 1 && x.S.board[terug[0].from].toLowerCase() === 'k');
+        E.unmakeMove(x.S);
+        E.unmakeMove(x.S);
+      });
+    /* exd3 en passant: dekken is het stuk terugslaan dat sloeg, dus op d3, waar c2 dat kan; een gemaakte uitkomst */
+    for (const zwart of [false, true]) {
+      const w = zwart ? spiegel : zelf, S = E.parseFEN(zwart ? spiegelFen('6k1/8/4n3/8/4p3/8/2PP3P/6K1 w - - 0 1') : '6k1/8/4n3/8/4p3/8/2PP3P/6K1 w - - 0 1');
+      const r = { z: w('d2d4'), b: w('h2h3'), s: 0, e: -200, lz: [w('e4d3'), w('c2d3'), w('e6d4')], lb: [], einde: { z: null, b: null }, d: 4, punten: { verlies: 2, winst: 0, verschil: 2 } };
+      const les = E.lessonKind(S, zet(S, w('d2d4')), r);
+      check((zwart ? 'zwart' : 'wit') + ': de pion die en passant viel, was gedekt op ' + w('d3') + ' (' + JSON.stringify(les) + ')', les.kind === 'verlies');
+    }
+    /* h3? Lxd4: het paard dat d4 lijkt te dekken, zat voor en na de zet vast aan de koning: niemand dekte de loper, ook niet voor h3 */
+    soortBeide(check, '4r1k1/8/5b2/8/3B4/8/4N2P/4K3 w - - 0 1', 'h2h3', [], { kind: 'hang', self: false, defender: null, moved: false, sq: 'd4', piece: 'loper', points: 3, punish: 'f6d4' },
+      function (x, w, naam) {
+        check(naam + ': het paard staat op de lijn naar ' + w('d4'), E.findAttacker(x.S, E.sqFromAlg(w('d4')), x.S.turn) >= 0);
+        check(naam + ': maar niemand mag terugslaan', !kanTerug(x));
+      });
+    /* Le3 laat het paard los en sluit de toren af: voor de zet dekten loper en toren het paard, de loper die wegging is de verdediger */
+    soortBeide(check, '4r1k1/8/8/4N3/5B2/8/8/4R1K1 w - - 0 1', 'f4e3', [], { kind: 'hang', self: false, defender: 'loper', moved: true, sq: 'e5', piece: 'paard', punish: 'e8e5' });
   });
 
   regel('[7.2.20] de truc die wint, met zijn naam en zijn stukken: Turbo slaat later met het stuk van de truc, terwijl dat nog staat, een stuk waar de truc op mikte; bij een penning mag ook een ander stuk het voorste slaan; anders is het een verlies', function (check) {
@@ -2299,12 +2324,20 @@
     /* Pc2 vorkt twee torens; de loper van Turbo slaat die op e3 en het kind slaat daar terug: wie op een doelveld slaat, is niet
        het paard */
     gemaakt('6k1/8/8/2b5/1n6/R3R3/5P1P/6K1 w - - 0 1', 'h2h3', 'g1f1', ['b4c2', 'g1h1', 'c5e3', 'f2e3'], 3, { kind: 'verlies', truc: undefined });
+    /* daarna slaat het paard de pion op e3, niet de toren die daar stond: een doel dat een ander stuk sloeg, is geen doel meer */
+    gemaakt('6k1/8/8/2b5/1n6/R3R3/5P1P/6K1 w - - 0 1', 'h2h3', 'g1f1', ['b4c2', 'g1h1', 'c5e3', 'f2e3', 'c2e3'], 3, { kind: 'verlies', truc: undefined });
+    /* of het paard zet zonder te slaan: een zet die niets slaat, wint nooit een truc */
+    gemaakt('6k1/8/8/2b5/1n6/R3R3/5P1P/6K1 w - - 0 1', 'h2h3', 'g1f1', ['b4c2', 'g1h1', 'c5e3', 'f2e3', 'c2d4'], 3, { kind: 'verlies', truc: undefined });
     /* de loper van de spies gaat eerst naar f7 en slaat dan de toren */
     gemaakt('7k/7b/3K4/8/8/1R6/8/8 w - - 0 1', 'd6e6', 'b3b8', ['h7g8', 'e6e5', 'g8f7', 'e5e4', 'f7b3'], 5, { kind: 'truc', truc: 'spies', stukTurbo: 'loper', doelen: ['koning', 'toren'] });
     /* Lb4 pent het paard, het kind slaat de loper, en daarna slaat de pion het paard: de penning staat dan niet meer */
     gemaakt('5bk1/8/8/8/3p4/P1N5/1P5P/4K3 w - - 0 1', 'h2h3', 'c3e2', ['f8b4', 'a3b4', 'd4c3'], 3, { kind: 'verlies', truc: undefined });
     /* De5 vorkt toren en paard en pent de toren voor de koning; de dame slaat de toren, het doel van allebei: de vork gaat voor */
     gemaakt('6kN/8/8/q7/8/4R3/3N3P/4K3 w - - 0 1', 'h2h3', 'e3e8', ['a5e5', 'h3h4', 'e5e3'], 5, { kind: 'truc', truc: 'vork', stukTurbo: 'dame', doelen: ['toren', 'paard'] });
+    /* Ld5 vorkt dame en paard en spiest de dame voor de toren; de loper slaat de dame: de vork gaat voor de spies */
+    gemaakt('6k1/5b1p/8/8/2Q5/5N2/R6P/6K1 w - - 0 1', 'h2h3', 'c4c8', ['f7d5', 'g1h1', 'd5c4'], 9, { kind: 'truc', truc: 'vork', stukTurbo: 'loper', doelen: ['dame', 'paard'] });
+    /* Ld4 pent het paard voor de koning en zet de toren vrij op het paard; de toren slaat het: de penning gaat voor de aftrekaanval */
+    gemaakt('4r1k1/8/8/4b3/8/4N3/P6P/6K1 w - - 0 1', 'a2a3', 'e3d5', ['e5d4', 'h2h3', 'e8e3'], 3, { kind: 'truc', truc: 'penning', stukTurbo: 'loper', doelen: ['paard', 'koning'] });
     /* een paard en een loper zijn evenveel punten: een paard voor een loper is geen penning, een loper voor een paard geen spies */
     gemaakt('r5k1/8/8/8/4N3/8/4B3/6K1 w - - 0 1', 'g1h1', 'e2d3', ['a8e8', 'h1g1', 'e8e4'], 3, { kind: 'verlies', truc: undefined });
     gemaakt('r5k1/8/8/8/4B3/8/4N3/6K1 w - - 0 1', 'g1h1', 'e2d4', ['a8e8', 'e4f3', 'e8e2'], 3, { kind: 'verlies', truc: undefined });

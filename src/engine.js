@@ -1936,7 +1936,7 @@ function trucWint(S, a, lz) {
     const x = legalMoves(S).find(y => moveKey(y) === lz[i]), q = isCapture(S, x) ? slagVeld(S, x) : -1;
     for (const t of trucs) {
       if (t.stuk < 0) continue;
-      const d = t.doelen.find(y => y.sq === q);
+      const d = q >= 0 ? t.doelen.find(y => y.sq === q) : undefined;
       if (i % 2 === 0) {
         if (d && (x.from === t.stuk || d === t.voor) && !wint) { wint = t; raak = d; }
         if (x.from === t.stuk) t.stuk = x.to;
@@ -2001,8 +2001,17 @@ function lessonKind(S, m, r) {
     if (truc) uit = les('truc', Object.assign(truc, verlies, stuk));
     unmakeMove(S);
     if (hang >= 0) {
-      /* genomen waar het zelf heen ging: geen dekking van dat veld ging weg */
-      const d = hang === m.to ? -1 : findAttacker(S, hang, kid);
+      /* de zet nam alleen dekking weg als het kind voor de zet had mogen terugslaan op dezelfde slag van Turbo; genomen waar
+         het zelf heen ging, nam hij niets weg */
+      let d = -1;
+      if (hang !== m.to) {
+        S.turn = other(kid);
+        makeMove(S, a);
+        const terug = legalMoves(S).filter(x => x.to === a.to);
+        unmakeMove(S);
+        S.turn = kid;
+        d = terug.some(x => x.from === m.from) ? m.from : terug.length ? terug[0].from : -1;
+      }
       return les('hang', Object.assign({ self: hang === m.to, defender: d >= 0 ? NAME_NL[S.board[d].toLowerCase()] : null,
         moved: d >= 0 && d === m.from }, verlies, stuk));
     }
