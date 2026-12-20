@@ -27,7 +27,11 @@ Drie tabs: **Spelen**, **Vrienden** en **Ik**.
   zien, of vier woorden typen op afstand).
 - **Ik** begint met je level: het pad en wat het volgende level vraagt (XP
   en soms een meesterproef). Daarna wat er bewaard staat, je trofeeën, de
-  bordkleuren, je week, je vorm en het Trucenboekje.
+  bordkleuren, je week, je vorm en het Trucenboekje. Onderaan staan je
+  laatste potjes tegen Turbo, hoogstens tien van de laatste dertig dagen,
+  zoals "🏆 Gewonnen · 31 zetten · 14 dec". Een tik kijkt terug op dat
+  potje zoals Bekijk het bord na een potje, zonder Zet terug; Klaar brengt
+  je terug op Ik.
 
 ## Het speelscherm
 
@@ -77,9 +81,10 @@ het terug, ook na het sluiten van de app.
   wat je deed, wat Turbo deed of had kunnen doen, of wat jij had kunnen
   spelen, met aan het eind een tip voor de volgende keer. Met "Bekijk
   het bord" kijk je terug op het potje: met ◀ en ▶ stap je door de zetten,
-  een grafiek in de balk laat zien wie er voor stond, en de drie zetten die
-  het meest kostten hebben een stip (⏭ Stip springt erheen). Na een potje
-  met een ander kind zie je het bord zoals het potje eindigde.
+  een grafiek in de balk laat zien wie er voor stond, en tot drie zetten
+  hebben een stip: de lessen van het potje, de zetten die je het meest
+  kostten (⏭ Stip springt erheen). Een potje zonder les heeft geen stip.
+  Na een potje met een ander kind zie je het bord zoals het potje eindigde.
 - **Met een ander kind**, via een speel-QR of vier woorden. Wie pauzeert,
   herlaadt of even geen netwerk heeft, gaat verder waar het was. Geen
   blunder-alarm en geen hulp: het is een eerlijk potje.
