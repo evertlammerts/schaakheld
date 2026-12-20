@@ -655,31 +655,87 @@ const SUPER_NODES = 100000, SUPER_CAP_MS = 4000;
    he searches a little deeper and mates instead of drawing by fifty moves. */
 const TURBO_BARE_NODES = 12000;
 function bareKing(S, color) { return piecesOf(S, color).length === 1; }
+/* keuze.hoe zegt hoe Turbo zijn zet koos: 'boek', 'toeval' (zomaar getrokken) of
+   'zoek' (vooruitgekeken; ook de zet die Slaapkop Turbo met opzet kiest tussen
+   zijn zetten zomaar) */
+function gekozen(keuze, hoe, m) { if (keuze) keuze.hoe = hoe; return m; }
 
 /* Level 1 (Baby): mostly random. Level 2 (Turbo): book, then depth 2 with a
    margin, so it stays beatable. Level 3 (Super Turbo): book, then the search
    with its node budget. budgetMs only caps level 3 (tests pass a small one). */
-function pickMove(S, level, rng, budgetMs) {
+function pickMove(S, level, rng, budgetMs, keuze) {
   rng = rng || Math.random;
   const legal = legalMoves(S);
   if (legal.length === 0) return null;
   if (level === 1 && rng() < 0.55) {
     /* Baby Turbo: mostly random, but grab a free queen/rook if one is hanging. */
     const scored = rootScores(S, 1);
-    if (scored[0].score - scored[scored.length - 1].score > 600 && rng() < 0.5) return scored[0].m;
-    return legal[Math.floor(rng() * legal.length)];
+    if (scored[0].score - scored[scored.length - 1].score > 600 && rng() < 0.5) return gekozen(keuze, 'zoek', scored[0].m);
+    return gekozen(keuze, 'toeval', legal[Math.floor(rng() * legal.length)]);
   }
   if (level >= 2) {
     const bm = bookMove(S, rng);
-    if (bm) return bm;
+    if (bm) return gekozen(keuze, 'boek', bm);
   }
-  if (level === 3) return think(S, budgetMs || SUPER_CAP_MS, 8, { nodes: SUPER_NODES }).m;
-  if (level === 2 && bareKing(S, other(S.turn))) return think(S, budgetMs || SUPER_CAP_MS, 8, { nodes: TURBO_BARE_NODES }).m;
+  if (level === 3) return gekozen(keuze, 'zoek', think(S, budgetMs || SUPER_CAP_MS, 8, { nodes: SUPER_NODES }).m);
+  if (level === 2 && bareKing(S, other(S.turn))) return gekozen(keuze, 'zoek', think(S, budgetMs || SUPER_CAP_MS, 8, { nodes: TURBO_BARE_NODES }).m);
   const depth = level === 1 ? 1 : 2;
   const margin = level === 1 ? 250 : 80;
   const scored = rootScores(S, depth);
   const top = scored.filter(x => x.score >= scored[0].score - margin);
-  return top[Math.floor(rng() * top.length)].m;
+  return gekozen(keuze, 'zoek', top[Math.floor(rng() * top.length)].m);
+}
+
+/* Turbo's sterkte in 21 stappen. Stap 1, 11 en 21 zijn Slaapkop Turbo, Turbo en
+   Super Turbo van pickMove (niveau), zodat hun zetten blijven zoals ze waren. Een
+   stap ertussen doet met kans dut een zet zomaar, speelt met boek uit het
+   openingsboek, en kiest dan zomaar uit de zetten binnen marge van de beste na
+   diepte halve zetten, of speelt de beste na knopen posities. */
+const TURBO_STAPPEN = [
+  { niveau: 1 },
+  { dut: 0.35, diepte: 1, marge: 250 },
+  { dut: 0.15, diepte: 1, marge: 250 },
+  { diepte: 1, marge: 250 },
+  { diepte: 1, marge: 60 },
+  { dut: 0.30, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.22, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.15, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.08, boek: true, diepte: 2, marge: 80 },
+  { dut: 0.04, boek: true, diepte: 2, marge: 80 },
+  { niveau: 2 },
+  { boek: true, diepte: 2, marge: 40 },
+  { boek: true, diepte: 2, marge: 20 },
+  { boek: true, diepte: 2, marge: 0 },
+  { boek: true, knopen: 1500 },
+  { boek: true, knopen: 3000 },
+  { boek: true, knopen: 5000 },
+  { boek: true, knopen: 10000 },
+  { boek: true, knopen: 30000 },
+  { boek: true, knopen: 55000 },
+  { niveau: 3 }
+];
+/* het merk van een stap is de sterkte van nu waar hij bij hoort: 1 Slaapkop Turbo, 2 Turbo, 3 Super Turbo */
+function merkVan(stap) { return stap >= 21 ? 3 : stap >= 11 ? 2 : 1; }
+
+function turboZet(S, stap, rng, budgetMs, keuze) {
+  const st = TURBO_STAPPEN[stap - 1];
+  if (st.niveau) return pickMove(S, st.niveau, rng, budgetMs, keuze);
+  rng = rng || Math.random;
+  const legal = legalMoves(S);
+  if (legal.length === 0) return null;
+  /* een zet zomaar laat een kale koning ontsnappen, dus daar zoekt elke stap eerst */
+  if (bareKing(S, other(S.turn))) {
+    return gekozen(keuze, 'zoek', think(S, budgetMs || SUPER_CAP_MS, 8, { nodes: Math.max(st.knopen || 0, TURBO_BARE_NODES) }).m);
+  }
+  if (st.dut && rng() < st.dut) return gekozen(keuze, 'toeval', legal[Math.floor(rng() * legal.length)]);
+  if (st.boek) {
+    const bm = bookMove(S, rng);
+    if (bm) return gekozen(keuze, 'boek', bm);
+  }
+  if (st.knopen) return gekozen(keuze, 'zoek', think(S, budgetMs || SUPER_CAP_MS, 8, { nodes: st.knopen }).m);
+  const scored = rootScores(S, st.diepte);
+  const top = scored.filter(x => x.score >= scored[0].score - st.marge);
+  return gekozen(keuze, 'zoek', top[Math.floor(rng() * top.length)].m);
 }
 
 /* The loss of the mover's move x by the alarm's measure: MATE when the
@@ -1804,6 +1860,7 @@ if (typeof module !== 'undefined') {
   module.exports = { START_FEN, VAL, MATE, GLYPH, NAME_NL, parseFEN, toFEN, newGame, alg, sqFromAlg,
     colorOf, isWhitePiece, other, attacked, pseudoMoves, legalMoves, makeMove, unmakeMove,
     inCheck, isCapture, perft, material, evalWhite, search, rootScores, forcedMaterial, pickMove,
+    TURBO_STAPPEN, merkVan, turboZet, TURBO_BARE_NODES,
     blunderCheck, gameStatus, gameEnd, randomPosition, piecesOf, attackedPieces, captureTargets,
     freePieces, freePiecesEx, seeSquare, pieceAttacksSq, findAttacker, genScanTask,
     genSafeTask, genBest3, moveNameNL, forkTargets, raysPinSkewer, discoveredFrom,
