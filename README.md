@@ -96,10 +96,10 @@ het terug, ook na het sluiten van de app.
 
 ## Oefenen
 
-Vijf oefeningen, elk vijf opdrachten per rondje. Een fout krijgt altijd
+Zes oefeningen, elk vijf opdrachten per rondje. Een fout krijgt altijd
 uitleg: wie valt aan, wie verdedigt, en waarom een ruil wel of niet gunstig
-is. In de Trucendoos en Koning ontsnapt speelt Turbo na een foute zet zijn
-echte antwoord, en de zin zegt wat het bord dan laat zien.
+is. In de Trucendoos, Koning ontsnapt en Herkansing speelt Turbo na een
+foute zet zijn echte antwoord, en de zin zegt wat het bord dan laat zien.
 
 - **Speurogen.** Tik alle aangevallen stukken aan, alles wat je kunt
   slaan, alle velden waar een stuk heen kan, het stuk dat je met winst
@@ -117,6 +117,12 @@ echte antwoord, en de zin zegt wat het bord dan laat zien.
   centrum, ontwikkeling, koningsveiligheid en tempo, met een engine-check.
   Drie openingspaden (Italiaans, Londen, en een antwoord op 1.e4 met
   zwart) vertellen per zet waarom.
+- **Herkansing.** De stellingen van je duurste zetten uit potjes tegen
+  Turbo komen terug: de gele pijl is de zet uit je potje, en jij zoekt een
+  betere. Goed is de beste zet, of een zet die minder dan een pion kost; dat
+  meet Turbo als je je zet doet. Opent vanaf vijf stellingen. Een stelling
+  die je de eerste keer zonder hint vindt, komt na een dag terug, dan na
+  drie dagen, en na de derde keer is ze klaar; anders morgen opnieuw.
 
 De opdrachten van de Trucendoos, Red je stuk en Koning ontsnapt komen uit
 voorraden die vooraf met de engine gezocht en dieper nagerekend zijn. In

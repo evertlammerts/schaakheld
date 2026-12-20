@@ -175,6 +175,37 @@ async function orakelTwee() {
     }
   });
 
+  await regel('[7.16.13] een opdracht van Herkansing gaat mee met het profiel naar het andere apparaat, zoals de andere oefeningen; de voorraad blijft op het apparaat', async function (check) {
+    zetDatum('2026-12-20T10:00:00');
+    /* vijf rustige stellingen, wit aan zet, met als beste zet de eerste andere zet */
+    const rustig = rustigePartij(10), S = newGame(), stock = [];
+    for (let i = 0; i < 10; i++) {
+      if (i % 2 === 0) stock.push({ fen: positionKey(S), zet: rustig[i], best: legalMoves(S).map(moveKey).filter(function (k) { return k !== rustig[i]; })[0], punten: 2, fase: 1, dag: '2026-12-20' });
+      makeMove(S, legalMoves(S).find(function (m) { return moveKey(m) === rustig[i]; }));
+    }
+    const tel = maakApparaat('Mees');
+    tel.ev('setPref("predict", false); setPref("guard", false)');
+    const tab = await tweedeApparaat(tel);
+    tel.opslag.setItem('schaakheld-herkansing', JSON.stringify({ v: 1, stellingen: stock }));
+    const a = herlaad(tel);
+    await wacht();
+    naarSpelen(a);
+    a.tik('oefen-eigen');
+    await wacht();
+    check('testopzet: de eerste opdracht van Herkansing', a.get('!!session && session.kind === "eigen" && positionKey(session.S)') === stock[0].fen);
+    zet(a, stock[0].best);
+    await wacht(8000);
+    check('testopzet: goed, drie sterren', a.get('session.earned') === 3);
+    const voorraad = a.opslag.getItem('schaakheld-herkansing');
+    for (const x of [a, tab, a]) { await x.ev('syncNow()'); await wacht(); }
+    const log = a.get('JSON.stringify(P.log.eigen || null)');
+    check('de telefoon houdt de regel van Herkansing (' + log + ')', !!JSON.parse(log) && Object.keys(JSON.parse(log)).length === 1);
+    check('de iPad heeft dezelfde regel in de vorm-log (' + tab.get('JSON.stringify(P.log.eigen || null)') + ')', tab.get('JSON.stringify(P.log.eigen || null)') === log);
+    check('en de opdracht in de week, de sterren en de XP', tab.get('wkGet(curWeek(), "opdr")') === 1 && tab.get('P.stars') === 3 && tab.get('P.xp') === a.get('P.xp'));
+    check('de iPad heeft geen voorraad', tab.opslag.getItem('schaakheld-herkansing') === null && tab.get('leesHerkansing().length') === 0);
+    check('op de telefoon staat de voorraad zoals na het antwoord', a.opslag.getItem('schaakheld-herkansing') === voorraad);
+  });
+
   /* ================= [4.x] samen spelen en vrienden ================= */
 
   /* niets anders haalt het bewaarde potje tegen Turbo weg, ook niet

@@ -274,6 +274,11 @@
   .mode-card.row .mc-sub { font-size: var(--fs-cap); }
   .mc-king { background: var(--coral-soft); }
   .mc-open { background: #E7F6EE; }
+  .mc-eigen { background: var(--cloud-soft); }
+  .mode-card:disabled { cursor: default; }
+  .mode-card:disabled:active { transform: none; }
+  .mode-card:disabled .mc-emoji, .mode-card:disabled .mc-title { opacity: .55; }
+  .mode-grid.drills .mode-card:disabled::after { content: none; }
   .note { font-size: 12.5px; color: var(--ink-soft); line-height: 1.4; margin-top: 8px; }
   .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
   #view-vrienden .m-btns { display: flex; flex-direction: column; gap: 10px; }
@@ -1029,6 +1034,11 @@
           <span class="mc-emoji">📖</span>
           <span class="mc-txt"><span class="mc-title">Openingsschool</span>
           <span class="mc-sub">Leer hoe een partij goed begint: centrum, stukken, koning.</span></span>
+        </button>
+        <button id="oefen-eigen" class="mode-card mc-eigen row" data-mode="eigen">
+          <span class="mc-emoji">🪃</span>
+          <span class="mc-txt"><span class="mc-title">Herkansing</span>
+          <span class="mc-sub" id="eigenZin"></span></span>
         </button>
       </div>
     </div>

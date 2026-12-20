@@ -4141,6 +4141,73 @@ async function orakelFlow() {
     check('leeg: geen voorraad meer', a.opslag.getItem(VOORRAAD) === null);
   });
 
+  /* ================= [7.16.12] compat: de resultaten van Herkansing in het profiel ================= */
+
+  /* een profiel van vandaag zoals het bewaard staat, met resultaten van twee oefeningen en weektellers; eigen: met twee
+     resultaten van Herkansing en een topronde erbij */
+  const profiel16 = function (dev, eigen) {
+    const nu = Date.now(), W = curWeek(), cnt = { xp: {}, stars: {}, 'c.drie': {} }, log = { scan: {}, trucs: {} };
+    cnt.xp[dev] = 60; cnt.stars[dev] = 40; cnt['c.drie'][dev] = 4;
+    cnt['wk.' + W + '.opdr'] = {}; cnt['wk.' + W + '.opdr'][dev] = 7;
+    cnt['wk.' + W + '.top.scan'] = {}; cnt['wk.' + W + '.top.scan'][dev] = 1;
+    log.scan[dev.slice(0, 6) + 'a1'] = [nu - 3600000, 0.5, 21000, 3];
+    log.trucs[dev.slice(0, 6) + 'b2'] = [nu - 7200000, 0.6, 30000, 2];
+    const d = { v: 2, epoch: 0, cnt: cnt, set: { badges: { potje: true } }, lww: { name: { v: 'Mees', t: 1 }, theme: { v: 'oceaan', t: 2 } }, max: { best: 0, goal: {} },
+      log: log, friends: {}, loc: { streak: 0, lastLevel: 0, day: null, weekSeen: W, shownBadges: ['potje'], lastKind: 'scan', lastSeen: '2026-12-20', geteld: {} } };
+    if (eigen) {
+      d.log.eigen = {};
+      d.log.eigen[dev.slice(0, 6) + 'e1'] = [nu - 600000, 0.5, 40000, 3];
+      d.log.eigen[dev.slice(0, 6) + 'e2'] = [nu - 300000, 0.5, 52000, 1];
+      d.cnt['wk.' + W + '.top.eigen'] = {}; d.cnt['wk.' + W + '.top.eigen'][dev] = 1;
+      d.loc.lastKind = 'eigen';
+    }
+    return d;
+  };
+  /* de plekken waar twee profielen verschillen, tot twee lagen diep */
+  const verschil16 = function (x, y) {
+    const uit = [];
+    for (const k of Object.keys(Object.assign({}, x, y))) {
+      const a = x && x[k], b = y && y[k];
+      if (vastJSON(a) === vastJSON(b)) continue;
+      if (a && b && typeof a === 'object' && typeof b === 'object') {
+        for (const j of Object.keys(Object.assign({}, a, b))) if (vastJSON(a[j]) !== vastJSON(b[j])) uit.push(k + '.' + j + ': ' + JSON.stringify(a[j]) + ' / ' + JSON.stringify(b[j]));
+      } else uit.push(k);
+    }
+    return uit.join(', ');
+  };
+  await regel('[7.16.12] compat: een profiel van vandaag laadt op deze versie en verandert niet, ook niet na bewaren en laden', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const doc = profiel16('tel001apparaat', false), o = maakOpslag();
+    o.setItem('schaakheld1', JSON.stringify(doc));
+    const a = maakApparaat(null, { opslag: o });
+    a.ev('saveP()');
+    check('na laden en bewaren letter voor letter hetzelfde profiel (' + verschil16(opgeslagen(a, 'schaakheld1'), doc) + ')', vastJSON(opgeslagen(a, 'schaakheld1')) === vastJSON(doc));
+    const b = herlaad(a);
+    b.ev('saveP()');
+    check('ook na een herlading', vastJSON(opgeslagen(b, 'schaakheld1')) === vastJSON(doc));
+    check('de weergave: XP, sterren, de vorm-log en de weektellers', b.get('P.xp') === 60 && b.get('P.stars') === 40 && b.get('Object.keys(P.log).sort().join()') === 'scan,trucs' &&
+      b.get('wkGet(curWeek(), "opdr")') === 7 && b.get('wkGet(curWeek(), "top.scan")') === 1);
+  });
+  await regel('[7.16.12] compat: een profiel met resultaten van Herkansing laadt, gaat door bewaren en laden, en blijft na samenvoegen met een profiel zonder', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const met = profiel16('tel001apparaat', true), zonder = profiel16('ipad02apparaat', false), o = maakOpslag();
+    o.setItem('schaakheld1', JSON.stringify(met));
+    const a = maakApparaat(null, { opslag: o });
+    check('geladen: de vorm-log van Herkansing, de topronde en het laatst gedaan', vastJSON(JSON.parse(a.get('JSON.stringify(P.log.eigen)'))) === vastJSON(met.log.eigen) &&
+      a.get('wkGet(curWeek(), "top.eigen")') === 1 && a.get('P.lastKind') === 'eigen');
+    a.ev('saveP()');
+    check('bewaard letter voor letter (' + verschil16(opgeslagen(a, 'schaakheld1'), met) + ')', vastJSON(opgeslagen(a, 'schaakheld1')) === vastJSON(met));
+    const b = herlaad(a);
+    check('na een herlading', vastJSON(JSON.parse(b.get('JSON.stringify(P.log.eigen)'))) === vastJSON(met.log.eigen) && b.get('P.lastKind') === 'eigen');
+    for (const [wat, d] of [['met en zonder', mergeDoc(normDoc(met), normDoc(zonder))], ['zonder en met', mergeDoc(normDoc(zonder), normDoc(met))]]) {
+      check('samengevoegd ' + wat + ': Herkansing blijft, en van beide de andere resultaten', vastJSON(d.log.eigen) === vastJSON(met.log.eigen) &&
+        Object.keys(d.log.scan).length === 2 && Object.keys(d.log.trucs).length === 2 && viewFromDoc(d).wk[curWeek()].top.eigen === 1);
+    }
+    await b.ev('applyRemoteDoc(' + JSON.stringify(zonder) + ')');
+    check('na een profiel van een ander apparaat zonder Herkansing staat hij er nog', vastJSON(JSON.parse(b.get('JSON.stringify(P.log.eigen)'))) === vastJSON(met.log.eigen) &&
+      b.get('Object.keys(P.log.scan).length') === 2 && b.get('P.xp') === 120);
+  });
+
   /* ================= [2.x] het speelscherm: bord, strook en uitleg ================= */
 
   await regel('[2.3] ⋯ houdt Remise aanbieden, Opgeven en de Puntenwijzer; de hulpjes staan onder het bord', async function (check) {

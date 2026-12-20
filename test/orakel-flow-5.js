@@ -2833,5 +2833,426 @@ async function orakelFlow5() {
       check('de waarschuwing (' + t + ')', t === 'Kijk uit, een PENNING! 📌 Achter het paard staat de dame. Wat doe je hiertegen? 🐢');
     } finally { pickMove = echt; }
   });
+
+  /* ================= [7.16.x] Herkansing: de stellingen van je eigen lastige zetten als opdracht ================= */
+
+  for (const n of [0, 2, 4]) {
+    await regel('[7.16.1] met ' + n + ' stellingen in de voorraad staat Herkansing onder Oefenen met hoeveel er al zijn, en een tik start niets', async function (check) {
+      zetDatum(KLOK16);
+      const a = nieuwKind({ opslag: n ? opslag16(rustige16(n)) : maakOpslag() }), kaart = norm5(tekstVan(a, 'oefen-eigen'));
+      check('de kaart staat in beeld met 🪃 Herkansing (' + kaart + ')', zichtbaar(a, 'oefen-eigen') && kaart.indexOf('🪃') >= 0 && kaart.indexOf('Herkansing') >= 0);
+      check('de zin met ' + n + ' van 5', kaart.indexOf('Je lastige zetten uit potjes tegen Turbo worden hier opdrachten (' + n + ' van 5).') >= 0);
+      check('de kaart staat dicht', a.el('oefen-eigen').disabled === true);
+      a.tik('oefen-eigen');
+      await wacht();
+      check('niets begonnen: nog thuis, geen opdracht, geen rondje', opThuis(a) && !a.get('!!session') && !rondje16(a));
+      a.ev('startDrill("eigen")');
+      await wacht();
+      check('ook wat achter de kaart zit, begint niets', opThuis(a) && !a.get('!!session') && !rondje16(a));
+    });
+  }
+  await regel('[7.16.1] vanaf vijf stellingen start een tik op Herkansing een rondje van vijf; de kaart staat als laatste onder Oefenen', async function (check) {
+    const a = kind16(rustige16(5)), ids = a.doc.querySelectorAll('.mode-card').map(function (e) { return e.id; });
+    check('na de andere vijf oefeningen (' + ids.join(' ') + ')', ids.slice(-6).join(' ') === 'oefen-scan oefen-best3 oefen-trucs oefen-koning oefen-opening oefen-eigen');
+    check('geen telling meer op de kaart, en ze staat open (' + norm5(tekstVan(a, 'oefen-eigen')) + ')', !/van 5\)/.test(tekstVan(a, 'oefen-eigen')) &&
+      norm5(tekstVan(a, 'oefen-eigen')).indexOf('Je lastige zetten uit potjes tegen Turbo. Vind een betere zet!') >= 0 && a.el('oefen-eigen').disabled === false);
+    await start16(a);
+    check('het rondje begint', opSpeelscherm(a) && a.get('!!session && session.kind === "eigen"') && /\b1 van 5/.test(tekstVan(a, 'roundChip')) &&
+      tekstVan(a, 'modeTitle').indexOf('🪃 Herkansing') >= 0);
+  });
+  await regel('[7.16.1] gaat een stelling de derde keer uit de voorraad en zijn er dan vier, dan blijft het rondje open tot het af is, en daarna biedt de kaart geen rondje meer', async function (check) {
+    const stock = rustige16(5, function (j) { return ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-20', '2026-12-20'][j]; }, function (j) { return j ? 1 : 3; });
+    const a = kind16(stock);
+    await start16(a);
+    await antwoord16(a, stock[0].best);
+    check('testopzet: de eerste stelling is weg, er zijn er vier', voorraad16(a).length === 4 && !inVoorraad16(a, stock[0].fen));
+    await naarHuis(a);
+    check('thuis: de kaart opent het rondje nog (' + norm5(tekstVan(a, 'oefen-eigen')) + ')', !/van 5\)/.test(tekstVan(a, 'oefen-eigen')));
+    await start16(a);
+    check('verder bij opdracht 2', stelling16(a) === stock[1].fen && /\b2 van 5/.test(tekstVan(a, 'roundChip')));
+    for (let i = 1; i < 5; i++) {
+      await antwoord16(a, stock[i].best);
+      if (i < 4) await volgende(a);
+    }
+    for (let i = 0; i < 8 && a.ziet('Level omhoog'); i++) a.tik('lvlOk');
+    if (kanTikken(a, 'Volgende')) { tikTekst(a, 'Volgende'); await wacht(); }
+    for (let i = 0; i < 8 && a.ziet('Level omhoog'); i++) a.tik('lvlOk');
+    check('rondje klaar, zonder "Nog een rondje" (' + a.scherm() + ')', a.ziet('Rondje klaar') && !kanTikken(a, 'Nog een rondje'));
+    await naarHuis(a);
+    check('thuis: weer de telling, 4 van 5', norm5(tekstVan(a, 'oefen-eigen')).indexOf('(4 van 5).') >= 0);
+  });
+
+  /* stock-volgorde j en dag: aan de beurt op 16, 17, 18, twee keer 19 (j3 voor j9) en drie keer 20 */
+  const VEEL16 = ['2026-12-20', '2026-12-16', '2026-12-21', '2026-12-19', '2026-12-20', '2026-12-18', '2026-12-17', '2026-12-24', '2026-12-20', '2026-12-19'];
+  /* aan de beurt op 15, 19 en 20, dan twee keer op 21 (j2 voor j4) */
+  const WEINIG16 = ['2026-12-23', '2026-12-20', '2026-12-21', '2026-12-15', '2026-12-21', '2026-12-26', '2026-12-22', '2026-12-19'];
+  for (const [wat, dagen, volgorde] of [['acht zijn aan de beurt: de vijf die het langst aan de beurt zijn, bij dezelfde dag op volgorde van de voorraad', VEEL16, [1, 6, 5, 3, 9]],
+    ['drie zijn aan de beurt: die drie, en dan wat het eerst aan de beurt komt, bij dezelfde dag op volgorde van de voorraad', WEINIG16, [3, 7, 1, 2, 4]]]) {
+    await regel('[7.16.2] een rondje van vijf verschillende stellingen: ' + wat, async function (check) {
+      const stock = rustige16(dagen.length, function (j) { return dagen[j]; }), a = kind16(stock);
+      await start16(a);
+      const gezien = await rondjeBeste16(a, stock, 5);
+      check('de stellingen ' + volgorde.join(' ') + ' (' + gezien.map(function (f) { return fens16(stock).indexOf(f); }).join(' ') + ')',
+        JSON.stringify(gezien) === JSON.stringify(volgorde.map(function (j) { return stock[j].fen; })));
+    });
+  }
+
+  await regel('[7.16.3] de opdracht: het bord van de stelling, een gele pijl op de zet uit het potje, de zin met de punten, en nog geen meting', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16()].concat(vul16(4)));
+    await telMetingen16(a, async function (t) {
+      await start16(a);
+      check('het bord van de stelling (' + stelling16(a) + ')', stelling16(a) === STELLING16 && bordOpScherm(a) === bordVan(ZETTEN16));
+      check('een gele pijl op Dd1-g4 en verder niets (' + pijlen(a) + ')', pijlen(a) === 'd1g4:a-sun' && a.get('$("arrows").innerHTML').indexOf('a-sun') >= 0);
+      check('de zin, in de strook en onder het bord (' + zin16(a) + ')', strook5(a) === 'De gele pijl is de zet uit je potje.' &&
+        zin16(a) === 'De gele pijl is de zet uit je potje. Er was een zet die 9 punten beter was. Vind hem!');
+      check('wit aan zet, het bord wacht op een zet, de hint staat klaar', a.get('session.S.turn === "w" && BD.mode === "puzzle"') && kanTikken(a, 'Hint'));
+      tikVeld(a, sqFromAlg('c3'));
+      check('een stuk kiezen laat de gele pijl staan (' + pijlen(a) + ')', pijlen(a) === 'd1g4:a-sun');
+      tikVeld(a, sqFromAlg('c3'));
+      check('nog geen meting (' + t.zetten.join(' ') + ')', t.zetten.length === 0);
+    });
+  });
+  for (const [punten, zin] of [[1, 'Er was een zet die 1 punt beter was.'], [12, 'Er was een zet die 12 punten beter was.'], [0, 'Er was een betere zet.'], [null, 'Er was een betere zet.']]) {
+    await regel('[7.16.3] met ' + punten + ' punten verschil zegt de opdracht: "De gele pijl is de zet uit je potje. ' + zin + ' Vind hem!"', async function (check) {
+      const stock = rustige16(5, function (j) { return j ? '2026-12-27' : DAG16; });
+      stock[0].punten = punten;
+      const a = kind16(stock);
+      await start16(a);
+      check('testopzet: de eerste stelling', stelling16(a) === stock[0].fen);
+      check('de zin, in de strook en onder het bord (' + zin16(a) + ')', strook5(a) === 'De gele pijl is de zet uit je potje.' &&
+        zin16(a) === 'De gele pijl is de zet uit je potje. ' + zin + ' Vind hem!');
+      check('de gele pijl op ' + stock[0].zet + ' (' + pijlen(a) + ')', pijlen(a) === stock[0].zet + ':a-sun');
+    });
+  }
+
+  await regel('[7.16.4] goed is de beste zet van de stelling, ook als de meting van het antwoord hem 1,00 of meer geeft; één meting, achter de spinner', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16({ best: 'g1f3' })].concat(vul16(4)));
+    await start16(a);
+    await telMetingen16(a, async function (t) {
+      await antwoord16(a, 'g1f3');
+      check('één meting, van Pg1-f3, terwijl de spinner in beeld stond (' + t.zetten.join(' ') + ' ' + t.spinner.join(' ') + ')', t.zetten.join(' ') === 'g1f3' && t.spinner[0] === true);
+      check('de spinner is weer weg', !zichtbaar(a, 'spin'));
+    });
+    check('goed, met drie sterren (' + kop16(a) + ')', kop16(a) === 'Goed gevonden!' && a.get('session.earned') === 3);
+  });
+  await regel('[7.16.4] goed is ook een andere zet die minder dan 1,00 kost', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16()].concat(vul16(4)));
+    await start16(a);
+    await telMetingen16(a, async function (t) {
+      await antwoord16(a, 'c3d5');
+      check('één meting, van Pc3-d5 (' + t.zetten.join(' ') + ')', t.zetten.join(' ') === 'c3d5' && t.spinner[0] === true);
+    });
+    check('goed, met drie sterren (' + kop16(a) + ')', kop16(a) === 'Goed gevonden!' && a.get('session.earned') === 3);
+    check('Pc3-d5 staat op het bord', stelling16(a) === naZetten16(STELLING16, ['c3d5']));
+  });
+  for (const [k, wat] of [['f1b5', 'precies 1,00'], ['g1f3', 'meer dan 1,00']]) {
+    await regel('[7.16.4] fout is een zet die ' + wat + ' kost', async function (check) {
+      if (!opzetA16(check)) return;
+      const a = kind16([A16()].concat(vul16(4)));
+      await start16(a);
+      await telMetingen16(a, async function (t) {
+        await antwoord16(a, k);
+        check('één meting, van ' + k + ' (' + t.zetten.join(' ') + ')', t.zetten.join(' ') === k && t.spinner[0] === true);
+      });
+      check('fout: geen sterren, de opdracht is nog open voor een tweede zet', a.get('session.earned') === 0 && isPuzzel5(a) && !kanTikken(a, 'Volgende') &&
+        stelling16(a) === STELLING16);
+    });
+  }
+
+  for (const [wat, stappen, sterren] of [['de eerste keer zonder hint', ['c3e2'], 3], ['na de hint', ['hint', 'c3e2'], 2],
+    ['de tweede keer', ['f1b5', 'c3e2'], 1], ['na twee foute zetten', ['f1b5', 'g1f3'], 0]]) {
+    await regel('[7.16.5] ' + wat + ': ' + sterren + ' sterren en ' + 10 * sterren + ' XP, zoals in de andere oefeningen', async function (check) {
+      if (!opzetA16(check)) return;
+      const a = kind16([A16()].concat(vul16(4)));
+      await start16(a);
+      const stand = function () { return a.get('({ xp: P.xp, stars: P.stars, drie: P.c.drie, opdr: wkGet(curWeek(), "opdr") })'); }, voor = stand();
+      await stappen16(a, stappen);
+      const na = stand(), log = JSON.parse(a.get('JSON.stringify(Object.values(P.log.eigen || {}))'));
+      check('de sterren van het rondje (' + a.get('session.earned') + ', ' + tekstVan(a, 'drillStars') + ')', a.get('session.earned') === sterren && tekstVan(a, 'drillStars').indexOf('⭐ ' + sterren) >= 0);
+      check('XP (' + (na.xp - voor.xp) + ')', na.xp - voor.xp === 10 * sterren);
+      check('sterren in het profiel (' + (na.stars - voor.stars) + ')', na.stars - voor.stars === sterren);
+      check('drie sterren tellen mee', na.drie - voor.drie === (sterren === 3 ? 1 : 0));
+      check('één opdracht in de week', na.opdr - voor.opdr === 1);
+      check('één regel in de vorm-log met de sterren (' + JSON.stringify(log) + ')', log.length === 1 && log[0][3] === sterren);
+      check('de uitleg staat er, met Volgende', kanTikken(a, 'Volgende') && kop16(a) === (sterren ? 'Goed gevonden!' : 'Zo zit het'));
+    });
+  }
+
+  await regel('[7.16.6] de hint licht het stuk van de beste zet op, met de zin van de andere oefeningen, één keer, zonder meting', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16()].concat(vul16(4)));
+    await start16(a);
+    await telMetingen16(a, async function (t) {
+      tikTekst(a, 'Hint');
+      await wacht();
+      check('het paard op c3 licht op, en verder niets', a.get('BD.glow.size === 1 && BD.glow.has(sqFromAlg("c3")) && cellEls[sqFromAlg("c3")].classList.contains("hero-pc")'));
+      check('de zin (' + onder5(a) + ')', onder5(a) === 'Kijk naar het stuk dat nu oplicht. Met deze hint is de opdracht nog 2 sterren waard.');
+      check('de hint staat uit', !kanTikken(a, 'Hint'));
+      check('de opdracht staat er nog: dezelfde stelling, de gele pijl en de zin', stelling16(a) === STELLING16 && pijlen(a) === 'd1g4:a-sun' && strook5(a).indexOf('De gele pijl') === 0);
+      check('geen meting', t.zetten.length === 0);
+    });
+  });
+
+  await regel('[7.16.7] na een foute zet speelt Turbo de eerste zet van de lijn uit dezelfde meting, en dan staat de stelling er weer voor de tweede zet', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16()].concat(vul16(4))), b5 = kost16(STELLING16, 'f1b5');
+    await start16(a);
+    zet(a, 'f1b5');
+    const zag = await zagOoit(function () { return stelling16(a) === naZetten16(STELLING16, ['f1b5', b5.lz[0]]); }, 8000);
+    await wacht(4000);
+    check('Turbo speelde ' + b5.lz[0] + ' op het bord', zag);
+    check('daarna weer de stelling, en het kind is aan zet', stelling16(a) === STELLING16 && isPuzzel5(a));
+    check('de zin (' + onder5(a) + ')', onder5(a) === 'Turbo speelt dan: ' + naam16(STELLING16, ['f1b5'], b5.lz[0]) + '. Probeer nog een zet.');
+    check('de strook houdt de opdracht en de gele pijl staat er nog (' + pijlen(a) + ')', strook5(a).indexOf('De gele pijl is de zet uit je potje.') === 0 && pijlen(a).indexOf('d1g4:a-sun') >= 0);
+  });
+  await regel('[7.16.7] na twee foute zetten speelt Turbo weer zijn antwoord, en dan staat de beste zet er met zijn lijn', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16()].concat(vul16(4))), f3 = kost16(STELLING16, 'g1f3');
+    await start16(a);
+    await antwoord16(a, 'f1b5');
+    zet(a, 'g1f3');
+    const zag = await zagOoit(function () { return stelling16(a) === naZetten16(STELLING16, ['g1f3', f3.lz[0]]); }, 8000);
+    await wacht(6000);
+    const lijn = [];
+    for (let i = 0; i < f3.lb.length; i++) lijn.push((i % 2 ? 'jij ' : 'Turbo ') + naam16(STELLING16, [f3.b].concat(f3.lb.slice(0, i)), f3.lb[i]));
+    const verwacht = ['Turbo speelt dan: ' + naam16(STELLING16, ['g1f3'], f3.lz[0]) + '.', 'Beter was: ' + naam16(STELLING16, [], f3.b) + '.', 'Daarna: ' + lijn.join(', ') + '.'];
+    check('Turbo speelde ' + f3.lz[0] + ' op het bord', zag);
+    check('Zo zit het (' + kop16(a) + ')', kop16(a) === 'Zo zit het');
+    check('de redenen (' + JSON.stringify(redenen5(a)) + ')', JSON.stringify(redenen5(a)) === JSON.stringify(verwacht));
+    check('de beste zet staat op het bord, met een groene pijl (' + pijlen(a) + ')', stelling16(a) === naZetten16(STELLING16, [f3.b]) && pijlen(a) === f3.b + ':a-leaf');
+    check('geen sterren, wel Volgende', a.get('session.earned') === 0 && kanTikken(a, 'Volgende'));
+  });
+
+  const MORGEN16 = '2026-12-21';
+  const FASEN16 = [
+    ['op fase 1 en vandaag aan de beurt, de eerste keer zonder hint goed: fase 2, morgen aan de beurt', { fase: 1, dag: DAG16 }, ['c3e2'], { fase: 2, dag: MORGEN16 }],
+    ['op fase 2 en al twee dagen aan de beurt, de eerste keer zonder hint goed: fase 3, over drie dagen aan de beurt', { fase: 2, dag: '2026-12-18' }, ['c3e2'], { fase: 3, dag: '2026-12-23' }],
+    ['op fase 3, de eerste keer zonder hint goed met een andere zet die minder dan 1,00 kost: de derde keer, ze gaat uit de voorraad', { fase: 3, dag: DAG16 }, ['c3d5'], null],
+    ['op fase 2, na de hint goed: fase 1, morgen', { fase: 2, dag: DAG16 }, ['hint', 'c3e2'], { fase: 1, dag: MORGEN16 }],
+    ['op fase 3, de tweede keer goed: fase 1, morgen', { fase: 3, dag: '2026-12-19' }, ['g1f3', 'c3e2'], { fase: 1, dag: MORGEN16 }],
+    ['op fase 2, niet opgelost: fase 1, morgen', { fase: 2, dag: DAG16 }, ['f1b5', 'g1f3'], { fase: 1, dag: MORGEN16 }],
+    ['op fase 1 en morgen aan de beurt, niet opgelost: fase 1, morgen', { fase: 1, dag: MORGEN16 }, ['f1b5', 'g1f3'], { fase: 1, dag: MORGEN16 }],
+    ['op fase 2 voor haar dag, de eerste keer zonder hint goed: blijft op fase 2 en haar dag', { fase: 2, dag: '2026-12-22' }, ['c3e2'], { fase: 2, dag: '2026-12-22' }],
+    ['op fase 3 voor haar dag, de tweede keer goed: blijft op fase 3 en haar dag', { fase: 3, dag: '2026-12-22' }, ['f1b5', 'c3e2'], { fase: 3, dag: '2026-12-22' }],
+    ['op fase 3 voor haar dag, na de hint goed: blijft op fase 3 en haar dag', { fase: 3, dag: '2026-12-22' }, ['hint', 'c3e2'], { fase: 3, dag: '2026-12-22' }],
+    ['op fase 2 voor haar dag, niet opgelost: fase 1, morgen', { fase: 2, dag: '2026-12-22' }, ['f1b5', 'g1f3'], { fase: 1, dag: MORGEN16 }]
+  ];
+  for (const [wat, voor, stappen, na] of FASEN16) {
+    await regel('[7.16.8] een stelling ' + wat, async function (check) {
+      if (!opzetA16(check)) return;
+      const vul = vul16(4), a = kind16([A16(voor)].concat(vul));
+      await start16(a);
+      check('testopzet: de stelling uit het potje eerst', stelling16(a) === STELLING16);
+      await stappen16(a, stappen);
+      check('testopzet: de opdracht is klaar', kanTikken(a, 'Volgende'));
+      const p = inVoorraad16(a, STELLING16), rest = voorraad16(a).filter(function (x) { return x.fen !== STELLING16; });
+      if (na) check('fase ' + na.fase + ', aan de beurt op ' + na.dag + ', en verder dezelfde stelling op dezelfde plek (' + JSON.stringify(p) + ')', !!p &&
+        vastJSON16(p) === vastJSON16(A16(na)) && voorraad16(a)[0].fen === STELLING16);
+      else check('niet meer in de voorraad (' + voorraad16(a).length + ')', !p && voorraad16(a).length === 4);
+      check('de andere stellingen letter voor letter, op volgorde', JSON.stringify(rest) === JSON.stringify(vul));
+    });
+  }
+
+  await regel('[7.16.9] herladen na een antwoord: Verder gaat door bij de volgende stelling van hetzelfde rondje, met de sterren', async function (check) {
+    if (!opzetA16(check)) return;
+    const stock = [A16()].concat(rustige16(5, function (j) { return ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'][j]; }));
+    const a = kind16(stock);
+    await start16(a);
+    await antwoord16(a, 'c3e2');
+    check('testopzet: drie sterren, en de stelling staat nu morgen aan de beurt, net als de volgende', a.get('session.earned') === 3 && inVoorraad16(a, STELLING16).dag === MORGEN16);
+    const b = herlaad(a);
+    await wacht();
+    const kaart = norm5(tekstVan(b, 'verder'));
+    check('de kaart: Verder met Herkansing, opdracht 2 van 5 (' + kaart + ')', kaart.indexOf('Verder: Herkansing') >= 0 && kaart.indexOf('Opdracht 2 van 5') >= 0);
+    b.tik('verderKaart');
+    await wacht();
+    check('de tweede stelling van het rondje, met de sterren (' + tekstVan(b, 'drillStars') + ')', stelling16(b) === stock[1].fen && /\b2 van 5/.test(tekstVan(b, 'roundChip')) &&
+      tekstVan(b, 'drillStars').indexOf('⭐ 3') >= 0);
+    const gezien = await rondjeBeste16(b, stock, 4);
+    check('dan de rest van het rondje, zonder de zesde', JSON.stringify(gezien) === JSON.stringify(fens16(stock.slice(1, 5))));
+  });
+  await regel('[7.16.9] herladen na een foute zet: dezelfde stelling met Turbo\'s antwoord, en goed is daarna één ster', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16({ fase: 2 })].concat(vul16(4)));
+    await start16(a);
+    await antwoord16(a, 'f1b5');
+    const zin = onder5(a);
+    check('testopzet: Turbo\'s antwoord onder het bord (' + zin + ')', zin.indexOf('Turbo speelt dan:') === 0);
+    const b = herlaad(a);
+    await wacht();
+    const kaart = norm5(tekstVan(b, 'verder'));
+    check('de kaart: Verder met Herkansing, opdracht 1 van 5 (' + kaart + ')', kaart.indexOf('Verder: Herkansing') >= 0 && kaart.indexOf('Opdracht 1 van 5') >= 0);
+    b.tik('verderKaart');
+    await wacht();
+    check('dezelfde stelling, de opdracht en Turbo\'s antwoord (' + onder5(b) + ')', stelling16(b) === STELLING16 && strook5(b).indexOf('De gele pijl') === 0 && onder5(b) === zin &&
+      pijlen(b).indexOf('d1g4:a-sun') >= 0);
+    check('de voorraad is nog niet veranderd', vastJSON16(inVoorraad16(b, STELLING16)) === vastJSON16(A16({ fase: 2 })));
+    await antwoord16(b, 'c3e2');
+    check('goed bij de tweede zet: één ster', b.get('session.earned') === 1 && kop16(b) === 'Goed gevonden!');
+    check('en de stelling begint weer op fase 1, morgen', vastJSON16(inVoorraad16(b, STELLING16)) === vastJSON16(A16({ fase: 1, dag: MORGEN16 })));
+  });
+  await regel('[7.16.9] herladen na de hint: dezelfde stelling met de hint, en goed is daarna twee sterren', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16()].concat(vul16(4)));
+    await start16(a);
+    tikTekst(a, 'Hint');
+    await wacht();
+    const b = herlaad(a);
+    await wacht();
+    b.tik('verderKaart');
+    await wacht();
+    check('dezelfde stelling, het paard licht op, de hint staat uit', stelling16(b) === STELLING16 && b.get('BD.glow.has(sqFromAlg("c3"))') && !kanTikken(b, 'Hint'));
+    check('de zin van de hint (' + onder5(b) + ')', onder5(b) === 'Kijk naar het stuk dat nu oplicht. Met deze hint is de opdracht nog 2 sterren waard.');
+    await antwoord16(b, 'c3e2');
+    check('goed: twee sterren', b.get('session.earned') === 2);
+  });
+
+  await regel('[7.16.10] een stelling die tijdens het rondje uit de voorraad gaat of opnieuw begint, komt niet uit het oude rondje: de volgende uit de voorraad neemt haar plek in', async function (check) {
+    const stock = rustige16(7, function (j) { return '2026-12-' + (14 + j); }), a = kind16(stock);
+    await start16(a);
+    check('testopzet: de eerste', stelling16(a) === stock[0].fen);
+    await antwoord16(a, stock[0].best);
+    /* de tweede gaat weg; de derde begint opnieuw zoals het einde van een potje haar zet: vooraan, fase 1, vandaag, met een andere zet */
+    const nieuw = Object.assign({}, stock[2], { zet: stock[2].best, best: stock[2].zet, fase: 1, dag: DAG16 });
+    a.ev('schrijfHerkansing([' + JSON.stringify(nieuw) + '].concat(leesHerkansing().filter(function (p) { return [' + JSON.stringify(stock[1].fen) + ', ' +
+      JSON.stringify(stock[2].fen) + '].indexOf(p.fen) < 0; })))');
+    await volgende(a);
+    const gezien = [stock[0].fen].concat(await rondjeBeste16(a, stock.concat([nieuw]), 4));
+    check('de eerste, de zesde en de zevende, dan de vierde en de vijfde (' + gezien.map(function (f) { return fens16(stock).indexOf(f); }).join(' ') + ')',
+      JSON.stringify(gezien) === JSON.stringify(fens16([stock[0], stock[5], stock[6], stock[3], stock[4]])));
+  });
+  await regel('[7.16.10] gaat een stelling weg en staat er geen andere klaar, dan is het rondje klaar met de sterren die er zijn', async function (check) {
+    const stock = rustige16(5, function (j) { return '2026-12-' + (14 + j); }), a = kind16(stock);
+    await start16(a);
+    await antwoord16(a, stock[0].best);
+    a.ev('schrijfHerkansing(leesHerkansing().filter(function (p) { return p.fen !== ' + JSON.stringify(stock[1].fen) + '; }))');
+    await volgende(a);
+    for (let i = 0; i < 8 && a.ziet('Level omhoog'); i++) a.tik('lvlOk');
+    check('rondje klaar (' + a.scherm() + ')', a.ziet('Rondje klaar') && a.scherm().indexOf('Je verdiende 3 van de 3 sterren.') >= 0);
+    check('geen rondje meer bewaard', !rondje16(a));
+  });
+
+  await regel('[7.16.11] een rondje Herkansing schrijft in het profiel alleen de vorm-log en de weektellers, ook een topronde, en geen nieuwe teller', async function (check) {
+    const stock = rustige16(5), a = kind16(stock);
+    await start16(a);
+    await rondjeBeste16(a, stock, 5);
+    for (let i = 0; i < 8 && a.ziet('Level omhoog'); i++) a.tik('lvlOk');
+    if (kanTikken(a, 'Volgende')) { tikTekst(a, 'Volgende'); await wacht(); }
+    for (let i = 0; i < 8 && a.ziet('Level omhoog'); i++) a.tik('lvlOk');
+    check('rondje klaar met 15 van de 15 sterren (' + a.scherm() + ')', a.ziet('Rondje klaar') && a.scherm().indexOf('Je verdiende 15 van de 15 sterren.') >= 0);
+    const log = JSON.parse(a.get('JSON.stringify(Object.values(P.log.eigen || {}))')), W = a.get('curWeek()');
+    check('vijf regels in de vorm-log, elk met drie sterren', log.length === 5 && log.every(function (r) { return r[3] === 3; }));
+    check('vijf opdrachten en een topronde in de week', a.get('wkGet(curWeek(), "opdr")') === 5 && a.get('wkGet(curWeek(), "top.eigen")') === 1);
+    check('Herkansing is het laatst gedaan', a.get('P.lastKind') === 'eigen');
+    const paden = a.get('Object.keys(DOC.cnt)'), bekend = a.get('COUNTERS');
+    const vreemd = paden.filter(function (p) { return bekend.indexOf(p) < 0 && ['wk.' + W + '.opdr', 'wk.' + W + '.top.eigen', 'wk.' + W + '.d' + a.get('dagIdx()')].indexOf(p) < 0; });
+    check('geen andere tellers (' + vreemd.join(' ') + ')', vreemd.length === 0);
+  });
+  await regel('[7.16.11] geen weekdoel vraagt om Herkansing: de toprondes bieden hem niet aan, een doel met Herkansing wordt Speurogen, en het voorstel na een potje is nooit Herkansing', async function (check) {
+    const a = kind16(rustige16(5));
+    a.tik('weekStrip');
+    await wacht();
+    check('testopzet: het weekdoelvenster', a.ziet('Wat wordt je doel deze week?'));
+    tikEl(a, a.el('goalKinds').querySelectorAll('[data-kind="top"]')[0], 'Toprondes');
+    await wacht();
+    const spellen = a.el('goalSub').querySelectorAll('.chip').map(function (c) { return norm5(a.doc.__tekst(c)); });
+    check('vijf spellen, zonder Herkansing (' + spellen.join(' | ') + ')', spellen.length === 5 && spellen.every(function (s) { return s.indexOf('Herkansing') < 0; }));
+    check('normGoal maakt van Herkansing Speurogen', a.get('normGoal({ kind: "top", n: 2, game: "eigen" }).game') === 'scan');
+    const r = a.get('(function () { var p = JSON.parse(JSON.stringify(P)); p.lastKind = "game"; return nextStep(p, { now: Date.now(), rondjes: null, samen: null, moment: null }); })()');
+    check('na een potje stelt de kaart een andere oefening voor (' + r.rule + ' ' + JSON.stringify(r.action) + ')', r.rule === 'R6' && r.action.kind !== 'eigen');
+  });
 }
 function witAanZet5(a) { return a.get('session.S.turn === "w"'); }
+
+/* Herkansing: vaste stellingen, gemeten met dezelfde meting als de app */
+const VOORRAAD16 = 'schaakheld-herkansing', DAG16 = '2026-12-20', KLOK16 = '2026-12-20T10:00:00';
+/* na 1.e4 d5 2.Pc3 d4 speelde het kind Dd1-g4, en Turbo pakte de dame */
+const ZETTEN16 = ['e2e4', 'd7d5', 'b1c3', 'd5d4'];
+const STELLING16 = 'rnbqkbnr/ppp1pppp/8/8/3pP3/2N5/PPPP1PPP/R1BQKBNR w KQkq -';
+const echteMeting16 = moveCost, gemeten16 = {};
+function zet16(S, k) { return legalMoves(S).find(function (x) { return moveKey(x) === k; }); }
+/* wat de meting van de app geeft voor zet k: dezelfde functie, op het bord dat parseFEN van de stelling opzet */
+function kost16(fen, k) {
+  const sleutel = fen + ' ' + k;
+  if (!gemeten16[sleutel]) { const S = parseFEN(fen); gemeten16[sleutel] = echteMeting16(S, zet16(S, k)); }
+  return gemeten16[sleutel];
+}
+function naZetten16(fen, zetten) { const S = parseFEN(fen); zetten.forEach(function (k) { makeMove(S, zet16(S, k)); }); return positionKey(S); }
+function naam16(fen, zetten, k) { const S = parseFEN(fen); zetten.forEach(function (x) { makeMove(S, zet16(S, x)); }); return moveNameNL(S, zet16(S, k)); }
+/* een stelling zoals het einde van een potje haar in de voorraad zet: de beste zet en de punten uit de meting van de gespeelde zet */
+function post16(fen, zet, extra) { const r = kost16(fen, zet); return Object.assign({ fen: fen, zet: zet, best: r.b, punten: r.punten.verschil, fase: 1, dag: DAG16 }, extra || {}); }
+function A16(extra) { return post16(STELLING16, 'd1g4', extra); }
+/* de kosten waar de regels op rusten, gemeten */
+function opzetA16(check) {
+  const z = kost16(STELLING16, 'd1g4'), d5 = kost16(STELLING16, 'c3d5'), b5 = kost16(STELLING16, 'f1b5'), f3 = kost16(STELLING16, 'g1f3');
+  return [check('testopzet: Dd1-g4 kost ' + z.cost + ', 9 punten verschil, en de beste zet is Pc3-e2 (' + z.b + ')', z.cost >= 200 && z.punten.verschil === 9 && z.b === 'c3e2'),
+    check('testopzet: Pc3-d5 kost ' + d5.cost + ', minder dan 1,00', d5.cost < 100 && d5.b === 'c3e2'),
+    check('testopzet: Lf1-b5 kost precies 1,00 (' + b5.cost + ') en Turbo antwoordt c7c6 (' + b5.lz[0] + ')', b5.cost === 100 && b5.lz[0] === 'c7c6' && b5.b === 'c3e2'),
+    check('testopzet: Pg1-f3 kost ' + f3.cost + ', Turbo antwoordt d4c3 (' + f3.lz[0] + '), en de beste zet is Pc3-e2 met een lijn (' + f3.lb.join(' ') + ')',
+      f3.cost > 100 && f3.lz[0] === 'd4c3' && f3.b === 'c3e2' && f3.lb.length >= 2)].every(Boolean);
+}
+/* rustige stellingen, wit aan zet, met de gespeelde zet en als beste zet de eerste andere zet; de dag en de fase per plek */
+let rustig16 = null;
+function rustige16(n, dag, fase) {
+  rustig16 = rustig16 || rustigePartij(80);
+  const S = newGame(), uit = [];
+  for (let i = 0; uit.length < n; i++) {
+    if (i % 2 === 0) {
+      const j = uit.length, zet = rustig16[i];
+      uit.push({ fen: positionKey(S), zet: zet, best: legalMoves(S).map(moveKey).filter(function (k) { return k !== zet; })[0], punten: 2,
+        fase: fase ? fase(j) : 1, dag: dag ? dag(j) : DAG16 });
+    }
+    makeMove(S, zet16(S, rustig16[i]));
+  }
+  return uit;
+}
+/* stellingen die na de stelling uit het potje aan de beurt zijn */
+function vul16(n) { return rustige16(n, function () { return '2026-12-28'; }); }
+function fens16(lijst) { return lijst.map(function (p) { return p.fen; }); }
+function vastJSON16(o) {
+  return JSON.stringify(o, function (k, v) {
+    return v && typeof v === 'object' && !Array.isArray(v) ? Object.keys(v).sort().reduce(function (x, s) { x[s] = v[s]; return x; }, {}) : v;
+  });
+}
+function opslag16(stellingen, extra) {
+  const o = maakOpslag();
+  o.setItem(VOORRAAD16, JSON.stringify({ v: 1, stellingen: stellingen }));
+  for (const k in extra || {}) o.setItem(k, extra[k]);
+  return o;
+}
+function voorraad16(a) { const d = opgeslagen(a, VOORRAAD16); return d && Array.isArray(d.stellingen) ? d.stellingen : []; }
+function inVoorraad16(a, fen) { return voorraad16(a).filter(function (p) { return p.fen === fen; })[0] || null; }
+function kind16(stellingen, extra) { zetDatum(KLOK16); return nieuwKind({ opslag: opslag16(stellingen, extra) }); }
+async function start16(a) { naarSpelen(a); a.tik('oefen-eigen'); await wacht(); }
+function stelling16(a) { return a.get('session && session.S ? positionKey(session.S) : null'); }
+function rondje16(a) { const r = opgeslagen(a, 'schaakheld-rondjes'); return r && r.eigen || null; }
+/* de zin van de opdracht zoals een kind hem leest: de strook, dan onder het bord */
+function zin16(a) { return (strook5(a) + ' ' + onder5(a)).trim(); }
+function kop16(a) { const h = a.el('taskBox').querySelectorAll('.e-head')[0]; return h ? norm5(a.doc.__tekst(h)) : ''; }
+async function antwoord16(a, k) { const gelukt = zet(a, k); await wacht(8000); return gelukt; }
+async function stappen16(a, stappen) {
+  for (const s of stappen) {
+    if (s === 'hint') { tikTekst(a, 'Hint'); await wacht(); } else await antwoord16(a, s);
+  }
+}
+/* het kind lost elke opdracht op met de beste zet van de stelling die het ziet, en tikt Volgende; welke stellingen het zag */
+async function rondjeBeste16(a, stock, n) {
+  const gezien = [];
+  for (let i = 0; i < n; i++) {
+    const fen = stelling16(a), p = stock.filter(function (x) { return x.fen === fen; })[0];
+    gezien.push(fen);
+    if (!p) break;
+    await antwoord16(a, p.best);
+    if (i < n - 1) await volgende(a);
+  }
+  return gezien;
+}
+/* elke meting met de zet, en of de spinner toen in beeld stond */
+async function telMetingen16(a, blok) {
+  const echt = moveCost, t = { zetten: [], spinner: [] };
+  moveCost = function (S, m, n) { t.zetten.push(moveKey(m)); t.spinner.push(zichtbaar(a, 'spin')); return echt(S, m, n); };
+  try { return await blok(t); } finally { moveCost = echt; }
+}
