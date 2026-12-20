@@ -8,10 +8,15 @@
    of op LAYOUT_POORT, zodat twee bomen tegelijk kunnen draaien; DEV_SH wijst
    desgewenst een ander dev.sh aan. De sessie heet fd-layout-<poort>.
 
+   De gevallen draaien verdeeld over vier browsers tegelijk (LAYOUT_DELEN, 1 is
+   achter elkaar): elk deel heeft een eigen server en sessie, op de poort plus
+   100, 200 en 300. Elk geval zet zijn eigen opslag klaar, dus de volgorde doet
+   er niet toe.
+
    Zoals in de flowsuite staat een regel die nog niet gebouwd is als nogNiet:
    zijn controles moeten falen; slagen ze, dan faalt de suite. Een geval
    waarop de browser geen antwoord geeft, faalt altijd: dan is niets gemeten. */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +27,8 @@ const DEV = process.env.DEV_SH || path.join(ROOT, 'tools', 'dev.sh');
 const SESSIE = 'fd-layout-' + POORT;
 /* desgewenst: alleen de regels die hierop passen, en een map voor foto's van de schermen die een geval meet */
 const ALLEEN = process.env.LAYOUT_ALLEEN ? new RegExp(process.env.LAYOUT_ALLEEN) : null, FOTOS = process.env.LAYOUT_FOTOS || '';
+/* LAYOUT_DEEL=i/n is het deel dat dit proces draait; zonder verdeelt het de gevallen zelf over LAYOUT_DELEN processen */
+const DEEL = /^(\d+)\/(\d+)$/.exec(process.env.LAYOUT_DEEL || ''), DELEN = Math.max(1, Number(process.env.LAYOUT_DELEN || 4) || 1);
 
 /* een kind met een naam en verder niets: geen naamvraag, geen weekkaart */
 const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: { name: { v: 'Mees', t: 1 } },
@@ -59,8 +66,12 @@ const HELPERS = `
     /* de testbrowser maakt geen geluid, ook niet bij een profiel dat geluid aan heeft */
     await page.addInitScript(() => { window.AudioContext = undefined; window.webkitAudioContext = undefined; });
     await page.goto(URL);
+    /* de pagina die nu nog draait, is van het vorige geval en gaat zo weg: wat zij daarna nog wil bewaren, komt niet meer
+       in de opslag, anders lekt het vorige geval in dit geval */
     await page.evaluate(([d, x]) => { localStorage.clear(); localStorage.setItem('schaakheld1', d);
-      for (const k in x) localStorage.setItem(k, x[k]); }, [DOC, extra || {}]);
+      for (const k in x) localStorage.setItem(k, x[k]);
+      window.__zet = Storage.prototype.setItem.bind(localStorage);
+      Storage.prototype.setItem = Storage.prototype.removeItem = Storage.prototype.clear = function () {}; }, [DOC, extra || {}]);
     /* de staten van een paar verzegeld zoals een apparaat ze bewaart, met de functies van de app op de pagina */
     await page.evaluate(async () => {
       const t = localStorage.getItem('schaakheld-paar');
@@ -72,10 +83,12 @@ const HELPERS = `
         p.blob = await staatNaarBlob(vrienden[fid].k, p.staat);
         p.versie = await versieVan(p.blob);
       }
-      localStorage.setItem('schaakheld-paar', JSON.stringify(paren));
+      window.__zet('schaakheld-paar', JSON.stringify(paren));
     });
     await page.reload();
     await page.waitForTimeout(300);
+    /* een browser zet na herladen de pagina terug op de hoogte waar het vorige geval haar liet; elk geval begint bovenaan */
+    await page.evaluate(() => window.scrollTo(0, 0));
   };
   const rect = (sel) => page.evaluate(s => { const e = document.querySelector(s);
     if (!e || !e.getClientRects().length) return null;
@@ -2152,10 +2165,36 @@ function zelftest() {
     oordeel('[9.9] proef', [], af) === 'PASS';
 }
 
-function main() {
+/* Elk deel is dit bestand nog een keer, met zijn eigen poort; hun uitvoer komt deel na deel, de telling opgeteld. Een deel
+   dat afbreekt of geen telling geeft, laat de suite falen. */
+async function verdeeld(aantal) {
+  const delen = await Promise.all([...Array(aantal).keys()].map(i => new Promise(klaar => {
+    const kind = spawn(process.execPath, [fileURLToPath(import.meta.url)], { cwd: ROOT,
+      env: Object.assign({}, process.env, { LAYOUT_DEEL: i + '/' + aantal, LAYOUT_POORT: String(POORT + 100 * i) }) });
+    let uit = '';
+    kind.stdout.on('data', d => { uit += d; });
+    kind.stderr.on('data', d => { uit += d; });
+    kind.on('close', code => klaar({ code, uit }));
+  })));
+  let nogNiet = 0, gebouwd = 0, mis = false;
+  for (const d of delen) {
+    const telling = /^layout-orakel: (\d+) nog niet gebouwd, (\d+) gebouwd$/m.exec(d.uit);
+    console.log(d.uit.split('\n').filter(r => r && !/^layout-orakel: |^ALL LAYOUT CHECKS PASSED$|^\d+ LAYOUT CHECKS FAILED$/.test(r)).join('\n'));
+    if (d.code !== 0 || !telling) mis = true;
+    if (telling) { nogNiet += Number(telling[1]); gebouwd += Number(telling[2]); }
+  }
+  console.log('\nlayout-orakel: ' + nogNiet + ' nog niet gebouwd, ' + gebouwd + ' gebouwd');
+  console.log(mis ? 'LAYOUT CHECKS FAILED' : 'ALL LAYOUT CHECKS PASSED');
+  process.exit(mis ? 1 : 0);
+}
+
+async function main() {
   let fails = 0, nogNiet = 0, gebouwd = 0;
   if (!zelftest()) { console.log('FAIL layout: het oordeel over nog niet gebouwde regels klopt niet'); process.exit(1); }
-  console.log('PASS  layout: wat nog niet gebouwd is moet falen, en slaagt het toch, dan faalt de suite');
+  const kies = GEVALLEN.filter(geval => !ALLEEN || geval.regels.some(r => ALLEEN.test(r)));
+  if (!DEEL) console.log('PASS  layout: wat nog niet gebouwd is moet falen, en slaagt het toch, dan faalt de suite');
+  if (!DEEL && Math.min(DELEN, kies.length) > 1) return verdeeld(Math.min(DELEN, kies.length));
+  const mijn = DEEL ? kies.filter((g, i) => i % Number(DEEL[2]) === Number(DEEL[1])) : kies;
   const start = spawnSync('sh', [DEV, 'start', ROOT, String(POORT)], { encoding: 'utf8' });
   if (start.status !== 0) {
     console.log('FAIL layout: tools/dev.sh start op poort ' + POORT + ' lukte niet\n' + start.stdout + start.stderr);
@@ -2170,8 +2209,7 @@ function main() {
   try {
     const open = pw('open', URL);
     if (open.status !== 0) throw new Error('playwright-cli open lukte niet: ' + open.stderr);
-    for (const geval of GEVALLEN) {
-      if (ALLEEN && !geval.regels.some(r => ALLEEN.test(r))) continue;
+    for (const geval of mijn) {
       const { fouten, kapot } = draai(geval);
       for (const regel of geval.regels) {
         if (kapot[regel]) { fails++; console.log('FAIL  ' + regel + '  (meting mislukt: ' + kapot[regel] + ')'); continue; }
