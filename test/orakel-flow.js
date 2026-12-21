@@ -6874,6 +6874,38 @@ async function orakelFlow() {
     await wacht();
     check('daarna brengt hij terug naar de lijst', opDeLijst(a));
   });
+  await regel('[7.13.20] in een bewaard afgelopen potje brengt de knop linksboven het kind bij elke zin van Je plan terug bij de zet, ook bij de laatste zin', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    Math.random = function () { return 0.5; };
+    const hoe = alleHoe(MET_SLAGEN, 'zoek'), borden = bordenVan(MET_SLAGEN);
+    const a = await opentPotje(opslagOpStap(15, MET_SLAGEN, { hoe: hoe }));
+    await geefOp(a);
+    a.tik('backBtn');
+    await wacht();
+    a.tik('tabIk');
+    tikRij(a, 0);
+    await wacht();
+    stapNaar(a, borden, 4);
+    const beeld = function () { return JSON.stringify([bordOpScherm(a), strookHtml(a), planKnop(a), rijKijk(a), a.get('kijk && kijk.k')]); };
+    const voor = beeld();
+    tikTekst(a, '💭 Je plan?');
+    await wacht();
+    let zinnen = 1;
+    while (kanTikken(a, 'Verder ▶') && zinnen < 8) { tikTekst(a, 'Verder ▶'); zinnen++; }
+    tikTekst(a, 'Oké');
+    await wacht();
+    check('testopzet: Je plan heeft meer dan twee zinnen, en Oké brengt terug bij de zet (' + zinnen + ')', zinnen > 2 && beeld() === voor);
+    const fout = [];
+    for (let n = 1; n <= zinnen; n++) {
+      tikTekst(a, '💭 Je plan?');
+      await wacht();
+      for (let i = 1; i < n; i++) tikTekst(a, 'Verder ▶');
+      a.tik('backBtn');
+      await wacht();
+      if (beeld() !== voor || !opSpeelscherm(a)) { fout.push(n); break; }
+    }
+    check('bij elke zin brengt de knop linksboven terug bij de zet, niet naar de lijst (' + fout.join(', ') + ')', !fout.length);
+  });
   await regel('[7.13.13] niets wordt berekend voordat het kind het vraagt, en wat Turbo vooruitkijkt, rekent hij achter de spinner', async function (check) {
     const teller = telPlannen();
     try {
