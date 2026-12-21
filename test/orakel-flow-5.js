@@ -3371,6 +3371,7 @@ async function orakelFlow5() {
     check('niets bewaard: geen poging bij het rondje, de voorraad zoals hij was', !rondje16(a) && vastJSON16(inVoorraad16(a, HEEN16)) === vastJSON16(e));
     await antwoord16(a, 'd2d5');
     check('daarna goed: nog steeds de eerste poging, drie sterren', a.get('session.earned') === 3 && kop16(a) === 'Goed gevonden!');
+    check('de strook zegt niet meer dat dit de zet uit het potje is (' + strook5(a) + ')', strook5(a) === 'De gele pijl is de zet uit je potje.');
   });
   for (const [k, wat] of [['f1b5', 'precies 1,00'], ['g1f3', 'meer dan 1,00']]) {
     await regel('[7.16.4] fout is een zet die ' + wat + ' kost', async function (check) {
@@ -3561,6 +3562,17 @@ async function orakelFlow5() {
       vastJSON16(inVoorraad16(a, STELLING16)) === vastJSON16(A16({ dag: MORGEN16 })));
   });
 
+  await regel('[7.16.8] vlak voor middernacht goed op de dag van de stelling: morgen telt vanaf de dag van het antwoord, ook als de zet na middernacht klaar is', async function (check) {
+    if (!opzetA16(check)) return;
+    zetDatum('2026-12-20T23:59:00');
+    const a = nieuwKind({ opslag: opslag16([A16()].concat(vul16(4))) });
+    await start16(a);
+    zetDatum('2026-12-20T23:59:59.950');
+    check('testopzet: 20 december, de stelling staat er', a.get('todayStr()') === '2026-12-20' && stelling16(a) === STELLING16);
+    await antwoord16(a, 'c3e2');
+    check('testopzet: goed, en het is nu 21 december', kop16(a) === 'Goed gevonden!' && a.get('todayStr()') === '2026-12-21');
+    check('fase 2, op 21 december (' + JSON.stringify(inVoorraad16(a, STELLING16)) + ')', vastJSON16(inVoorraad16(a, STELLING16)) === vastJSON16(A16({ fase: 2, dag: '2026-12-21' })));
+  });
   await regel('[7.16.9] herladen na een antwoord: Verder gaat door bij de volgende stelling van hetzelfde rondje, met de sterren', async function (check) {
     if (!opzetA16(check)) return;
     /* de stelling uit het potje gaat naar 23 december: een rondje dat opnieuw uit de voorraad komt, zou haar twee keer geven */
@@ -3635,6 +3647,16 @@ async function orakelFlow5() {
     check('goed: twee sterren', b.get('session.earned') === 2);
   });
 
+  await regel('[7.16.9] een tweede foute zet klinkt één keer', async function (check) {
+    if (!opzetA16(check)) return;
+    const a = kind16([A16()].concat(vul16(4)));
+    await start16(a);
+    await antwoord16(a, 'f1b5');
+    a.ev('snd.bad = (function (echt) { var f = function () { f.keer++; return echt(); }; f.keer = 0; return f; })(snd.bad)');
+    await antwoord16(a, 'g1f3');
+    check('testopzet: Zo zit het', kop16(a) === 'Zo zit het');
+    check('één keer (' + a.get('snd.bad.keer') + ')', a.get('snd.bad.keer') === 1);
+  });
   await regel('[7.16.10] een stelling die tijdens het rondje uit de voorraad gaat of opnieuw begint, komt niet uit het oude rondje: de volgende uit de voorraad neemt haar plek in', async function (check) {
     const stock = rustige16(7, function (j) { return '2026-12-' + (14 + j); }), a = kind16(stock);
     await start16(a);

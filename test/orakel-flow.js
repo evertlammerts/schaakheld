@@ -4317,6 +4317,42 @@ async function orakelFlow() {
     check('alleen de stelling van halve zet 2 (' + JSON.stringify(voorraadLijst(r.a)) + ')', vastJSON(voorraadLijst(r.a)) === vastJSON([verwachtePost(HERHAALBEST16, 2)]));
   });
 
+  /* zwart wint een paard (2...Dxg5), wit speelt 3.a3, en dan honderd halve zetten min een zonder slaan of pionzet: wit kon remise
+     maken met de vijftigzettenregel, maar speelde een pion */
+  const vijftigBest = function () {
+    const begin = ['g1f3', 'e7e5', 'f3g5', 'd8g5', 'a2a3'], S = naSpelen(begin), uit = [], gezien = new Set([positionKey(S)]);
+    const opties = function () {
+      return legalMoves(S).filter(function (m) {
+        if (isCapture(S, m) || S.board[m.from].toLowerCase() === 'p') return false;
+        makeMove(S, m);
+        const st = gameStatus(S), goed = !gezien.has(positionKey(S)) && !inCheck(S) && !st.over;
+        unmakeMove(S);
+        return goed;
+      });
+    };
+    const stapel = [opties()];
+    while (uit.length < 99) {
+      const k = stapel[stapel.length - 1];
+      if (!k.length) { stapel.pop(); gezien.delete(positionKey(S)); unmakeMove(S); uit.pop(); continue; }
+      const m = k.shift();
+      makeMove(S, m);
+      gezien.add(positionKey(S));
+      uit.push(moveKey(m));
+      if (uit.length < 99) stapel.push(opties());
+    }
+    const pion = legalMoves(S).filter(function (m) { return !isCapture(S, m) && S.board[m.from] === 'P'; })[0];
+    return begin.concat(uit, [moveKey(pion)]);
+  };
+  await regel('[7.16.15] een gemarkeerde zet waarvan de beste zet remise gaf met de vijftigzettenregel: die stelling gaat niet in de voorraad', async function (check) {
+    zetDatum(KLAAR_DATUM);
+    const zetten = vijftigBest(), n = zetten.length - 1, k = kostIn(zetten, n);
+    check('testopzet: 105 halve zetten, de laatste van wit kost ' + lesKost(zetten, n) + ', de lijn na de beste zet eindigt met de vijftigzettenregel (' + JSON.stringify(k.einde) + ')',
+      zetten.length === 105 && n % 2 === 0 && lesKost(zetten, n) >= LES_MIN && k.einde.b === '50' && ['herhaling', '50'].indexOf(k.einde.z) < 0);
+    const r = await potjeEinde({ zetten: zetten, n: zetten.length, plies: [n] });
+    check('testopzet: uit, met de eindkaart', r.over && r.kaart);
+    check('geen voorraad (' + JSON.stringify(opgeslagen(r.a, VOORRAAD)) + ')', opgeslagen(r.a, VOORRAAD) === null);
+  });
+
   /* ================= [7.16.12] compat: de resultaten van Herkansing in het profiel ================= */
 
   /* een profiel van vandaag zoals het bewaard staat, met resultaten van twee oefeningen en weektellers; eigen: met twee

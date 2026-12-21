@@ -6722,6 +6722,7 @@ function dagNa(dag, n) {
   const d = new Date(+dag.slice(0, 4), +dag.slice(5, 7) - 1, +dag.slice(8, 10) + n);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
+const EIGEN_VRAAG = 'De gele pijl is de zet uit je potje.';
 function buildEigen() {
   const e = session.eigen, i = session.round - 1, lijst = leesHerkansing();
   let p = lijst.find(x => x.fen === e.stellingen[i].fen);
@@ -6739,7 +6740,7 @@ function buildEigen() {
   BD.mode = 'puzzle';
   BD.arrows = [session.task.pijl];
   /* de zin van de opdracht staat in twee delen, de strook eerst: met een getal van twee cijfers past hij niet heel in de strook */
-  opdracht('De gele pijl is de zet uit je potje.', (p.punten ? 'Er was een zet die ' + punten(p.punten) + ' beter was.' : 'Er was een betere zet.') + ' Vind hem!');
+  opdracht(EIGEN_VRAAG, (p.punten ? 'Er was een zet die ' + punten(p.punten) + ' beter was.' : 'Er was een betere zet.') + ' Vind hem!');
   setActions([{ label: '💡 Hint', cls: 'plain small hint', fn: eigenHint, id: 'hint' }]);
   const pg = e.poging && e.poging.fen === p.fen ? e.poging : null;
   e.poging = pg;
@@ -6795,6 +6796,7 @@ function eigenAttempt(m) {
   const t = session.task, S = session.S, vandaag = todayStr();
   /* de opdracht vraagt een betere zet dan de gele pijl: die kost geen poging en geen meting */
   if (moveKey(m) === t.p.zet) { say('Dat is de zet uit je potje. Zoek een andere!'); return; }
+  say(EIGEN_VRAAG);
   session.phase = 'busy';
   BD.mode = 'off';
   clearSel();
