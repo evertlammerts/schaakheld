@@ -5143,8 +5143,9 @@ const POTJE_DEELS_BEWAARD = zet => 'Niet alles kon ik bewaren. Je kunt later ver
 const RONDJE_DEELS_BEWAARD = k => 'Niet alles kon ik bewaren. Je kunt later verder bij opdracht ' + k + '.';
 /* Pauze: nooit een vraag, het potje of rondje blijft staan */
 function pauze() {
-  /* een bewaard afgelopen potje bekijkt het kind zonder sessie: terug is dan wat de laatste knop van het terugkijken doet */
-  if (!session && kijk) { kijk.laatste.fn(); return; }
+  /* een bewaard afgelopen potje bekijkt het kind zonder sessie: terug gaat een stap terug, uit de stappen van Waarom of de zinnen
+     van Je plan naar het terugkijken, en anders wat de laatste knop van het terugkijken doet */
+  if (!session && kijk) { if (momentLoop) lesUit(); else if (kijk.plan) kijkNaar(kijk.k, true); else kijk.laatste.fn(); return; }
   if (session && session.cloud) exitCloud();
   let melding = null;
   if (session && session.kind === 'game' && !session.over) {
@@ -8868,12 +8869,12 @@ let momentLoop = null;
    bij een kans de betere zet (groen) en bij een verlies het antwoord van Turbo (rood) op het bord na de zet, wat hij deed
    als hij het gebruikte; een zet die zelf het potje beëindigde, heeft geen antwoord. Bij een verlies daarna de betere zet,
    en altijd als laatste de regel voor de volgende keer, zonder pijl. De topzet laat de zet zien en speelt hem. */
-function momentStappen(k, mt, zetten) {
+function momentStappen(S, k, mt, zetten) {
   const zet = zetten[k.ply];
-  const opBord = sleutel => legalMoves(session.S).find(x => moveKey(x) === sleutel) || null;
+  const opBord = sleutel => legalMoves(S).find(x => moveKey(x) === sleutel) || null;
   if (k.kind === 'goed') return [{ ply: k.ply, pijl: () => [zet, 'a-leaf'], zin: () => mt.tekst }, { ply: k.ply + 1, speel: zet, zin: () => mt.tekst }];
-  const gespeeld = { ply: k.ply, pijl: () => [zet, 'a-sun'], zin: () => 'Zet ' + k.moveNo + ', jouw zet: ' + zetB(moveNameNL(session.S, zet)) };
-  const beter = { ply: k.ply, pijl: () => [opBord(k.best), 'a-leaf'], zin: () => 'Beter was: ' + zetB(moveNameNL(session.S, opBord(k.best))) };
+  const gespeeld = { ply: k.ply, pijl: () => [zet, 'a-sun'], zin: () => 'Zet ' + k.moveNo + ', jouw zet: ' + zetB(moveNameNL(S, zet)) };
+  const beter = { ply: k.ply, pijl: () => [opBord(k.best), 'a-leaf'], zin: () => 'Beter was: ' + zetB(moveNameNL(S, opBord(k.best))) };
   const regel = { ply: k.ply, zin: () => mt.volgende };
   if (k.kind === 'stil') return [gespeeld, beter, regel];
   if (k.kind === 'gemist' || k.kind === 'beter') return [gespeeld, { ply: k.ply, pijl: () => [opBord(k.best), 'a-leaf'], zin: () => mt.zin }, regel];
@@ -8881,49 +8882,57 @@ function momentStappen(k, mt, zetten) {
   return [gespeeld, { ply: k.ply + 1, speel: zet, pijl: antwoord, zin: () => mt.zin }, beter, regel];
 }
 function bekijkMoment(k, mt) {
-  const zetten = session.S.hist.map(u => u.m);
-  momentLoop = { session, zetten, stappen: momentStappen(k, mt, zetten), voor: $('bubble').innerHTML };
   $('eindkaart').style.display = 'none';
+  toonLes(session.S, session.S.hist.map(u => u.m), k, mt, { label: 'Uitslag', laatst: 'Uitslag ▶', id: 'uitslag', fn: momentUitslag });
+}
+/* De stappen van les k op bord S met de zetten van zijn potje; uit is de laatste knop, {label, laatst: het label bij de
+   laatste stap, id, fn(loop)}. De les van de eindkaart en Waarom verschillen alleen in S en uit. */
+function toonLes(S, zetten, k, mt, uit) {
+  momentLoop = { S, zetten, stappen: momentStappen(S, k, mt, zetten), uit, voor: $('bubble').innerHTML };
   momentStap(0);
 }
 function momentBordOp(loop, ply) {
-  const S = session.S;
+  const S = loop.S;
   while (S.hist.length > ply) unmakeMove(S);
   while (S.hist.length < ply) makeMove(S, loop.zetten[S.hist.length]);
 }
-/* Verder wacht tot de zet staat, anders vliegen er twee stukken; Uitslag midden in een zet laat die zet vallen, anders
-   kwam hij op het teruggezette bord */
+/* Verder wacht tot de zet staat, anders vliegen er twee stukken; de laatste knop midden in een zet laat die zet vallen,
+   anders kwam hij op het bord waar die knop heen gaat */
 function momentStap(i) {
-  const loop = momentLoop, st = loop.stappen[i];
-  const nogDeze = () => momentLoop === loop && session === loop.session;
+  const loop = momentLoop, st = loop.stappen[i], S = loop.S;
+  const nogDeze = () => momentLoop === loop && (kijk ? kijk.S : session && session.S) === S;
   const toon = () => {
-    const S = session.S, p = st.pijl && st.pijl();
+    const p = st.pijl && st.pijl();
     nieuweStand(S);
     BD.arrows = p && p[0] ? [{ from: p[0].from, to: p[0].to, cls: p[1] }] : [];
     renderBoard();
     updateTrays();
     say(st.zin());
     setActions(i === loop.stappen.length - 1 ?
-      [{ label: '↺ Nog eens', cls: 'plain', fn: () => momentStap(0), id: 'momentOpnieuw' }, { label: 'Uitslag ▶', cls: 'sun', fn: momentUitslag, id: 'uitslag' }] :
-      [{ label: 'Verder ▶', cls: 'sun', fn: () => momentStap(i + 1), id: 'momentVerder' }, { label: 'Uitslag', cls: 'plain', fn: momentUitslag, id: 'uitslag' }]);
+      [{ label: '↺ Nog eens', cls: 'plain', fn: () => momentStap(0), id: 'momentOpnieuw' }, { label: loop.uit.laatst || loop.uit.label, cls: 'sun', fn: lesUit, id: loop.uit.id }] :
+      [{ label: 'Verder ▶', cls: 'sun', fn: () => momentStap(i + 1), id: 'momentVerder' }, { label: loop.uit.label, cls: 'plain', fn: lesUit, id: loop.uit.id }]);
   };
   if (!st.speel) { momentBordOp(loop, st.ply); toon(); return; }
   momentBordOp(loop, st.ply - 1);
-  nieuweStand(session.S);
+  nieuweStand(S);
   renderBoard();
   if (actionBtns.momentVerder) actionBtns.momentVerder.disabled = true;
   animateMove(st.speel, () => {
     if (!nogDeze()) return;
-    if (isCapture(session.S, st.speel)) snd.cap(); else snd.move();
+    if (isCapture(S, st.speel)) snd.cap(); else snd.move();
     momentBordOp(loop, st.ply);
     toon();
   });
 }
-function momentUitslag() {
+/* de laatste knop van de stappen; de les gaat eerst dicht, zodat een zet die nog schuift niet meer landt */
+function lesUit() {
   const loop = momentLoop;
   momentLoop = null;
+  loop.uit.fn(loop);
+}
+function momentUitslag(loop) {
   momentBordOp(loop, loop.zetten.length);
-  nieuweStand(session.S);
+  nieuweStand(loop.S);
   renderBoard();
   updateTrays();
   say(loop.voor);
@@ -8956,6 +8965,7 @@ function kijkNaar(k, zeg) {
   while (S.hist.length > k) unmakeMove(S);
   while (S.hist.length < k) makeMove(S, kijk.zetten[S.hist.length]);
   kijk.k = k;
+  kijk.plan = false;
   nieuweStand(S);
   renderBoard();
   $('grafiek').innerHTML = grafiekHtml();
@@ -8963,11 +8973,11 @@ function kijkNaar(k, zeg) {
   kijkActies();
 }
 function kijkStrook() {
-  const p = kijk.k - 1, zet = 'Zet ' + (Math.floor(p / 2) + 1), vanKind = p % 2 === 0;
+  const p = kijk.k - 1, zet = 'Zet ' + (Math.floor(p / 2) + 1), vanKind = p % 2 === 0, stip = kijk.stippen.includes(kijk.k);
   /* eerst de knop en dan de zin: say kiest de kleinere letter met de breedte die de zin dan heeft */
   const hoe = vanKind ? null : (kijk.potje.hoe || [])[(p - 1) / 2];
-  kijkVraag(HOE.includes(hoe) ? { label: '💭 Je plan?', fn: () => kijkPlan(hoe) } : null);
-  if (kijk.stippen.includes(kijk.k)) {
+  kijkVraag(stip ? { label: '👀 Waarom?', fn: waarom } : HOE.includes(hoe) ? { label: '💭 Je plan?', fn: () => kijkPlan(hoe) } : null);
+  if (stip) {
     const v = kijk.kosten[p].punten.verschil;
     say(zet + (v ? ': er was een zet die ' + punten(v) + ' beter was.' : ': hier had je een betere zet.'));
     return;
@@ -9034,6 +9044,7 @@ function planStap(stappen, i) {
   BD.arrows = st.pijl ? [{ from: st.pijl[0].from, to: st.pijl[0].to, cls: st.pijl[1] }] : [];
   renderBoard();
   kijkVraag(null);
+  kijk.plan = true;
   say(st.zin);
   setActions([i < stappen.length - 1 ? { label: 'Verder ▶', cls: 'sun', fn: () => planStap(stappen, i + 1), id: 'planVerder' } :
     { label: 'Oké', cls: 'sun', fn: () => kijkNaar(kijk.k, true), id: 'planOk' }]);
@@ -9058,6 +9069,15 @@ function grafiekHtml() {
       ';top:' + (v > 0 ? 50 - h : 50) + '%;height:' + h + '%"></i>';
   }).join('') + kijk.stippen.map(k => '<i class="gk-stip" style="left:' + pct(k - 0.5) + '"></i>').join('') +
     '<i class="gk-lijn" style="left:' + pct(kijk.k - 0.5) + '"></i>';
+}
+/* Waarom: de les van de zet met de stip in beeld, op het bord van het terugkijken, zodat het potje van de sessie niet
+   verandert en er geen sessie voor nodig is. lesVan leest wat er na de zet gebeurde, dus het bord staat eerst aan het eind. */
+function waarom() {
+  const k = kijk.k, S = kijk.S;
+  while (S.hist.length < kijk.zetten.length) makeMove(S, kijk.zetten[S.hist.length]);
+  const les = lesVan(S, k - 1, kijk.kosten[k - 1]);
+  kijkVraag(null);
+  toonLes(S, kijk.zetten, les, momentTekst(les), { label: '◀ Terug', id: 'waaromTerug', fn: () => kijkNaar(k, true) });
 }
 function kijkDicht() {
   if (!kijk) return;
