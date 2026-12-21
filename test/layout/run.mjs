@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.13.14', '7.14.16', '7.14.17', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', 'V2', 'V9']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -413,20 +413,134 @@ for (const [W, H] of [[360, 640], [375, 553], [375, 647]]) {
           check(n, s + ' boven de tabbalk', !!r && !!tab && r.top >= 0 && r.bottom <= tab.top + 0.5);
         }
         const t = {};
-        for (const s of ['#verder', '#weekStrip', '#spelTurbo', '#spelVriend', '#oefen-scan', '#oefen-best3', '#oefen-trucs', '#oefen-koning', '#oefen-opening']) {
+        for (const s of ['#verder', '#weekStrip', '#spelTurbo', '#spelVriend', '#oefen-scan', '#oefen-best3', '#oefen-trucs', '#oefen-koning', '#oefen-opening', '#oefen-eigen']) {
           const r = await rect(s);
           t[s] = r ? r.top : NaN;
         }
-        check(n, 'van boven: de kaart, de weekregel, de twee spelknoppen, de vijf oefeningen onder elkaar',
+        check(n, 'van boven: de kaart, de weekregel, de twee spelknoppen, de zes oefeningen onder elkaar',
           t['#verder'] < t['#weekStrip'] && t['#weekStrip'] < t['#spelTurbo'] && t['#spelTurbo'] <= t['#spelVriend'] &&
           t['#spelVriend'] < t['#oefen-scan'] && t['#oefen-scan'] < t['#oefen-best3'] && t['#oefen-best3'] < t['#oefen-trucs'] &&
-          t['#oefen-trucs'] < t['#oefen-koning'] && t['#oefen-koning'] < t['#oefen-opening']);
+          t['#oefen-trucs'] < t['#oefen-koning'] && t['#oefen-koning'] < t['#oefen-opening'] && t['#oefen-opening'] < t['#oefen-eigen']);
         const geknipt = await page.evaluate(() => [...document.querySelectorAll('#view-spelen *')]
           .filter(e => e.getClientRects().length && e.children.length === 0 && e.textContent.trim() &&
             (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1) && getComputedStyle(e).overflow !== 'visible')
           .map(e => e.textContent.trim().slice(0, 30)));
         check(n, 'geen tekst afgeknipt' + (geknipt.length ? ': ' + geknipt.join(' | ') : ''), geknipt.length === 0);
       }` });
+}
+
+/* Herkansing. De stelling na 1.e4 d5 2.Pc3 d4, waar het kind Dd1-g4 speelde (de beste zet is Pc3-e2), en vier rustige
+   stellingen; de opdracht met punten draagt het langste getal, twee cijfers. Elke stelling is lang aan de beurt. */
+const STELLING16 = 'rnbqkbnr/ppp1pppp/8/8/3pP3/2N5/PPPP1PPP/R1BQKBNR w KQkq -';
+const RUSTIG16 = [['rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -', 'g1f3', 'b1c3'], ['rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq -', 'b1c3', 'f3g5'],
+  ['r1bqkbnr/pppppppp/2n5/8/8/2N5/PPPPPPPP/R1BQKBNR w KQkq -', 'g1f3', 'c3b5'], ['r1bqkb1r/pppppppp/2n2n2/8/8/2N2N2/PPPPPPPP/R1BQKB1R w KQkq -', 'a1b1', 'h1g1']];
+const voorraad16 = (punten, n) => JSON.stringify({ v: 1, stellingen: [{ fen: STELLING16, zet: 'd1g4', best: 'c3e2', punten, fase: 1, dag: '2000-01-01' }]
+  .concat(RUSTIG16.map(([fen, zet, best]) => ({ fen, zet, best, punten: 2, fase: 1, dag: '2000-01-02' }))).slice(0, n) });
+for (const [W, H] of KLEIN) {
+  const n = '[7.16.1] ' + W + 'x' + H + ': Herkansing staat als laatste onder Oefenen, met de langste zin heel op de kaart, en is te tikken';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      for (const [aantal, zin, stock] of ${JSON.stringify([[4, '(4 van 5).', voorraad16(39, 4)], [5, 'Vind een betere zet!', voorraad16(39, 5)]])}) {
+        await vers(${W}, ${H}, { 'schaakheld-herkansing': stock });
+        const k = await page.evaluate(() => {
+          const c = document.getElementById('oefen-eigen'), z = document.getElementById('eigenZin'), o = document.getElementById('oefen-opening');
+          if (!c || !z || !o) return null;
+          c.scrollIntoView({ block: 'center' });
+          const r = c.getBoundingClientRect(), rz = z.getBoundingClientRect(), ro = o.getBoundingClientRect();
+          const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { tekst: z.textContent, onder: r.top >= ro.bottom - 0.5, raak: !!e && c.contains(e),
+            heel: rz.top >= r.top - 0.5 && rz.bottom <= r.bottom + 0.5 && rz.left >= r.left - 0.5 && rz.right <= r.right + 0.5,
+            over: z.scrollWidth > z.clientWidth + 1 || z.scrollHeight > z.clientHeight + 1, breed: document.documentElement.scrollWidth <= innerWidth + 1,
+            scherm: [r, rz].every(x => x.left >= -0.5 && x.right <= innerWidth + 0.5) };
+        });
+        check(n, aantal + ' stellingen: de kaart staat er', !!k);
+        if (!k) continue;
+        check(n, aantal + ' stellingen: de zin (' + k.tekst + ')', k.tekst.indexOf(zin) >= 0);
+        check(n, aantal + ' stellingen: onder Openingsschool', k.onder);
+        check(n, aantal + ' stellingen: de zin staat heel op de kaart, en de kaart en de zin zijn niet breder dan het scherm', k.heel && !k.over && k.scherm);
+        check(n, aantal + ' stellingen: met scrollen te bereiken en te tikken, en niets is breder dan het scherm', k.raak && k.breed);
+        await foto('herkansing-kaart-' + aantal + '-${W}x${H}');
+      }` });
+
+  const t = '[7.16.14] ' + W + 'x' + H + ': een opdracht van Herkansing: de langste zin van elke soort, de hint, Turbo\'s antwoord en elke reden van de uitleg na een goed en na twee foute antwoorden passen, het bord staat stil en niets scrolt';
+  GEVALLEN.push({ regels: [t], code: `
+      const n = ${JSON.stringify(t)};
+      let bord = null;
+      const meet = async (stap) => {
+        const m = await page.evaluate(() => {
+          const st = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble'), h = document.getElementById('hulpZin'), o = document.getElementById('onder');
+          const rh = h.getClientRects().length ? h.getBoundingClientRect() : null, ro = o.getBoundingClientRect();
+          /* Een uitleg die verder gaat dan het vak, scrolt in het vak en vervaagt over de onderste 12 px, met een pijltje: de eerste
+             reden staat er heel zonder scrollen, en van elke reden is de eerste en de laatste regel boven de vervaging te brengen. */
+          const vak = document.querySelector('#taskBox .e-body'), meer = vak && vak.scrollHeight > vak.clientHeight + 1;
+          const redenen = [...document.querySelectorAll('#taskBox .e-body p, #taskBox .e-body li')].map((e, i) => {
+            const rv = vak.getBoundingClientRect(), grens = Math.min(rv.bottom - 12, innerHeight);
+            vak.scrollTop = 0;
+            const r0 = e.getBoundingClientRect(), heel = r0.top >= rv.top - 0.5 && r0.bottom <= grens + 0.5;
+            /* scrollTop landt op hele pixels: naar boven afgerond, met een pixel speling */
+            vak.scrollTop = Math.floor(r0.top - rv.top);
+            const boven = e.getBoundingClientRect().top >= rv.top - 1;
+            vak.scrollTop = Math.ceil(Math.max(0, r0.bottom - grens));
+            const onder = e.getBoundingClientRect().bottom <= grens + 1;
+            return { tekst: e.textContent, past: (i > 0 || heel) && boven && onder && e.scrollWidth <= e.clientWidth + 1 };
+          });
+          if (vak) vak.scrollTop = 0;
+          return { strook: b.textContent, past: getComputedStyle(st).overflowY === 'hidden' && st.scrollHeight <= st.clientHeight + 1 && b.getBoundingClientRect().bottom <= st.getBoundingClientRect().bottom + 0.5,
+            hulp: rh ? h.textContent : '', hulpPast: !rh || (rh.top >= ro.top - 0.5 && rh.bottom <= Math.min(ro.bottom, innerHeight) + 0.5 && h.scrollHeight <= h.clientHeight + 1),
+            redenen, kop: (document.querySelector('#taskBox .e-head') || {}).textContent || '', pijltje: !meer || o.classList.contains('meer'),
+            sh: document.documentElement.scrollHeight, H: innerHeight, sw: document.documentElement.scrollWidth, W: innerWidth };
+        });
+        check(n, stap + ': de zin in de strook past (' + m.strook + ')', m.past);
+        check(n, stap + ': de zin onder het bord staat heel in beeld (' + m.hulp + ')', m.hulpPast);
+        for (const r of m.redenen) check(n, stap + ': de reden is te lezen, de eerste zonder scrollen (' + r.tekst + ')', r.past);
+        check(n, stap + ': staat er meer onder de rand, dan staat het pijltje er', m.pijltje);
+        check(n, stap + ': de pagina scrolt niet', m.sh <= m.H + 1 && m.sw <= m.W + 1);
+        check(n, stap + ': het bord in beeld en op dezelfde plek', binnen(await rect('#board'), ${W}, ${H}) && gelijk(bord, await rect('#board')));
+        return m;
+      };
+      for (const [soort, stock] of ${JSON.stringify([['met punten', voorraad16(39, 5)], ['zonder punten', voorraad16(null, 5)]])}) {
+        await vers(${W}, ${H}, { 'schaakheld-herkansing': stock });
+        await startOefening('eigen');
+        bord = await rect('#board');
+        const m = await meet('de opdracht ' + soort);
+        check(n, soort + ': de opdracht, in de strook en onder het bord (' + m.strook + ' ' + m.hulp + ')', m.strook === 'De gele pijl is de zet uit je potje.' &&
+          /^Er was een (zet die 39 punten beter was|betere zet)\\. Vind hem!$/.test(m.hulp));
+        await foto('herkansing-opdracht-' + soort.replace(' ', '-') + '-${W}x${H}');
+      }
+      check(n, 'testopzet: Dd1-g4 kost meer dan 2,00 met Pc3-e2 als beste zet, Pg1-f3 en Lf1-b5 kosten 1,00 of meer, Pc3-d5 minder', await page.evaluate((fen) => {
+        const S = parseFEN(fen), kost = k => moveCost(S, legalMoves(S).find(m => moveKey(m) === k));
+        const z = kost('d1g4');
+        return z.cost >= 200 && z.b === 'c3e2' && kost('g1f3').cost >= 100 && kost('f1b5').cost >= 100 && kost('c3d5').cost < 100;
+      }, ${JSON.stringify(STELLING16)}));
+      await vers(${W}, ${H}, { 'schaakheld-herkansing': ${JSON.stringify(voorraad16(39, 5))} });
+      await startOefening('eigen');
+      bord = await rect('#board');
+      /* gewacht wordt op wat het kind te zien krijgt, niet een vaste tijd: de zoektocht duurt op elke machine anders */
+      const totDat = (f) => page.waitForFunction(f, null, { timeout: 20000 });
+      await klikTekst(/Hint/);
+      await totDat(() => BD.glow.size === 1);
+      const h = await meet('na de hint');
+      check(n, 'de hint (' + h.hulp + ')', /oplicht/.test(h.hulp));
+      await zet('g1f3');
+      await totDat(() => session.phase === 'puzzle' && session.tries === 1);
+      const f = await meet('na een foute zet');
+      check(n, 'Turbo\\'s antwoord (' + f.hulp + ')', /^Turbo speelt dan: .+\\. Probeer nog een zet\\.$/.test(f.hulp));
+      await foto('herkansing-fout-${W}x${H}');
+      await zet('f1b5');
+      await totDat(() => session.phase === 'review' && !!session.uitleg && !!document.querySelector('#taskBox .e-head'));
+      const u = await meet('na twee foute zetten');
+      check(n, 'Zo zit het, met drie redenen, de laatste de lijn (' + u.redenen.map(r => r.tekst).join(' | ') + ')', u.kop === 'Zo zit het' && u.redenen.length === 3 &&
+        /^Turbo speelt dan: /.test(u.redenen[0].tekst) && /^Beter was: /.test(u.redenen[1].tekst) && /^Daarna: Turbo /.test(u.redenen[2].tekst));
+      await foto('herkansing-uitleg-${W}x${H}');
+      await vers(${W}, ${H}, { 'schaakheld-herkansing': ${JSON.stringify(voorraad16(39, 5))} });
+      await startOefening('eigen');
+      bord = await rect('#board');
+      await zet('c3d5');
+      await totDat(() => session.phase === 'review' && !!session.uitleg && !!document.querySelector('#taskBox .e-head'));
+      const g = await meet('na een goed antwoord');
+      check(n, 'Goed gevonden, met Turbo\\'s antwoord (' + g.kop + ': ' + g.redenen.map(r => r.tekst).join(' | ') + ')', /Goed gevonden!/.test(g.kop) &&
+        g.redenen.length === 1 && /^Turbo speelt dan: .+\\.$/.test(g.redenen[0].tekst));
+      await foto('herkansing-goed-${W}x${H}');` });
 }
 
 /* de hint is op elk veld te zien (de twee kleuren van een gekozen veld) en klopt hoogstens drie keer;
@@ -2362,7 +2476,7 @@ for (const [W, H] of KLEIN.concat([[1024, 748]])) {
         const voor = await rect('#board');
         await page.evaluate(zetten => { const S = session.S;
           for (const k of zetten) makeMove(S, legalMoves(S).find(x => moveKey(x) === k));
-          for (const p of [4, 8, 12]) session.kosten[p] = { s: 300, e: 0, punten: { verschil: 13 } };
+          for (const p of [4, 8, 12]) session.kosten[p] = { s: 300, e: 0, einde: { z: null, b: null }, punten: { verschil: 13 } };
           nieuweStand(S); renderBoard();
           endGame({ over: true, result: 'b', reason: 'opgave' }); }, zetten);
         await page.waitForTimeout(1600);

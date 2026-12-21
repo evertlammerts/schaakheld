@@ -41,18 +41,21 @@ const COUNTERS = ['xp', 'wins', 'stars', 'c.gamesPlayed', 'c.winsL2', 'c.winsL3'
   'c.winsOnline', 'c.perfectScans', 'c.safeCorrect', 'c.best3Gold',
   'c.predictHits', 'c.patienceBonus', 'c.cloudUsed', 'c.drie'];
 const PREFS = ['name', 'sound', 'guard', 'predict', 'theme', 'weekGoal', 'start'];
-const DRILL_KINDS = ['scan', 'best3', 'trucs', 'koning', 'opening'];
+const DRILL_KINDS = ['scan', 'best3', 'trucs', 'koning', 'opening', 'eigen'];
 const LOG_DAYS = 28, WEEKS_KEPT = 16, MAX_LOG = 400, MAX_FRIENDS = 64;
 /* per vriend de potjes die dit apparaat telde; een staat toont er hoogstens vier (spel en vorige) */
 const GETELD_PER_VRIEND = 8;
-/* de vijf oefenspellen; ref is de richttijd (ms) per opdracht voor de vorm-score */
+/* de oefenspellen; ref is de richttijd (ms) per opdracht voor de vorm-score */
 const DRILLS = {
   scan: { e: '🔍', naam: 'Speurogen', ref: 25000 },
   best3: { e: '🥇', naam: 'De Beste Zet', ref: 30000 },
   trucs: { e: '🎒', naam: 'Turbo’s Trucendoos', ref: 30000 },
   koning: { e: '🛡️', naam: 'Koning ontsnapt', ref: 30000 },
-  opening: { e: '📖', naam: 'Openingsschool', ref: 40000 }
+  opening: { e: '📖', naam: 'Openingsschool', ref: 40000 },
+  eigen: { e: '🪃', naam: 'Herkansing', ref: 30000 }
 };
+/* Herkansing oefent een voorraad die alleen op dit apparaat staat: geen weekdoel vraagt erom */
+const DOEL_SPELLEN = DRILL_KINDS.filter(k => k !== 'eigen');
 /* "topronde" staat nergens anders uitgelegd waar een kind het woord leest */
 const TOP_UITLEG = ' (12 sterren of meer)';
 /* weekdoel-sjablonen: sleutel in de weektellers, tekst voor het kind */
@@ -122,7 +125,7 @@ function normGoal(g) {
   if (!(n >= 1 && n <= 200)) return null;
   const out = { kind, n };
   if (GOAL_KINDS[kind].lvl) out.lvl = [1, 2, 3].includes(+g.lvl) ? +g.lvl : 2;
-  if (GOAL_KINDS[kind].game) out.game = DRILL_KINDS.includes(g.game) ? g.game : 'scan';
+  if (GOAL_KINDS[kind].game) out.game = DOEL_SPELLEN.includes(g.game) ? g.game : 'scan';
   return out;
 }
 
@@ -4956,7 +4959,7 @@ function leesRondjes() {
   const goed = e => !!e && Number.isInteger(e.round) && e.round >= 1 && e.round <= 4 &&
     Number.isInteger(e.earned) && e.earned >= 0 && e.earned <= 3 * e.round;
   /* een openingsles houdt alleen zijn sterren, nooit een rondje */
-  const kapot = DRILL_KINDS.filter(k => k in r && (k === 'opening' || !goed(r[k])));
+  const kapot = DRILL_KINDS.filter(k => k in r && (k === 'opening' || !(k === 'eigen' ? eigenRondjeLeesbaar(r[k]) : goed(r[k]))));
   if (kapot.length) {
     kapot.forEach(k => { delete r[k]; });
     opslag(RONDJES_KEY, Object.keys(r).length ? JSON.stringify(r) : null);
@@ -4975,6 +4978,7 @@ function bewaarRondje() {
   } else {
     const r = leesRondjes();
     r[session.kind] = { round: session.round, earned: session.earned };
+    if (session.kind === 'eigen') r.eigen.stellingen = session.eigen.stellingen;
     toonBewaard(opslag(RONDJES_KEY, JSON.stringify(r)));
   }
 }
@@ -5067,10 +5071,14 @@ function herkansingLeesbaar(p) {
   if (S.ep >= 0 && ((S.ep >> 4) !== 5 || S.board[S.ep - 16] !== 'p')) return false;
   if (attacked(S, S.kings[other(S.turn)], S.turn) || positionKey(S) !== p.fen) return false;
   const zetten = legalMoves(S).map(moveKey);
-  if (!zetten.includes(p.zet) || !zetten.includes(p.best) || p.zet === p.best) return false;
+  if (!zetten.includes(p.zet) || !zetten.includes(p.best) || p.zet === p.best || andereDanDame(p.best)) return false;
   if (p.punten !== null && !(Number.isInteger(p.punten) && p.punten >= 0)) return false;
   return Number.isInteger(p.fase) && p.fase >= 1 && p.fase <= HERKANSING_FASEN && echteDag(p.dag);
 }
+/* het bord maakt van een promotie altijd een dame: een andere promotie kan het kind nooit spelen */
+function andereDanDame(k) { return /^[a-h][1-8][a-h][1-8][rbn]$/.test(k); }
+/* De kosten van zo'n zet hingen aan de eerdere zetten van het potje, en die bewaart de voorraad niet. */
+function kostUitPotje(r) { return ['herhaling', '50'].includes(r.einde.z) || ['herhaling', '50'].includes(r.einde.b); }
 function echteDag(d) {
   const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(d);
   return !!m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toISOString().slice(0, 10) === d;
@@ -5120,6 +5128,7 @@ function bewaarHerkansing(st) {
   }
   const nieuw = [];
   for (const x of merk) {
+    if (kostUitPotje(x.r) || andereDanDame(x.r.b)) continue;
     /* twee gemarkeerde zetten in dezelfde stelling: de duurste telt */
     if (!nieuw.some(p => p.fen === voor[x.ply])) nieuw.push({ fen: voor[x.ply], zet: x.r.z, best: x.r.b, punten: x.r.punten.verschil, fase: 1, dag: todayStr() });
   }
@@ -5496,9 +5505,12 @@ function gezien() { P.lastSeen = new Date().toISOString().slice(0, 10); saveP();
 function afgemaakt(kind) { P.lastKind = kind; saveP(); }
 function startDrill(kind) {
   if (kind === 'opening') { openingChooser(); return; }
+  if (kind === 'eigen' && !eigenOpen()) return;
   gezien();
   const verder = leesRondjes()[kind];
   session = { kind, S: null, round: verder ? verder.round : 0, earned: verder ? verder.earned : 0, task: null, phase: 'idle', lastType: null };
+  if (kind === 'eigen') session.eigen = verder ? { stellingen: verder.stellingen.map(eigenKopie), poging: verder.poging || null } :
+    { stellingen: eigenVolgorde(leesHerkansing()).slice(0, 5).map(eigenKopie), poging: null };
   showScreen('play');
   $('modeTitle').textContent = MODE_TITLES[kind];
   $('patience').classList.add('hidden');
@@ -5536,6 +5548,7 @@ function nextRound() {
     let ok = false;
     session.diff = 0.5;
     try { ok = buildRound(); } catch (e) { ok = false; }
+    if (!session) return;
     session.t0 = Date.now();
     spin(false);
     if (!ok) {
@@ -5554,6 +5567,7 @@ function buildRound() {
   if (kind === 'best3') return session.round % 2 === 0 ? buildSafe() || buildBest3() : buildBest3();
   if (kind === 'trucs') return buildTrucs();
   if (kind === 'koning') return buildKoning();
+  if (kind === 'eigen') return buildEigen();
   return false;
 }
 /* zetten vergelijken op van/naar/promotie: de generator en het bord maken
@@ -5749,6 +5763,7 @@ function laatAntwoordZien(m, kies, klaar) {
 function puzzleAttempt(m) {
   if (!session) return;
   if (session.kind === 'koning') { koningAttempt(m); return; }
+  if (session.kind === 'eigen') { eigenAttempt(m); return; }
   if (session.phase === 'puzzle2') { mate2Second(m); return; }
   if (session.phase !== 'puzzle') return;
   const t = session.task;
@@ -6641,6 +6656,222 @@ function koningAttempt(m) {
   });
 }
 
+/* Herkansing: de stellingen van de lastige zetten uit je eigen potjes tegen Turbo */
+/* het rondje bewaart van elke stelling wat de voorraad zei toen het haar nam */
+const EIGEN_VELDEN = ['fen', 'zet', 'best', 'punten', 'fase', 'dag'];
+function eigenKopie(p) { const k = {}; EIGEN_VELDEN.forEach(f => { k[f] = p[f]; }); return k; }
+function eigenZelfde(a, b) { return EIGEN_VELDEN.every(f => a[f] === b[f]); }
+/* wat het langst aan de beurt is eerst, dan wat het eerst aan de beurt komt; bij dezelfde dag de volgorde van de voorraad */
+function eigenVolgorde(lijst) {
+  return lijst.map((p, i) => [p, i]).sort((x, y) => (x[0].dag < y[0].dag ? -1 : x[0].dag > y[0].dag ? 1 : x[1] - y[1])).map(x => x[0]);
+}
+/* een rondje dat al loopt, gaat door, ook als er intussen minder dan vijf stellingen zijn */
+function eigenOpen() { return leesHerkansing().length >= 5 || !!leesRondjes().eigen; }
+function renderEigenKaart() {
+  const k = $('oefen-eigen');
+  if (!k) return;
+  const n = leesHerkansing().length, open = eigenOpen();
+  k.disabled = !open;
+  $('eigenZin').textContent = open ? 'Je lastige zetten uit potjes tegen Turbo. Vind een betere zet!' :
+    'Je lastige zetten uit potjes tegen Turbo worden hier opdrachten (' + n + ' van 5).';
+}
+const EIGEN_EINDES = ['mat', 'pat', 'herhaling', '50', 'materiaal'];
+/* Een rondje in uitvoering: vijf verschillende stellingen die te lezen zijn, en midden in een opdracht wat al gebeurde:
+   een foute zet met Turbo's antwoord uit de meting, en de hint. */
+function eigenRondjeLeesbaar(e) {
+  if (!e || !Number.isInteger(e.round) || e.round < 0 || e.round > 4 || !Number.isInteger(e.earned) || e.earned < 0 || e.earned > 3 * e.round) return false;
+  if (!Array.isArray(e.stellingen) || e.stellingen.length !== 5 || !e.stellingen.every(herkansingLeesbaar)) return false;
+  if (new Set(e.stellingen.map(p => p.fen)).size !== 5) return false;
+  const pg = e.poging;
+  if (pg == null) return true;
+  const sleutel = x => x === null || (typeof x === 'string' && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(x));
+  return typeof pg.fen === 'string' && (pg.tries === 0 || pg.tries === 1) && typeof pg.hint === 'boolean' && sleutel(pg.fout) && sleutel(pg.antwoord) &&
+    (pg.einde === null || EIGEN_EINDES.includes(pg.einde)) && (pg.fout === null) === (pg.tries === 0);
+}
+function zetMet(S, k) { return k ? legalMoves(S).find(m => moveKey(m) === k) || null : null; }
+/* of de zet van het kind het potje zelf beëindigt, staat op het bord erna; de lijn van de meting kan later eindigen */
+function eigenEinde(S, z) {
+  makeMove(S, z);
+  const st = gameEnd(S);
+  unmakeMove(S);
+  return st.over ? st.reason : null;
+}
+/* wat na de zet van het kind gebeurt: het einde van het potje, of Turbo's antwoord uit de meting */
+function eigenNaZin(S, z, antwoord, einde) {
+  if (einde === 'mat') return 'Schaakmat! 👑';
+  if (einde) return 'Dan is het remise.';
+  makeMove(S, z);
+  const a = zetMet(S, antwoord), naam = a ? moveNameNL(S, a) : null;
+  unmakeMove(S);
+  return naam ? 'Turbo speelt dan: ' + zetB(naam) : '';
+}
+/* de lijn die de meting na de beste zet verwacht, Turbo's zet eerst */
+function eigenLijn(S, b, lijn) {
+  makeMove(S, b);
+  const delen = [];
+  for (const k of lijn) {
+    const x = zetMet(S, k);
+    if (!x) break;
+    delen.push((delen.length % 2 ? 'jij ' : 'Turbo ') + '<b>' + moveNameNL(S, x) + '</b>');
+    makeMove(S, x);
+  }
+  for (let i = 0; i <= delen.length; i++) unmakeMove(S);
+  return delen.length ? 'Daarna: ' + delen.join(', ') + '.' : null;
+}
+function dagNa(dag, n) {
+  const d = new Date(+dag.slice(0, 4), +dag.slice(5, 7) - 1, +dag.slice(8, 10) + n);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+const EIGEN_VRAAG = 'De gele pijl is de zet uit je potje.';
+function buildEigen() {
+  const e = session.eigen, i = session.round - 1, lijst = leesHerkansing();
+  let p = lijst.find(x => x.fen === e.stellingen[i].fen);
+  /* een stelling die intussen uit de voorraad ging of opnieuw begon, komt niet uit het oude rondje */
+  if (!p || !eigenZelfde(p, e.stellingen[i])) {
+    p = eigenVolgorde(lijst).find(x => !e.stellingen.some(y => y.fen === x.fen));
+    if (!p) { eigenRondjeOp(); return true; }
+    e.stellingen[i] = eigenKopie(p);
+  }
+  const S = parseFEN(p.fen), z = zetMet(S, p.zet);
+  session.task = { S, p: eigenKopie(p), hintUsed: false, pijl: { from: z.from, to: z.to, cls: 'a-sun' } };
+  session.S = S;
+  session.phase = 'puzzle';
+  session.tries = 0;
+  BD.mode = 'puzzle';
+  BD.arrows = [session.task.pijl];
+  /* de zin van de opdracht staat in twee delen, de strook eerst: met een getal van twee cijfers past hij niet heel in de strook */
+  opdracht(EIGEN_VRAAG, (p.punten ? 'Er was een zet die ' + punten(p.punten) + ' beter was.' : 'Er was een betere zet.') + ' Vind hem!');
+  setActions([{ label: '💡 Hint', cls: 'plain small hint', fn: eigenHint, id: 'hint' }]);
+  const pg = e.poging && e.poging.fen === p.fen ? e.poging : null;
+  e.poging = pg;
+  if (pg && pg.hint) { session.task.hintUsed = true; eigenHintTonen(); }
+  const fout = pg && pg.tries ? zetMet(S, pg.fout) : null;
+  if (fout) {
+    session.tries = 1;
+    eigenFoutTonen(fout, pg.antwoord, pg.einde);
+  }
+  renderBoard();
+  return true;
+}
+/* geen stelling meer voor deze plek: het rondje is klaar met wat er gedaan is */
+function eigenRondjeOp() {
+  wisRondje('eigen');
+  if (session.round <= 1) { goHome('spelen'); return; }
+  session.af = true;
+  afgemaakt('eigen');
+  if (session.earned >= 12) bumpWeek('top.eigen', 1);
+  drillSummary();
+}
+function eigenHint() {
+  if (!session || session.kind !== 'eigen' || session.phase !== 'puzzle' || session.task.hintUsed) return;
+  session.task.hintUsed = true;
+  eigenHintTonen();
+  eigenPoging();
+}
+function eigenHintTonen() {
+  BD.glow.add(zetMet(session.S, session.task.p.best).from);
+  renderBoard();
+  hulpZin('Kijk naar het stuk dat nu oplicht. Met deze hint is de opdracht nog 2 sterren waard.');
+  if (actionBtns.hint) actionBtns.hint.disabled = true;
+}
+/* de foute zet en de hint staan bij het rondje zodra ze er zijn: een herlading geeft geen nieuwe eerste poging */
+function eigenPoging(fout) {
+  const e = session.eigen, t = session.task, oud = e.poging || { fout: null, antwoord: null, einde: null };
+  e.poging = Object.assign({ fen: t.p.fen, tries: session.tries, hint: t.hintUsed, fout: oud.fout, antwoord: oud.antwoord, einde: oud.einde }, fout || {});
+  const r = leesRondjes();
+  r.eigen = { round: session.round - 1, earned: session.earned, stellingen: e.stellingen, poging: e.poging };
+  toonBewaard(opslag(RONDJES_KEY, JSON.stringify(r)));
+}
+function eigenFoutTonen(fout, antwoord, einde) {
+  const S = session.S;
+  makeMove(S, fout);
+  const a = einde ? null : zetMet(S, antwoord);
+  unmakeMove(S);
+  BD.arrows = [session.task.pijl].concat(a ? [{ from: a.from, to: a.to, cls: 'a-coral' }] : []);
+  hulpZin([eigenNaZin(S, fout, antwoord, einde), 'Probeer nog een zet.'].filter(Boolean).join(' '));
+}
+/* Vooraf wordt niets gemeten: alleen een antwoord kost een zoektocht, dezelfde als voor een zet in een potje. */
+function eigenAttempt(m) {
+  if (!session || session.phase !== 'puzzle') return;
+  const t = session.task, S = session.S, vandaag = todayStr();
+  /* de opdracht vraagt een betere zet dan de gele pijl: die kost geen poging en geen meting */
+  if (moveKey(m) === t.p.zet) { say('Dat is de zet uit je potje. Zoek een andere!'); return; }
+  say(EIGEN_VRAAG);
+  session.phase = 'busy';
+  BD.mode = 'off';
+  clearSel();
+  renderBoard();
+  spin(true, 'Turbo kijkt naar je zet… 🐢');
+  later(() => {
+    const r = moveCost(S, m);
+    spin(false);
+    if (moveKey(m) === t.p.best || r.cost < 100) eigenGoed(m, r, vandaag); else eigenFout(m, r, vandaag);
+  }, 60);
+}
+function eigenGoed(m, r, vandaag) {
+  const t = session.task, S = session.S, sterren = session.tries === 0 ? (t.hintUsed ? 2 : 3) : 1, einde = eigenEinde(S, m);
+  const zin = eigenNaZin(S, m, einde ? null : r.lz[0] || null, einde);
+  session.phase = 'review';
+  BD.glow.clear();
+  BD.arrows = [];
+  hulpZin(null);
+  playMove(m, () => {
+    eigenUitkomst(true, vandaag);
+    awardRound(sterren, 'Goed gevonden!', zin ? [zin] : []);
+  });
+}
+function eigenFout(m, r, vandaag) {
+  const t = session.task, S = session.S, einde = eigenEinde(S, m), antwoord = einde ? null : r.lz[0] || null;
+  session.tries++;
+  hulpZin(null);
+  /* een foute zet staat meteen bij het rondje: een herlading of Pauze terwijl Turbo antwoordt, geeft geen nieuwe poging */
+  if (session.tries < 2) { snd.bad(); eigenPoging({ fout: moveKey(m), antwoord, einde }); } else { eigenUitkomst(false, vandaag); scoreTask(0); }
+  const zin = eigenNaZin(S, m, antwoord, einde);
+  const verder = () => {
+    BD.last = null;
+    if (session.tries < 2) {
+      session.phase = 'puzzle';
+      BD.mode = 'puzzle';
+      eigenFoutTonen(m, antwoord, einde);
+      renderBoard();
+      return;
+    }
+    session.phase = 'review';
+    BD.glow.clear();
+    const b = zetMet(S, r.b), redenen = [zin, 'Beter was: ' + zetB(moveNameNL(S, b)), eigenLijn(S, b, r.lb)];
+    BD.arrows = [{ from: b.from, to: b.to, cls: 'a-leaf' }];
+    renderBoard();
+    playMove(b, () => {
+      session.uitleg = { kop: 'Zo zit het', lijst: redenen.filter(Boolean) };
+      hulpZin(null);
+      toonUitleg();
+      setActions([{ label: 'Volgende ▶', cls: 'sun', fn: nextRound }]);
+    });
+  };
+  BD.arrows = [];
+  playMove(m, () => {
+    const a = einde ? null : zetMet(S, antwoord);
+    if (!a) { later(() => { unmakeMove(S); verder(); }, 900); return; }
+    BD.arrows = [{ from: a.from, to: a.to, cls: 'a-coral' }];
+    renderBoard();
+    later(() => playMove(a, () => later(() => { unmakeMove(S); unmakeMove(S); verder(); }, 900)), 600);
+  });
+}
+/* Wat het antwoord met de stelling in de voorraad doet. De eerste keer goed zonder hint, op of na haar dag: een fase omhoog,
+   na de derde keer eruit. Opgelost voor haar dag: niets. Anders: weer fase 1, morgen aan de beurt. */
+function eigenUitkomst(opgelost, vandaag) {
+  const t = session.task, lijst = leesHerkansing(), i = lijst.findIndex(x => x.fen === t.p.fen);
+  session.eigen.poging = null;
+  if (i < 0) return;
+  const x = lijst[i];
+  if (opgelost && x.dag > vandaag) return;
+  if (opgelost && session.tries === 0 && !t.hintUsed) {
+    if (x.fase >= HERKANSING_FASEN) lijst.splice(i, 1);
+    else lijst[i] = Object.assign({}, x, { fase: x.fase + 1, dag: dagNa(vandaag, x.fase === 1 ? 1 : 3) });
+  } else lijst[i] = Object.assign({}, x, { fase: 1, dag: dagNa(vandaag, 1) });
+  schrijfHerkansing(lijst);
+}
+
 /* --- shared drill scoring --- */
 /* de boekhouding van één opdracht: sterren, XP, vorm-log, weekteller */
 function scoreTask(stars) {
@@ -6690,10 +6921,10 @@ function drillSummary() {
   if (e >= 12) { snd.win(); celebrate(); } else snd.good();
   const kind = session.kind;
   showModal('<div class="m-emoji">' + emoji + '</div><h2>Rondje klaar!</h2>' +
-    '<p>Je verdiende <b>' + e + '</b> van de 15 sterren.<br>' + line + '</p>' + trofeeRij(voorKaart()) +
-    '<div class="m-btns"><button class="btn sun" id="mAgain">Nog een rondje! 🔁</button>' +
+    '<p>Je verdiende <b>' + e + '</b> van de ' + 3 * (session.round - 1) + ' sterren.<br>' + line + '</p>' + trofeeRij(voorKaart()) +
+    '<div class="m-btns">' + (kind !== 'eigen' || eigenOpen() ? '<button class="btn sun" id="mAgain">Nog een rondje! 🔁</button>' : '') +
     '<button class="btn plain" id="mHome">🏠 Naar huis</button></div>', () => {
-      $('mAgain').addEventListener('click', () => { closeModal(); startDrill(kind); });
+      if ($('mAgain')) $('mAgain').addEventListener('click', () => { closeModal(); startDrill(kind); });
       $('mHome').addEventListener('click', goHome);
     });
 }
@@ -7494,8 +7725,8 @@ function onCell(sq) {
   }
   if (BD.mode === 'puzzle') {
     if (session.phase !== 'puzzle' && session.phase !== 'puzzle2') return;
-    /* de pijl van Turbo's antwoord op de vorige poging blijft tot de volgende tik */
-    BD.arrows = [];
+    /* de pijl van Turbo's antwoord op de vorige poging blijft tot de volgende tik; de zet uit het potje blijft staan */
+    BD.arrows = session.kind === 'eigen' && session.task ? [session.task.pijl] : [];
     const S = session.S;
     const p = S.board[sq];
     if (BD.sel == null) {
@@ -8994,7 +9225,7 @@ function goalFlow() {
     $('goalKinds').innerHTML = Object.keys(GOAL_KINDS).map(k =>
       chip('', 'kind', k, GOAL_KINDS[k].e + ' ' + GOAL_KINDS[k].naam, k === st.kind)).join('');
     $('goalSub').innerHTML = K.lvl ? [1, 2, 3].map(l => chip('', 'lvl', l, TURBO_NAMES[l], l === st.lvl)).join('') :
-      (K.game ? DRILL_KINDS.map(d => chip('', 'game', d, DRILLS[d].e + ' ' + DRILLS[d].naam, d === st.game)).join('') : '');
+      (K.game ? DOEL_SPELLEN.map(d => chip('', 'game', d, DRILLS[d].e + ' ' + DRILLS[d].naam, d === st.game)).join('') : '');
     $('goalNs').innerHTML = K.ns.map(n => chip('big', 'n', n, n, n === st.n)).join('');
     $('goalPreview').innerHTML = 'Elke week ' + goalText(normGoal(st), true) + '. ' + goalMotto(st);
   };
@@ -9195,6 +9426,7 @@ function renderHome() {
   renderPatBook();
   renderWeek();
   renderWeekStrip();
+  renderEigenKaart();
   renderVorm();
   renderLevelPath();
   renderIkBewaard();
