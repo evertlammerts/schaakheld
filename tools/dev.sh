@@ -1,7 +1,7 @@
 #!/bin/sh
 # Lokale ontwikkelservers: de app uit MAP op POORT, en de Go-server op
-# POORT+1000 met precies die app als origin. De server staat maar een
-# CORS-origin toe, dus elke app-poort krijgt een eigen server en datamap.
+# POORT+1000 met precies die app als origin. Elke app-poort krijgt een
+# eigen server en datamap.
 #
 #   tools/dev.sh start [MAP] [POORT]   standaard: deze repo op 8711
 #   tools/dev.sh stop [POORT]          zonder poort: alles stoppen

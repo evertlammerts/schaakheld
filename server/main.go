@@ -13,12 +13,16 @@ import (
 func main() {
 	addr := flag.String("addr", ":8484", "listen-adres")
 	data := flag.String("data", "./data", "map voor profielblobs")
-	origin := flag.String("origin", "https://evert.lammerts.online", "toegestane CORS-origin (de PWA)")
+	origin := flag.String("origin", standaardOrigins, "toegestane origins voor CORS en de relay, met komma's ertussen")
 	delay := flag.Duration("delay", defaultDelay, "vaste vertraging op inwissel-antwoorden")
 	slots := flag.Int("redeem-slots", defaultSlots, "max gelijktijdige inwisselpogingen")
 	maxLinks := flag.Int("max-links", defaultMaxLinks, "max openstaande koppelcodes")
 	maxAccounts := flag.Int("max-accounts", 64, "max profielen op schijf")
 	flag.Parse()
+	origins, err := leesOrigins(*origin)
+	if err != nil {
+		log.Fatal(err)
+	}
 	if linkTabelTeKlein(*delay, *slots, *maxLinks) {
 		log.Printf("waarschuwing: met -delay %v en -redeem-slots %d houdt een spuiter -max-links %d vol; een echt kind krijgt dan 429 op zijn koppelcode",
 			*delay, *slots, *maxLinks)
@@ -30,7 +34,7 @@ func main() {
 
 	srv, err := newServer(config{
 		dataDir:     *data,
-		origin:      *origin,
+		origins:     origins,
 		redeemDelay: *delay,
 		redeemSlots: *slots,
 		maxLinks:    *maxLinks,

@@ -26,7 +26,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -342,11 +342,13 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.wsActive.Add(-1)
 
-	pat := "*"
-	if u, err := url.Parse(s.cfg.origin); err == nil && u.Host != "" {
-		pat = u.Host
+	// Dezelfde origins als CORS. De eigen controle van de bibliotheek staat
+	// uit: die laat ook een origin met de host van de server zelf toe.
+	if o := r.Header.Get("Origin"); o != "" && !slices.Contains(s.cfg.origins, o) {
+		http.Error(w, "origin niet toegestaan", http.StatusForbidden)
+		return
 	}
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: []string{pat}})
+	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
