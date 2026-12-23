@@ -9,8 +9,8 @@ class PaginaTest: XCTestCase {
         return scenes.flatMap(\.windows).compactMap { $0.rootViewController as? PaginaController }.first!.web
     }
 
-    func pagina(_ code: String) async throws -> Any? {
-        try await web.callAsyncJavaScript(code, arguments: [:], in: nil, contentWorld: .page)
+    func pagina(_ code: String, _ gegevens: [String: Any] = [:]) async throws -> Any? {
+        try await web.callAsyncJavaScript(code, arguments: gegevens, in: nil, contentWorld: .page)
     }
 
     private func klopt(_ voorwaarde: String) async -> Bool {
@@ -43,6 +43,23 @@ class PaginaTest: XCTestCase {
         await WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeLocalStorage], modifiedSince: .distantPast)
         web.load(URLRequest(url: paginaAdres))
         await wacht(tot: staatEr)
+    }
+
+    /* het script draagt het teken van de telefoon, dus een nieuw teken vraagt een nieuw script */
+    func startOpEenNieuweTelefoon(opslagKwamMee: Bool) async throws {
+        web.load(URLRequest(url: URL(string: "about:blank")!))
+        await wacht(tot: "location.href === 'about:blank'")
+        try FileManager.default.removeItem(at: Kopie.teken)
+        versScript()
+        if !opslagKwamMee { return try await startNadatIOSDeOpslagWiste() }
+        web.load(URLRequest(url: paginaAdres))
+        await wacht(tot: staatEr)
+    }
+
+    func versScript() {
+        let scripts = web.configuration.userContentController
+        scripts.removeAllUserScripts()
+        scripts.addUserScript(Kopie.script)
     }
 }
 
@@ -217,15 +234,77 @@ final class AppTests: PaginaTest {
         }
     }
 
-    func testKopieGaatNietMeeInEenReservekopie() async throws {
+    func testNieuweTelefoonHoudtAllesEnTeltOnderEenEigenId() async throws {
+        for opslagKwamMee in [false, true] {
+            try await legeApp()
+            let oudeId = try await pagina("""
+                setPref('name', 'Mees');
+                opslag(POTJE_KEY, '{"v":2,"games":{}}');
+                bump('xp', 40);
+                setFriend('vriendfien1', { k: 'a'.repeat(43), host: true, naam: 'Fien' });
+                bewaarPaar('vriendfien1', Object.assign(paarVan('vriendfien1'), { hoogste: 3 }));
+                return DEV;
+                """) as? String
+            let oudMerk = try await pagina("return paarVan('vriendfien1').merk;") as? String
+            let oudeTelefoon = try await pagina("bump('xp', 7); const d = JSON.stringify(DOC); DOC.cnt.xp[DEV] = 40; P.xp = 40; saveP(); return d;") as? String
+            try await startOpEenNieuweTelefoon(opslagKwamMee: opslagKwamMee)
+            let stand = "[P.name, String(P.xp), opslag(POTJE_KEY)]"
+            let na = try await pagina("return \(stand);") as? [String]
+            XCTAssertEqual(na, ["Mees", "40", #"{"v":2,"games":{}}"#])
+            let nieuweId = try await pagina("return DEV;") as? String
+            XCTAssertNotEqual(nieuweId, oudeId)
+            let vriend = try await pagina("const p = paarVan('vriendfien1'); return [P.friends.vriendfien1.naam, String(p.hoogste), p.merk];") as? [String]
+            XCTAssertEqual(vriend.map { Array($0.prefix(2)) }, ["Fien", "3"])
+            XCTAssertNotEqual(vriend?.last, oudMerk)
+
+            _ = try await pagina("bump('xp', 5);")
+            try await startNadatIOSDeOpslagWiste()
+            let later = try await pagina("return [DEV, String(P.xp)];") as? [String]
+            XCTAssertEqual(later, [try XCTUnwrap(nieuweId), "45"])
+
+            let samen = try await pagina("applyRemoteDoc(JSON.parse(oud)); return P.xp;", ["oud": try XCTUnwrap(oudeTelefoon)]) as? Int
+            XCTAssertEqual(samen, 52, "40 van voor de reservekopie, 7 op de oude telefoon en 5 op de nieuwe")
+        }
+    }
+
+    func testZonderLeesbaarTekenHoudtDeTelefoonHaarId() async throws {
+        for eersteStart in [true, false] {
+            try await legeApp()
+            let id = try await pagina("if (\(eersteStart)) localStorage.removeItem('schaakheld-toestel'); return DEV;") as? String
+            let teken = try Data(contentsOf: Kopie.teken)
+            try FileManager.default.removeItem(at: Kopie.teken)
+            try FileManager.default.createDirectory(at: Kopie.teken, withIntermediateDirectories: false)
+            versScript()
+            try await startNadatIOSDeOpslagWiste()
+            let zonder = try await pagina("return DEV;") as? String
+            try FileManager.default.removeItem(at: Kopie.teken)
+            try teken.write(to: Kopie.teken)
+            versScript()
+            try await startNadatIOSDeOpslagWiste()
+            let weer = try await pagina("return [DEV, localStorage.getItem('schaakheld-toestel')];") as? [String]
+            XCTAssertEqual([zonder, weer?.first, weer?.last], [id, id, Kopie.toestel])
+        }
+    }
+
+    func testKopieGaatMeeInEenReservekopie() async throws {
         try await legeApp()
-        let map = Kopie.bestand.deletingLastPathComponent()
-        XCTAssertEqual(try map.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        for zin in ["eerst", "daarna"] {
+            _ = try await pagina("localStorage.setItem('zin', '\(zin)');")
+            await wacht(tot: "(await (await fetch('/kopie')).json()).zin === '\(zin)'")
+        }
+        var blijftAchter = [URL: Bool]()
+        for bestand in [Kopie.bestand, Kopie.bestand.deletingLastPathComponent(), Kopie.teken] {
+            blijftAchter[bestand] = try bestand.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+        }
+        XCTAssertEqual(blijftAchter, [Kopie.bestand: false, Kopie.bestand.deletingLastPathComponent(): false, Kopie.teken: true])
+        XCTAssertTrue(Kopie.toestel.hasSuffix(try XCTUnwrap(UIDevice.current.identifierForVendor).uuidString))
     }
 }
 
-/* ios/test.sh draait deze twee in aparte rondes en installeert ertussen een
-   nieuwe build over de vorige heen, zoals een update uit de App Store. */
+/* ios/test.sh draait deze in aparte rondes. Voor testNaDeUpdate installeert
+   het een nieuwe build over de vorige heen, zoals een update uit de App Store;
+   voor testNaEenReservekopie wist het elk bestand dat iOS uit een
+   reservekopie laat. */
 final class UpdateTests: PaginaTest {
     private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as! String
 
@@ -247,5 +326,15 @@ final class UpdateTests: PaginaTest {
         XCTAssertTrue(stand?[3]?.contains("Mees") ?? false)
         let zelfdeApparaat = try await pagina("return localStorage.getItem('test-dev') === DEV;") as? Bool
         XCTAssertEqual(zelfdeApparaat, true)
+    }
+
+    func testNaEenReservekopie() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NA_RESERVEKOPIE"] == "1", "draait alleen vanuit ios/test.sh")
+        await wacht(tot: staatEr)
+        let stand = try await pagina("return [P.name, String(P.xp)];") as? [String]
+        XCTAssertEqual(stand, ["Mees", "40"])
+        let ids = try await pagina("return [localStorage.getItem('test-dev'), DEV];") as? [String]
+        XCTAssertEqual(ids?.count, 2)
+        XCTAssertNotEqual(ids?[0], ids?[1])
     }
 }

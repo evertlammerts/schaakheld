@@ -1,8 +1,9 @@
 #!/bin/sh
 # Bouwt de iOS-app en draait ios/Tests in een eigen, lege simulator die na
 # afloop weer weg is. De eerste ronde draait alle tests op build 1; daarna
-# komt build 2 eroverheen en moet de voortgang er nog zijn. Voor de laatste
-# ronde is de opslag van WebKit van de schijf gewist, zoals iOS dat mag doen.
+# komt build 2 eroverheen en moet de voortgang er nog zijn. Dan is de opslag
+# van WebKit van de schijf gewist, zoals iOS dat mag doen. Voor de laatste
+# ronde staat er alleen nog wat een reservekopie op een nieuwe telefoon zet.
 set -e
 cd "$(dirname "$0")"
 
@@ -40,10 +41,22 @@ TEST_RUNNER_NA_UPDATE=1 ronde 2 -only-testing:SchaakHeldTests/UpdateTests/testNa
 
 APP=com.bottledbits.schaakheld
 # xcodebuild laat de simulator soms uit staan, en dan is de map niet te vinden
-xcrun simctl bootstatus "$SIM" -b >/dev/null
-xcrun simctl terminate "$SIM" $APP 2>/dev/null || true
-OPSLAG=$(xcrun simctl get_app_container "$SIM" $APP data)/Library/WebKit
-[ -d "$OPSLAG" ] || { echo "FAIL ios: geen opslag van WebKit gevonden om te wissen"; exit 1; }
-rm -r "$OPSLAG"
+gestopt() {
+  xcrun simctl bootstatus "$SIM" -b >/dev/null
+  xcrun simctl terminate "$SIM" $APP 2>/dev/null || true
+  MAP=$(xcrun simctl get_app_container "$SIM" $APP data)
+}
+
+gestopt
+[ -d "$MAP/Library/WebKit" ] || { echo "FAIL ios: geen opslag van WebKit gevonden om te wissen"; exit 1; }
+rm -r "$MAP/Library/WebKit"
 TEST_RUNNER_NA_UPDATE=1 ronde 2 -only-testing:SchaakHeldTests/UpdateTests/testNaDeUpdate
+
+gestopt
+find "$MAP" -xattrname com.apple.metadata:com_apple_backup_excludeItem -prune -print > "$WERK/gemerkt"
+for deel in Library/WebKit "Library/Application Support/toestel"; do
+  grep -q "$deel" "$WERK/gemerkt" || { echo "FAIL ios: $deel gaat mee in een reservekopie"; exit 1; }
+done
+while read -r pad; do rm -r "$pad"; done < "$WERK/gemerkt"
+TEST_RUNNER_NA_RESERVEKOPIE=1 ronde 2 -only-testing:SchaakHeldTests/UpdateTests/testNaEenReservekopie
 echo "ios-tests ok"
