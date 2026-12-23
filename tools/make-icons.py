@@ -6,6 +6,11 @@ regenereren. Uitvoer in de repo-root:
   icon-192.png, icon-512.png   afgeronde hoeken (gewone browser-iconen)
   icon-180.png                 vierkant, voor apple-touch-icon (iOS rondt zelf af)
   icon-512-mask.png            vierkant met extra marge, purpose "maskable"
+
+En voor de iOS-app, in ios/App/Assets.xcassets:
+
+  icon-1024.png                vierkant en zonder alfakanaal, want de App
+                               Store weigert een icoon dat er een heeft
 """
 import math
 import struct
@@ -17,16 +22,16 @@ DARK = (46, 140, 76)
 INK = (23, 69, 111)
 
 
-def png_bytes(size, pixels):
+def png_bytes(size, pixels, alfa):
     raw = bytearray()
     for y in range(size):
         raw.append(0)
         for x in range(size):
-            raw += bytes(pixels[y][x])
+            raw += bytes(pixels[y][x][:4 if alfa else 3])
     def chunk(tag, data):
         body = tag + data
         return struct.pack('>I', len(data)) + body + struct.pack('>I', zlib.crc32(body) & 0xFFFFFFFF)
-    ihdr = struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0)
+    ihdr = struct.pack('>IIBBBBB', size, size, 8, 6 if alfa else 2, 0, 0, 0)
     return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) +
             chunk(b'IDAT', zlib.compress(bytes(raw), 9)) + chunk(b'IEND', b''))
 
@@ -45,7 +50,7 @@ def circle_cov(x, y, cx, cy, r):
     return max(0.0, min(1.0, 0.5 - dist))
 
 
-def render(size, corner_radius, shrink=1.0):
+def render(size, corner_radius, shrink=1.0, alfa=True):
     """corner_radius in 512-schaal; shrink < 1 tekent de schildpad kleiner
     (veilige zone voor maskable iconen)."""
     f = size / 512.0
@@ -96,7 +101,7 @@ def render(size, corner_radius, shrink=1.0):
                     color = tuple(int(color[i] * (1 - c) + col[i] * c) for i in range(3))
             row.append((color[0], color[1], color[2], int(a * 255)))
         pixels.append(row)
-    return png_bytes(size, pixels)
+    return png_bytes(size, pixels, alfa)
 
 
 def main():
@@ -107,6 +112,7 @@ def main():
         'icon-512.png': render(512, 90),
         'icon-180.png': render(180, 0),
         'icon-512-mask.png': render(512, 0, shrink=0.78),
+        'ios/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png': render(1024, 0, alfa=False),
     }
     for name, data in out.items():
         path = os.path.join(root, name)

@@ -177,8 +177,9 @@ versie op en valt offline terug op de cache.
 apparaten onder `jsc` (zit standaard in macOS), de PWA-checks, de
 woordlijst, de compatibiliteitspoort (`tools/compat/`, met node), de
 layoutcontroles in een echte browser-engine (`test/layout/run.mjs`, met
-`playwright-cli`) en de Go-tests van de server (met een go-toolchain). Hoe
-je een test schrijft, staat in `test/README.md`.
+`playwright-cli`), de Go-tests van de server (met een go-toolchain) en de
+tests van de iOS-app (met Xcode). Hoe je een test schrijft, staat in
+`test/README.md`.
 
 `tools/dev.sh start [MAP] [POORT]` serveert een build op
 `http://127.0.0.1:POORT` met een eigen Go-server op POORT+1000;
@@ -188,6 +189,22 @@ je een test schrijft, staat in `test/README.md`.
 stap eronder spelen en drukt per paar winst, remise, verlies en de score van
 de sterkere stap af; daarmee zijn de waarden van de stappen gezet (zie
 `CLAUDE.md`).
+
+## De iOS-app
+
+`ios/` is een kleine app die dezelfde `index.html` toont als de website. Het
+bestand zit in de app, dus er is geen internet nodig om te spelen. Open
+`ios/SchaakHeld.xcodeproj` in Xcode, kies een simulator en druk op Run. De
+app is te installeren vanaf iOS 15 en getest op iOS 18.
+Koppelen en samen spelen werken in de app nog niet: de server laat alleen
+de website toe.
+
+`ios/test.sh` bouwt de app en draait `ios/Tests` in een eigen simulator, die
+daarna weer weg is; `./test.sh` draait hem mee op een Mac met Xcode.
+
+De app bewaart de voortgang apart van de website, onder het adres
+`schaakheld://app/`. Dat adres mag nooit veranderen: dan begint elk kind na
+de update opnieuw.
 
 ## Techniek
 
