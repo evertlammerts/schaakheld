@@ -29,9 +29,19 @@ class PaginaTest: XCTestCase {
     let staatEr = "document.readyState === 'complete' && typeof P === 'object' && !window.oud"
 
     func legeApp() async throws {
+        if web.url != paginaAdres { web.load(URLRequest(url: paginaAdres)) }
         await wacht(tot: staatEr)
         _ = try await pagina("localStorage.clear(); window.oud = true;")
         web.reload()
+        await wacht(tot: staatEr)
+    }
+
+    /* buiten de pagina om, zoals iOS het doet, en met geen pagina open */
+    func startNadatIOSDeOpslagWiste() async throws {
+        web.load(URLRequest(url: URL(string: "about:blank")!))
+        await wacht(tot: "location.href === 'about:blank'")
+        await WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeLocalStorage], modifiedSince: .distantPast)
+        web.load(URLRequest(url: paginaAdres))
         await wacht(tot: staatEr)
     }
 }
@@ -43,9 +53,12 @@ final class AppTests: PaginaTest {
             addEventListener('error', e => fouten.push(String(e.message)));
             addEventListener('unhandledrejection', e => fouten.push(String(e.reason)));
             """
-        web.configuration.userContentController.addUserScript(
-            WKUserScript(source: luister, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        defer { web.configuration.userContentController.removeAllUserScripts() }
+        let scripts = web.configuration.userContentController
+        scripts.addUserScript(WKUserScript(source: luister, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        defer {
+            scripts.removeAllUserScripts()
+            scripts.addUserScript(Kopie.script)
+        }
         try await legeApp()
 
         await wacht(tot: "document.getElementById('wNew') && document.getElementById('wNew').offsetHeight > 0")
@@ -142,6 +155,73 @@ final class AppTests: PaginaTest {
             await wacht(tot: "\(staatEr) && P.name === 'Mees' && P.xp === 40")
         }
     }
+
+    func testAllesKomtTerugAlsIOSDeOpslagWist() async throws {
+        try await legeApp()
+        let stand = "[DEV, P.name, String(P.xp), opslag(POTJE_KEY), localStorage.getItem('sleutel van later')]"
+        let voor = try await pagina("""
+            setPref('name', 'Mees');
+            opslag(POTJE_KEY, '{"v":2,"games":{}}');
+            localStorage.setItem('sleutel van later', 'é ♞ "');
+            localStorage.setItem('weg', 'x');
+            bump('xp', 40);
+            return \(stand);
+            """) as? [String]
+        XCTAssertEqual(voor.map { Array($0.dropFirst()) }, ["Mees", "40", #"{"v":2,"games":{}}"#, "é ♞ \""])
+        _ = try await pagina("localStorage.removeItem('weg');")
+        for _ in 1...2 {
+            try await startNadatIOSDeOpslagWiste()
+            let na = try await pagina("return \(stand);") as? [String]
+            XCTAssertEqual(na, voor)
+            let weg = try await pagina("return localStorage.getItem('weg') === null;") as? Bool
+            XCTAssertEqual(weg, true)
+        }
+    }
+
+    func testWatHetKindWistKomtNietTerug() async throws {
+        try await legeApp()
+        _ = try await pagina("""
+            setPref('name', 'Mees');
+            bump('xp', 40);
+            opslag(POTJE_KEY, '{"v":2,"games":{}}');
+            localStorage.setItem('schaakheld-acc', '{}');
+            """)
+        let apparaat = try await pagina("""
+            closeModal();
+            confirmReset();
+            document.getElementById('rstGo').click();
+            return DEV;
+            """) as? String
+        try await startNadatIOSDeOpslagWiste()
+        let stand = try await pagina("""
+            return [DEV, P.name || '', String(P.xp), String(opslag(POTJE_KEY)), String(localStorage.getItem('schaakheld-acc'))];
+            """) as? [String]
+        XCTAssertEqual(stand, [try XCTUnwrap(apparaat), "", "0", "null", "null"])
+    }
+
+    func testZonderLeesbareKopieBegintDeAppLeegEnBewaartWeer() async throws {
+        for kapot in [nil, "", "{\"schaakheld1\":"] {
+            try await legeApp()
+            _ = try await pagina("setPref('name', 'Mees'); bump('xp', 40);")
+            web.load(URLRequest(url: URL(string: "about:blank")!))
+            await wacht(tot: "location.href === 'about:blank'")
+            try FileManager.default.removeItem(at: Kopie.bestand)
+            if let kapot { try Data(kapot.utf8).write(to: Kopie.bestand) }
+            try await startNadatIOSDeOpslagWiste()
+            let leeg = try await pagina("return [P.name || '', String(P.xp)];") as? [String]
+            XCTAssertEqual(leeg, ["", "0"])
+            _ = try await pagina("bump('xp', 5);")
+            try await startNadatIOSDeOpslagWiste()
+            let xp = try await pagina("return P.xp;") as? Int
+            XCTAssertEqual(xp, 5)
+        }
+    }
+
+    func testKopieGaatNietMeeInEenReservekopie() async throws {
+        try await legeApp()
+        let map = Kopie.bestand.deletingLastPathComponent()
+        XCTAssertEqual(try map.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    }
 }
 
 /* ios/test.sh draait deze twee in aparte rondes en installeert ertussen een
@@ -151,7 +231,7 @@ final class UpdateTests: PaginaTest {
 
     func testVoorDeUpdate() async throws {
         try await legeApp()
-        _ = try await pagina("setPref('name', 'Mees'); bump('xp', 40); saveP(); localStorage.setItem('test-build', '\(build)');")
+        _ = try await pagina("setPref('name', 'Mees'); bump('xp', 40); saveP(); localStorage.setItem('test-build', '\(build)'); localStorage.setItem('test-dev', DEV);")
     }
 
     func testNaDeUpdate() async throws {
@@ -165,5 +245,7 @@ final class UpdateTests: PaginaTest {
         XCTAssertEqual(stand?[1], "Mees")
         XCTAssertEqual(stand?[2], "40")
         XCTAssertTrue(stand?[3]?.contains("Mees") ?? false)
+        let zelfdeApparaat = try await pagina("return localStorage.getItem('test-dev') === DEV;") as? Bool
+        XCTAssertEqual(zelfdeApparaat, true)
     }
 }

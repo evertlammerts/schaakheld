@@ -27,6 +27,8 @@ final class PaginaController: UIViewController, WKNavigationDelegate, WKUIDelega
         let instellingen = WKWebViewConfiguration()
         instellingen.setURLSchemeHandler(PaginaUitDeApp(), forURLScheme: paginaAdres.scheme!)
         instellingen.allowsInlineMediaPlayback = true
+        instellingen.userContentController.add(Kopie(), name: "kopie")
+        instellingen.userContentController.addUserScript(Kopie.script)
 
         web = WKWebView(frame: .zero, configuration: instellingen)
         web.navigationDelegate = self
@@ -57,16 +59,23 @@ final class PaginaController: UIViewController, WKNavigationDelegate, WKUIDelega
 
 final class PaginaUitDeApp: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start taak: WKURLSchemeTask) {
-        guard let adres = taak.request.url, adres.path == "/",
-              let bestand = Bundle.main.url(forResource: "index", withExtension: "html"),
-              let html = try? Data(contentsOf: bestand) else {
+        guard let adres = taak.request.url, let (bestand, soort) = bestand(bij: adres.path),
+              let inhoud = try? Data(contentsOf: bestand) else {
             taak.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
-        taak.didReceive(URLResponse(url: adres, mimeType: "text/html",
-                                    expectedContentLength: html.count, textEncodingName: "utf-8"))
-        taak.didReceive(html)
+        taak.didReceive(URLResponse(url: adres, mimeType: soort,
+                                    expectedContentLength: inhoud.count, textEncodingName: "utf-8"))
+        taak.didReceive(inhoud)
         taak.didFinish()
+    }
+
+    private func bestand(bij pad: String) -> (URL, String)? {
+        switch pad {
+        case "/": return Bundle.main.url(forResource: "index", withExtension: "html").map { ($0, "text/html") }
+        case Kopie.adres: return (Kopie.bestand, "application/json")
+        default: return nil
+        }
     }
 
     func webView(_ webView: WKWebView, stop taak: WKURLSchemeTask) {}

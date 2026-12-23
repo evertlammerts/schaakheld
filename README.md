@@ -206,6 +206,13 @@ De app bewaart de voortgang apart van de website, onder het adres
 `schaakheld://app/`. Dat adres mag nooit veranderen: dan begint elk kind na
 de update opnieuw.
 
+iOS mag die opslag leegmaken, als de telefoon vol raakt of de app lang niet
+open was. Daarom houdt de app zelf een kopie bij van alles wat de pagina
+bewaart (`ios/App/Kopie.swift`), en zet hij die terug als de opslag leeg is.
+Is de telefoon helemaal vol, dan blijft de kopie staan zoals ze was.
+De opslag en de kopie gaan niet mee in een reservekopie van de telefoon: op
+een nieuwe telefoon begint een kind opnieuw.
+
 ## Techniek
 
 Alles zit in één HTML-bestand, opgebouwd uit `src/`:
