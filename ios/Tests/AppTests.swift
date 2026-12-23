@@ -88,6 +88,12 @@ final class AppTests: PaginaTest {
         XCTAssertEqual(werkers, 0)
     }
 
+    func testGedeeldeLinkGaatNaarDeWebsite() async throws {
+        try await legeApp()
+        let adres = try await pagina("return deelAdres();") as? String
+        XCTAssertEqual(adres, "https://evert.lammerts.online/schaakheld/")
+    }
+
     func testVersleutelingVanVriendenEnKoppelen() async throws {
         try await legeApp()
         let uitkomst = try await pagina("""

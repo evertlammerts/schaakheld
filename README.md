@@ -196,8 +196,10 @@ de sterkere stap af; daarmee zijn de waarden van de stappen gezet (zie
 bestand zit in de app, dus er is geen internet nodig om te spelen. Open
 `ios/SchaakHeld.xcodeproj` in Xcode, kies een simulator en druk op Run. De
 app is te installeren vanaf iOS 15 en getest op iOS 18.
-Koppelen en samen spelen werken in de app nog niet: de server laat alleen
-de website toe.
+Koppelen en samen spelen gaan via dezelfde server als de website: die laat
+de website en de app toe (`-origin` in `server/main.go`). Een link of
+QR-code uit de app wijst naar de website, want het adres van de app opent
+op een andere telefoon niets.
 
 `ios/test.sh` bouwt de app en draait `ios/Tests` in een eigen simulator, die
 daarna weer weg is; `./test.sh` draait hem mee op een Mac met Xcode.

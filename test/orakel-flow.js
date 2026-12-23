@@ -8742,4 +8742,43 @@ async function orakelFlow() {
     await wacht();
     check('een nieuwe code, weer 10 minuten', /Werkt nog 10 minuten/.test(a.scherm()) && a.scherm() !== oud);
   });
+
+  await regel('[4.15] een gedeelde link gaat op een andere telefoon open: de koppel-QR en de speel-QR dragen het adres van de pagina als dat een webadres is, en anders dat van de website', async function (check) {
+    const opAdres = function (protocol, host, pad) {
+      const loc = maakLocatie();
+      loc.protocol = protocol;
+      loc.host = host;
+      loc.hostname = host.replace(/:\d+$/, '');
+      loc.origin = protocol + '//' + host;
+      loc.pathname = pad;
+      return loc;
+    };
+    const vanSchijf = opAdres('file:', '', '/Downloads/schaakheld/index.html');
+    vanSchijf.origin = 'null';
+    const gevallen = [
+      ['de website', opAdres('https:', 'test.local', '/schaakheld/'), 'https://test.local/schaakheld/'],
+      ['een ontwikkelserver', opAdres('http:', '127.0.0.1:8711', '/'), 'http://127.0.0.1:8711/'],
+      ['de iOS-app', opAdres('schaakheld:', 'app', '/'), 'https://evert.lammerts.online/schaakheld/'],
+      ['een bestand op de computer', vanSchijf, 'https://evert.lammerts.online/schaakheld/'],
+    ];
+    for (const [wie, loc, adres] of gevallen) {
+      const a = nieuwKind({ locatie: loc });
+      a.ev('(function () { const oud = QR.qrSvg; QR.gezien = []; QR.qrSvg = function (t) { QR.gezien.push(t); return oud(t); }; })()');
+      await a.ev('linkShareFlow()');
+      await wacht();
+      const koppel = a.get('QR.gezien.slice()');
+      const acc = a.get('ACC && (ACC.id + "." + ACC.secret)');
+      check(wie + ': de koppel-QR', !!acc && koppel.length > 0 &&
+        koppel.every(t => t === adres + '#SHLINK1:' + acc));
+      a.ev('closeModal()');
+      a.ev('QR.gezien = []');
+      await a.ev('mpHostQR()');
+      await wacht();
+      const speel = a.get('QR.gezien.slice()');
+      const kamer = a.get('MP && MP.room');
+      const gast = kamer && __server.wsrooms[kamer] && __server.wsrooms[kamer].order[1];
+      check(wie + ': de speel-QR', !!gast && speel.length > 0 &&
+        speel.every(t => t === adres + '#SHPLAY1:' + kamer + '.' + gast));
+    }
+  });
 }

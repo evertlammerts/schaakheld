@@ -617,8 +617,15 @@ function refreshAfterSync() {
   if (!session) renderHome();
 }
 
+/* De iOS-app toont de pagina onder schaakheld://app/, en dat adres opent op
+   een andere telefoon niets. */
+const WEBADRES = 'https://evert.lammerts.online/schaakheld/';
+function deelAdres() {
+  return /^https?:\/\//.test(location.origin) ? location.origin + location.pathname : WEBADRES;
+}
+
 function linkURL() {
-  return location.origin + location.pathname + '#' + LINK_PREFIX + ACC.id + '.' + ACC.secret;
+  return deelAdres() + '#' + LINK_PREFIX + ACC.id + '.' + ACC.secret;
 }
 
 /* oud apparaat: account (zo nodig) aanmaken, woordcode registreren,
@@ -2140,7 +2147,7 @@ async function mpHostQR() {
     return;
   }
   mpStart(resp.room, resp.seat, true);
-  const url = location.origin + location.pathname + '#' + PLAY_PREFIX + resp.room + '.' + resp.guest;
+  const url = deelAdres() + '#' + PLAY_PREFIX + resp.room + '.' + resp.guest;
   showModal('<div class="m-emoji">🤝</div><h2>Samen spelen</h2>' + samenKapotZin() +
     '<p>Laat je maatje deze code scannen in SchaakHeld: bij Vrienden, met 📷 Ik&nbsp;scan de code.</p>' +
     '<div style="width:190px;max-width:60vw;margin:8px auto">' + QR.qrSvg(url) + '</div>' +
