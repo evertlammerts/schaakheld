@@ -259,11 +259,13 @@ func TestRelayOrigin(t *testing.T) {
 		c.CloseNow()
 	}
 
-	// ts.URL is de eigen host van de server: die staat niet op de lijst
+	// de controle van de bibliotheek zou hoofdletters en ts.URL, de eigen host
+	// van de server, toelaten
 	for _, o := range []string{
 		"https://kwaadaardig.example",
 		"http://evert.lammerts.online",
 		"https://evert.lammerts.online.kwaadaardig.example",
+		"HTTPS://EVERT.LAMMERTS.ONLINE",
 		"schaakheld://app.example",
 		ts.URL,
 	} {

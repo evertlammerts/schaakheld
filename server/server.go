@@ -67,18 +67,19 @@ var (
 	originRe = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[a-z0-9.-]+(:[0-9]+)?$`)
 )
 
-// De website en de iOS-app, die zijn pagina onder schaakheld://app/ toont.
+// schaakheld://app is de iOS-app: die toont de pagina onder dat adres.
 const standaardOrigins = "https://evert.lammerts.online,schaakheld://app"
 
-// leesOrigins leest de waarde van -origin: origins met komma's ertussen.
-// Een browser stuurt schema en host in kleine letters, dus zo staan ze in
-// de lijst.
+// CORS en de relay vergelijken de Origin-header precies met de lijst, en een
+// browser stuurt schema en host in kleine letters; daarom staan ze zo in de
+// lijst.
 func leesOrigins(lijst string) ([]string, error) {
 	var origins []string
-	for _, o := range strings.Split(lijst, ",") {
-		o = strings.ToLower(strings.TrimSpace(o))
+	for _, getypt := range strings.Split(lijst, ",") {
+		getypt = strings.TrimSpace(getypt)
+		o := strings.ToLower(getypt)
 		if !originRe.MatchString(o) {
-			return nil, fmt.Errorf("-origin: %q is geen origin (schema://host of schema://host:poort)", o)
+			return nil, fmt.Errorf("-origin: %q is geen origin (schema://host of schema://host:poort)", getypt)
 		}
 		origins = append(origins, o)
 	}
@@ -87,7 +88,7 @@ func leesOrigins(lijst string) ([]string, error) {
 
 type config struct {
 	dataDir     string
-	origins     []string // wat leesOrigins gaf
+	origins     []string
 	redeemDelay time.Duration
 	redeemSlots int
 	maxLinks    int                  // max openstaande koppelcodes tegelijk

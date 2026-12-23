@@ -410,8 +410,8 @@ func TestProfielOverleeftHerstart(t *testing.T) {
 
 func TestCORS(t *testing.T) {
 	s, _ := newTestServer(t, nil)
-	vraag := func(origin string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("OPTIONS", "/v1/link", nil)
+	vraag := func(methode, pad, origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(methode, pad, nil)
 		if origin != "" {
 			req.Header.Set("Origin", origin)
 		}
@@ -430,7 +430,7 @@ func TestCORS(t *testing.T) {
 	}
 
 	for _, o := range []string{"https://evert.lammerts.online", "schaakheld://app"} {
-		w := vraag(o)
+		w := vraag("OPTIONS", "/v1/link", o)
 		if w.Code != 204 || w.Header().Get("Access-Control-Allow-Origin") != o {
 			t.Errorf("preflight van %s: status %d, ACAO %q", o, w.Code, w.Header().Get("Access-Control-Allow-Origin"))
 		}
@@ -443,29 +443,36 @@ func TestCORS(t *testing.T) {
 		if v := w.Header().Get("Vary"); v != "Origin" {
 			t.Errorf("%s: Vary %q, wil Origin", o, v)
 		}
+		w = vraag("GET", "/healthz", o)
+		if w.Code != 200 || w.Header().Get("Access-Control-Allow-Origin") != o || w.Header().Get("Vary") != "Origin" {
+			t.Errorf("GET van %s: status %d, ACAO %q, Vary %q", o, w.Code, w.Header().Get("Access-Control-Allow-Origin"), w.Header().Get("Vary"))
+		}
 	}
 
 	// alleen precies een origin van de lijst telt: een ander schema, een
-	// andere poort, een slash erachter of een langere host niet
+	// andere poort, een slash erachter, een langere host of hoofdletters niet
 	for _, o := range []string{
 		"https://kwaadaardig.example",
 		"http://evert.lammerts.online",
 		"https://evert.lammerts.online:8443",
 		"https://evert.lammerts.online/",
 		"https://evert.lammerts.online.kwaadaardig.example",
+		"HTTPS://EVERT.LAMMERTS.ONLINE",
 		"schaakheld://app.example",
+		"SCHAAKHELD://APP",
 		"null",
 	} {
-		w := vraag(o)
-		if k := corsKoppen(w); len(k) != 0 {
-			t.Errorf("vreemde origin %s kreeg CORS-koppen %v", o, k)
-		}
-		if v := w.Header().Get("Vary"); v != "Origin" {
-			t.Errorf("%s: Vary %q, wil Origin", o, v)
+		for _, w := range []*httptest.ResponseRecorder{vraag("OPTIONS", "/v1/link", o), vraag("GET", "/healthz", o)} {
+			if k := corsKoppen(w); len(k) != 0 {
+				t.Errorf("vreemde origin %s kreeg CORS-koppen %v", o, k)
+			}
+			if v := w.Header().Get("Vary"); v != "Origin" {
+				t.Errorf("%s: Vary %q, wil Origin", o, v)
+			}
 		}
 	}
 
-	w := vraag("")
+	w := vraag("OPTIONS", "/v1/link", "")
 	if k := corsKoppen(w); len(k) != 0 || w.Header().Get("Vary") != "" {
 		t.Errorf("zonder Origin: CORS-koppen %v, Vary %q", k, w.Header().Get("Vary"))
 	}
@@ -501,8 +508,8 @@ func TestOriginLijst(t *testing.T) {
 		}
 	}
 
-	if _, err := leesOrigins("https://a.example,https://b.example/"); err == nil || !strings.Contains(err.Error(), `"https://b.example/"`) {
-		t.Errorf("de fout noemt de origin niet: %v", err)
+	if _, err := leesOrigins("https://a.example, HTTPS://B.example/ "); err == nil || !strings.Contains(err.Error(), `"HTTPS://B.example/"`) {
+		t.Errorf("de fout noemt de origin niet zoals hij getypt is: %v", err)
 	}
 }
 
