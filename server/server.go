@@ -16,12 +16,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,13 +62,33 @@ func linkTabelTeKlein(delay time.Duration, slots, maxLinks int) bool {
 }
 
 var (
-	codeRe = regexp.MustCompile(`^[a-z0-9-]{4,64}$`)
-	idRe   = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+	codeRe   = regexp.MustCompile(`^[a-z0-9-]{4,64}$`)
+	idRe     = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+	originRe = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[a-z0-9.-]+(:[0-9]+)?$`)
 )
+
+// schaakheld://app is de iOS-app: die toont de pagina onder dat adres.
+const standaardOrigins = "https://evert.lammerts.online,schaakheld://app"
+
+// CORS en de relay vergelijken de Origin-header precies met de lijst, en een
+// browser stuurt schema en host in kleine letters; daarom staan ze zo in de
+// lijst.
+func leesOrigins(lijst string) ([]string, error) {
+	var origins []string
+	for _, getypt := range strings.Split(lijst, ",") {
+		getypt = strings.TrimSpace(getypt)
+		o := strings.ToLower(getypt)
+		if !originRe.MatchString(o) {
+			return nil, fmt.Errorf("-origin: %q is geen origin (schema://host of schema://host:poort)", getypt)
+		}
+		origins = append(origins, o)
+	}
+	return origins, nil
+}
 
 type config struct {
 	dataDir     string
-	origin      string
+	origins     []string
 	redeemDelay time.Duration
 	redeemSlots int
 	maxLinks    int                  // max openstaande koppelcodes tegelijk
@@ -187,7 +209,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-// cors staat alleen de PWA-origin toe. Zonder Origin-header (curl, apps)
+// cors staat alleen de origins van -origin toe. Zonder Origin-header (curl)
 // doen we niets: CORS is een browserhek, geen autorisatie.
 func (s *server) cors(w http.ResponseWriter, r *http.Request) {
 	o := r.Header.Get("Origin")
@@ -195,7 +217,7 @@ func (s *server) cors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Add("Vary", "Origin")
-	if o != s.cfg.origin {
+	if !slices.Contains(s.cfg.origins, o) {
 		return
 	}
 	h := w.Header()

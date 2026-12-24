@@ -38,7 +38,7 @@ func newTestServer(t *testing.T, mut func(*config)) (*server, *fakeClock) {
 	clk := &fakeClock{t: time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)}
 	cfg := config{
 		dataDir:     t.TempDir(),
-		origin:      "https://evert.lammerts.online",
+		origins:     []string{"https://evert.lammerts.online", "schaakheld://app"},
 		redeemDelay: 0,
 		redeemSlots: 8,
 		now:         clk.now,
@@ -410,23 +410,106 @@ func TestProfielOverleeftHerstart(t *testing.T) {
 
 func TestCORS(t *testing.T) {
 	s, _ := newTestServer(t, nil)
-	req := httptest.NewRequest("OPTIONS", "/v1/link", nil)
-	req.Header.Set("Origin", "https://evert.lammerts.online")
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
-	if w.Code != 204 || w.Header().Get("Access-Control-Allow-Origin") != "https://evert.lammerts.online" {
-		t.Errorf("preflight eigen origin: status %d, ACAO %q", w.Code, w.Header().Get("Access-Control-Allow-Origin"))
+	vraag := func(methode, pad, origin string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(methode, pad, nil)
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		return w
 	}
-	if h := w.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(h, "Authorization") {
-		t.Errorf("Authorization mist in allow-headers: %q", h)
+	corsKoppen := func(w *httptest.ResponseRecorder) []string {
+		var koppen []string
+		for k := range w.Header() {
+			if strings.HasPrefix(k, "Access-Control-") {
+				koppen = append(koppen, k)
+			}
+		}
+		return koppen
 	}
 
-	req = httptest.NewRequest("OPTIONS", "/v1/link", nil)
-	req.Header.Set("Origin", "https://kwaadaardig.example")
-	w = httptest.NewRecorder()
-	s.ServeHTTP(w, req)
-	if w.Header().Get("Access-Control-Allow-Origin") != "" {
-		t.Error("vreemde origin kreeg CORS-toestemming")
+	for _, o := range []string{"https://evert.lammerts.online", "schaakheld://app"} {
+		w := vraag("OPTIONS", "/v1/link", o)
+		if w.Code != 204 || w.Header().Get("Access-Control-Allow-Origin") != o {
+			t.Errorf("preflight van %s: status %d, ACAO %q", o, w.Code, w.Header().Get("Access-Control-Allow-Origin"))
+		}
+		if m := w.Header().Get("Access-Control-Allow-Methods"); m != "GET, PUT, POST, OPTIONS" {
+			t.Errorf("%s: allow-methods %q", o, m)
+		}
+		if h := w.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(h, "Authorization") {
+			t.Errorf("%s: Authorization mist in allow-headers: %q", o, h)
+		}
+		if v := w.Header().Get("Vary"); v != "Origin" {
+			t.Errorf("%s: Vary %q, wil Origin", o, v)
+		}
+		w = vraag("GET", "/healthz", o)
+		if w.Code != 200 || w.Header().Get("Access-Control-Allow-Origin") != o || w.Header().Get("Vary") != "Origin" {
+			t.Errorf("GET van %s: status %d, ACAO %q, Vary %q", o, w.Code, w.Header().Get("Access-Control-Allow-Origin"), w.Header().Get("Vary"))
+		}
+	}
+
+	// alleen precies een origin van de lijst telt: een ander schema, een
+	// andere poort, een slash erachter, een langere host of hoofdletters niet
+	for _, o := range []string{
+		"https://kwaadaardig.example",
+		"http://evert.lammerts.online",
+		"https://evert.lammerts.online:8443",
+		"https://evert.lammerts.online/",
+		"https://evert.lammerts.online.kwaadaardig.example",
+		"HTTPS://EVERT.LAMMERTS.ONLINE",
+		"schaakheld://app.example",
+		"SCHAAKHELD://APP",
+		"null",
+	} {
+		for _, w := range []*httptest.ResponseRecorder{vraag("OPTIONS", "/v1/link", o), vraag("GET", "/healthz", o)} {
+			if k := corsKoppen(w); len(k) != 0 {
+				t.Errorf("vreemde origin %s kreeg CORS-koppen %v", o, k)
+			}
+			if v := w.Header().Get("Vary"); v != "Origin" {
+				t.Errorf("%s: Vary %q, wil Origin", o, v)
+			}
+		}
+	}
+
+	w := vraag("OPTIONS", "/v1/link", "")
+	if k := corsKoppen(w); len(k) != 0 || w.Header().Get("Vary") != "" {
+		t.Errorf("zonder Origin: CORS-koppen %v, Vary %q", k, w.Header().Get("Vary"))
+	}
+}
+
+func TestOriginLijst(t *testing.T) {
+	goed := []struct {
+		in  string
+		uit []string
+	}{
+		{standaardOrigins, []string{"https://evert.lammerts.online", "schaakheld://app"}},
+		{"https://evert.lammerts.online", []string{"https://evert.lammerts.online"}},
+		{"http://127.0.0.1:8719", []string{"http://127.0.0.1:8719"}},
+		{" https://a.example ,  schaakheld://app ", []string{"https://a.example", "schaakheld://app"}},
+		{"HTTPS://Evert.Lammerts.Online,SchaakHeld://App", []string{"https://evert.lammerts.online", "schaakheld://app"}},
+	}
+	for _, g := range goed {
+		uit, err := leesOrigins(g.in)
+		if err != nil || !reflect.DeepEqual(uit, g.uit) {
+			t.Errorf("leesOrigins(%q) = %q, %v; wil %q", g.in, uit, err, g.uit)
+		}
+	}
+
+	for _, f := range []string{
+		"", " ", ",", "https://a.example,", "https://a.example,,schaakheld://app",
+		"evert.lammerts.online", "https://", "://a.example", "*",
+		"https://a.example/", "https://a.example/schaakheld", "https://a.example?x=1",
+		"https://a.example#x", "https://iemand@a.example", "https://*.example",
+		"https://a.example:", "https://a.example:poort", "https://[::1]:8484",
+	} {
+		if uit, err := leesOrigins(f); err == nil {
+			t.Errorf("leesOrigins(%q) = %q, wil een fout", f, uit)
+		}
+	}
+
+	if _, err := leesOrigins("https://a.example, HTTPS://B.example/ "); err == nil || !strings.Contains(err.Error(), `"HTTPS://B.example/"`) {
+		t.Errorf("de fout noemt de origin niet zoals hij getypt is: %v", err)
 	}
 }
 

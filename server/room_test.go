@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -232,6 +233,52 @@ func wsDial(t *testing.T, ctx context.Context, ts *httptest.Server, room, seat s
 		t.Fatal(err)
 	}
 	return c
+}
+
+func TestRelayOrigin(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	u := "ws" + strings.TrimPrefix(ts.URL, "http") + "/v1/room/ws"
+	open := func(origin string) (*websocket.Conn, *http.Response, error) {
+		var opts *websocket.DialOptions
+		if origin != "" {
+			opts = &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {origin}}}
+		}
+		return websocket.Dial(ctx, u, opts)
+	}
+
+	for _, o := range []string{"", "https://evert.lammerts.online", "schaakheld://app"} {
+		c, _, err := open(o)
+		if err != nil {
+			t.Errorf("origin %q: de relay ging niet open: %v", o, err)
+			continue
+		}
+		c.CloseNow()
+	}
+
+	// de controle van de bibliotheek zou hoofdletters en ts.URL, de eigen host
+	// van de server, toelaten
+	for _, o := range []string{
+		"https://kwaadaardig.example",
+		"http://evert.lammerts.online",
+		"https://evert.lammerts.online.kwaadaardig.example",
+		"HTTPS://EVERT.LAMMERTS.ONLINE",
+		"schaakheld://app.example",
+		ts.URL,
+	} {
+		c, resp, err := open(o)
+		if err == nil {
+			c.CloseNow()
+			t.Errorf("origin %s: de relay ging open", o)
+			continue
+		}
+		if resp == nil || resp.StatusCode != http.StatusForbidden {
+			t.Errorf("origin %s: %v, wil 403", o, err)
+		}
+	}
 }
 
 func wsRead(t *testing.T, ctx context.Context, c *websocket.Conn) string {
