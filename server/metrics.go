@@ -73,7 +73,8 @@ func (m *metrics) verzoek(route string, code int) {
 }
 
 // statusWriter onthoudt de status voor de teller. Unwrap laat de relay de
-// verbinding nog overnemen.
+// verbinding nog overnemen. De limieten op een body krijgen hem niet: net/http
+// meldt "te groot" via een methode van zijn eigen writer die Unwrap niet volgt.
 type statusWriter struct {
 	http.ResponseWriter
 	status int
@@ -94,6 +95,15 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 }
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// onderliggend geeft de writer die ServeHTTP kreeg, voor http.MaxBytesReader,
+// zodat een 413 de verbinding blijft sluiten.
+func onderliggend(w http.ResponseWriter) http.ResponseWriter {
+	if sw, ok := w.(*statusWriter); ok {
+		return sw.ResponseWriter
+	}
+	return w
+}
 
 func (w *statusWriter) code() int {
 	if w.status == 0 {

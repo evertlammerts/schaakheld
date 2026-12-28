@@ -94,6 +94,7 @@ func (s *server) laadPotjes() error {
 		}
 		data, err := os.ReadFile(pad)
 		if err != nil {
+			s.m.opslag.plus("read")
 			continue
 		}
 		var pf potjeFile
@@ -274,6 +275,9 @@ func opslagMislukt(w http.ResponseWriter, err error) {
 }
 
 func (s *server) evictOldestPotjeLocked() {
+	if len(s.potjes) == 0 {
+		return
+	}
 	var oudste string
 	for id, p := range s.potjes {
 		if oudste == "" || p.expires.Before(s.potjes[oudste].expires) {
@@ -282,9 +286,7 @@ func (s *server) evictOldestPotjeLocked() {
 	}
 	delete(s.potjes, oudste)
 	os.Remove(s.potjePad(oudste))
-	if oudste != "" {
-		s.m.plaats.plus("potjes")
-	}
+	s.m.plaats.plus("potjes")
 }
 
 // handleBusCheck geeft de briefjes uit de opgegeven bussen terug (alleen

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"regexp"
 	"runtime/debug"
 	"sort"
@@ -16,6 +18,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/coder/websocket"
 )
@@ -789,5 +792,168 @@ func TestMetricsHandlerAlleenOpMetrics(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest("POST", "/metrics", nil))
 	if w.Code != 405 {
 		t.Errorf("POST /metrics: %d, wil 405", w.Code)
+	}
+}
+
+/* een te grote body sluit de verbinding */
+
+func TestMetricsTeGroteBodySluitVerbinding(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	cl := &http.Client{Transport: &http.Transport{}}
+	defer cl.CloseIdleConnections()
+
+	for _, tc := range []struct {
+		naam, method, pad, auth string
+		grootte                 int
+	}{
+		{"json", "POST", "/v1/bus/check", "", 8192 + 100},
+		{"profiel", "PUT", "/v1/profile/a1b2c3d4e5f6a7b8", testSecret, maxBlob + 100},
+	} {
+		t.Run(tc.naam, func(t *testing.T) {
+			req, err := http.NewRequest(tc.method, ts.URL+tc.pad, bytes.NewReader(bytes.Repeat([]byte("x"), tc.grootte)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.auth != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.auth)
+			}
+			resp, err := cl.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			io.Copy(io.Discard, resp.Body)
+			if resp.StatusCode != 413 {
+				t.Fatalf("status %d, wil 413", resp.StatusCode)
+			}
+			if !resp.Close {
+				t.Errorf("de 413 sluit de verbinding niet (resp.Close false)")
+			}
+		})
+	}
+}
+
+/* een potjesbestand dat niet te lezen is */
+
+func TestMetricsPotjeBestandNietTeLezen(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root leest elk bestand")
+	}
+	dir := t.TempDir()
+	_, clk := newTestServer(t, opSchijf(dir, nil))
+	_, bus := potjeBus("onleesbaar")
+	pad := potjeBestand(dir, bus)
+	schrijfBestand(t, pad, staatOpSchijf(clk.now().Add(time.Hour), "x"))
+	if err := os.Chmod(pad, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(pad, 0o600) })
+
+	s, _ := newTestServer(t, opSchijf(dir, clk.now))
+	m := scrape(t, s)
+	m.wil(t, meetSleutel("schaakheld_storage_errors_total", "op", "read"), 1)
+	m.wil(t, meetSleutel("schaakheld_storage_errors_total", "op", "write"), 0)
+	if !bestaat(pad) {
+		t.Errorf("het bestand dat niet te lezen is moet blijven staan")
+	}
+}
+
+/* de families */
+
+func TestMetricsFamiliesPreciesEnGetypeerd(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	m := scrape(t, s)
+	soorten := map[string]string{
+		"schaakheld_build_info": "gauge", "process_start_time_seconds": "gauge", "go_goroutines": "gauge",
+		"go_memstats_heap_alloc_bytes": "gauge", "schaakheld_entries": "gauge", "schaakheld_capacity": "gauge",
+		"schaakheld_full_total": "counter", "schaakheld_evictions_total": "counter", "schaakheld_busy_total": "counter",
+		"schaakheld_requests_total": "counter", "schaakheld_origin_refused_total": "counter",
+		"schaakheld_storage_errors_total": "counter",
+	}
+	if len(m.typen) != len(soorten) {
+		t.Errorf("%d families, wil er %d: %v", len(m.typen), len(soorten), m.volgorde)
+	}
+	for naam, soort := range soorten {
+		if m.typen[naam] != soort {
+			t.Errorf("%s is %q, wil %q", naam, m.typen[naam], soort)
+		}
+	}
+	for naam, soort := range m.typen {
+		if (soort == "counter") != strings.HasSuffix(naam, "_total") {
+			t.Errorf("%s is %s: alleen counters eindigen op _total", naam, soort)
+		}
+	}
+}
+
+/* verlopen is geen plaatsmaken, voor elke tabel */
+
+func TestMetricsVerlopenMaaktGeenPlaats(t *testing.T) {
+	s, clk := newTestServer(t, nil)
+	nieuweKamer(s)
+	pairDo(t, s, codeA, codeB)
+	pb, pbus := potjeBus("a")
+	schrijfPotje(s, pb, pbus, "x")
+	m := scrape(t, s)
+	for _, tb := range []string{"rooms", "pending", "potjes"} {
+		m.wil(t, meetSleutel("schaakheld_entries", "table", tb), 1)
+	}
+	clk.advance(roomMaxAge + potjeTTL + time.Hour)
+	m = scrape(t, s)
+	for _, tb := range meetTabellen {
+		m.wil(t, meetSleutel("schaakheld_entries", "table", tb), 0)
+	}
+	for _, tb := range meetWeg {
+		m.wil(t, meetSleutel("schaakheld_evictions_total", "table", tb), 0)
+	}
+}
+
+/* elke wachtrij heeft een naam */
+
+func TestMetricsElkeWachtrijHeeftEenNaam(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	typ := reflect.TypeOf(s).Elem()
+	waarde := reflect.ValueOf(s).Elem()
+	gezien := map[string]bool{}
+	want := reflect.TypeOf(make(chan struct{}))
+	n := 0
+	for i := 0; i < typ.NumField(); i++ {
+		if typ.Field(i).Type != want {
+			continue
+		}
+		n++
+		f := waarde.Field(i)
+		c := reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem().Interface().(chan struct{})
+		naam := s.wachtrijNaam(c)
+		if naam == "" {
+			t.Errorf("het veld %s heeft geen naam in wachtrijNaam", typ.Field(i).Name)
+		}
+		if gezien[naam] {
+			t.Errorf("de naam %q hoort bij twee velden", naam)
+		}
+		gezien[naam] = true
+		if _, ok := s.m.druk[naam]; !ok {
+			t.Errorf("de naam %q van %s staat niet in busy", naam, typ.Field(i).Name)
+		}
+	}
+	if n != len(meetWachtrij) {
+		t.Errorf("%d wachtrijen op server, %d in busy", n, len(meetWachtrij))
+	}
+}
+
+/* labels met een aanhalingsteken, backslash of nieuwe regel */
+
+func TestMetricsLabelsEscapen(t *testing.T) {
+	got := labels("a", `x"y\z`+"\n"+`w`, "b", "gewoon")
+	want := `{a="x\"y\\z\nw",b="gewoon"}`
+	if got != want {
+		t.Errorf("labels = %s, wil %s", got, want)
+	}
+	if !meetSample.MatchString("m" + got + " 1") {
+		t.Errorf("%s is geen geldige sample", got)
+	}
+	if labels() != "" {
+		t.Errorf("labels() zonder paren moet leeg zijn")
 	}
 }

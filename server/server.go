@@ -461,7 +461,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBlob))
+	body, err := io.ReadAll(http.MaxBytesReader(onderliggend(w), r.Body, maxBlob))
 	if err != nil {
 		http.Error(w, "te groot", http.StatusRequestEntityTooLarge)
 		return
@@ -560,7 +560,7 @@ func (s *server) writeFileAtomic(path string, v any) (err error) {
 /* ---------- kleine helpers ---------- */
 
 func readJSON(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	body, err := io.ReadAll(http.MaxBytesReader(onderliggend(w), r.Body, limit))
 	if err != nil {
 		http.Error(w, "body te groot", http.StatusRequestEntityTooLarge)
 		return false
@@ -575,7 +575,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
 // readJSONStrict weigert ook een veld dat v niet kent en alles na het
 // object: wat de server niet nodig heeft, hoort hij niet te krijgen.
 func readJSONStrict(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	body, err := io.ReadAll(http.MaxBytesReader(onderliggend(w), r.Body, limit))
 	if err != nil {
 		http.Error(w, "body te groot", http.StatusRequestEntityTooLarge)
 		return false
