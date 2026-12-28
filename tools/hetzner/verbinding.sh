@@ -37,7 +37,7 @@ verbind() {
   else
     GEBRUIKER=root
     HOST=$(cat "$HIER/adres" 2>/dev/null || true)
-    if ! printf '%s\n' "$HOST" | grep -qxE '([0-9]{1,3}\.){3}[0-9]{1,3}'; then
+    if ! printf '%s\n' "$HOST" | awk -F. 'NR == 1 && NF == 4 { for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i > 255) exit 1; goed = 1 } NR > 1 { goed = 0 } END { exit !goed }'; then
       echo "geen IPv4-adres in $HIER/adres: draai maak.sh en commit het bestand" >&2
       exit 1
     fi
@@ -46,6 +46,13 @@ verbind() {
   [ "$GEBRUIKER" = root ] || SUDO=sudo
   i=0
   until fout=$(ssh_ true 2>&1); do
+    # Alleen wachten op een machine die nog opstart: een geweigerde sleutel
+    # opnieuw proberen laat CrowdSec dit adres blokkeren.
+    case "$fout" in
+      *"Permission denied"*|*"Host key verification failed"*|*"IDENTIFICATION HAS CHANGED"*)
+        echo "ssh naar $HOST geweigerd: $fout" >&2
+        exit 1 ;;
+    esac
     i=$((i + 1))
     if [ $i -gt 20 ]; then
       echo "ssh naar $HOST lukt niet; laatste melding: $fout" >&2

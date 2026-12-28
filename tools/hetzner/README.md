@@ -40,7 +40,8 @@ en het overzetten van de data hebben alleen de ssh-sleutel nodig.
    `tools/hetzner/adres`; commit dat bestand, de uitrol weigert zolang het
    dat niet is. Opnieuw draaien maakt niets dubbel en verwijdert geen
    resource; de regels van de firewall zet het elke keer zoals ze in
-   `maak.sh` staan. Instellingen: `SCHAAK_SSH_SLEUTEL`
+   `maak.sh` staan, dus een regel die je in de console toevoegt, is na de
+   volgende run weg. Instellingen: `SCHAAK_SSH_SLEUTEL`
    (standaard `~/.ssh/id_ed25519.pub`), `SCHAAK_PLEK` (standaard `nbg1`),
    `SCHAAK_TYPE` (standaard `cx23`; een CAX is arm64 en werkt ook).
 4. Zet bij je DNS een A-record met dat adres voor de naam van de server. Een
@@ -133,7 +134,9 @@ bron aan.
 
 ## Als de machine niet meer bereikbaar is
 
-Is ssh stuk, dan is de console van de server in de Hetzner Cloud Console de noodingang (of de
+Blokkeert CrowdSec je eigen adres (te veel mislukte inlogs), dan haal je dat
+in de console van de server weg met `cscli decisions delete --ip ADRES`. Is
+ssh stuk, dan is de console van de server in de Hetzner Cloud Console de noodingang (of de
 rescue-modus).
 
 Het adres en de server staan op "niet verwijderen" (`maak.sh` zet dat elke

@@ -20,6 +20,7 @@ TYPE=${SCHAAK_TYPE:-cx23}
 
 [ -f "$SLEUTEL" ] || { echo "geen publieke sleutel op $SLEUTEL" >&2; exit 1; }
 if [ -z "${HCLOUD_TOKEN:-}" ]; then
+  [ -t 0 ] || { echo "geen terminal om het token te vragen: zet HCLOUD_TOKEN" >&2; exit 1; }
   printf 'Hetzner API-token: ' >&2
   trap 'stty echo; exit 130' INT TERM
   stty -echo
@@ -80,7 +81,10 @@ hcloud primary-ip enable-protection schaak delete
 hcloud server enable-protection schaak delete rebuild
 
 # De uitrol leest het adres hier, zonder token; uitrol.sh weigert zolang het
-# niet gecommit is.
-hcloud server ip schaak > "$HIER/adres"
+# niet gecommit is. Een mislukte vraag mag het gecommitte adres niet wissen.
+adres=$(hcloud server ip schaak)
+printf '%s\n' "$adres" | grep -qxE '[0-9.]+' || { echo "hcloud gaf geen IPv4-adres: $adres" >&2; exit 1; }
+printf '%s\n' "$adres" > "$HIER/adres.nieuw"
+mv "$HIER/adres.nieuw" "$HIER/adres"
 echo "zet dit adres als A-record in de DNS, en commit tools/hetzner/adres:"
-echo "  $(cat "$HIER/adres")"
+echo "  $adres"
