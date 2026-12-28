@@ -32,7 +32,7 @@ OPRUIM_EXTRA=opruimen_data
 trap opruimen_data EXIT
 
 # Eerst helemaal binnenhalen, nog zonder iets van de machine te raken: mislukt
-# dit, dan is er niets veranderd en staat poort 22 nooit open. De map van de
+# dit, dan is er op de machine niets veranderd. De map van de
 # data is van de dienstgebruiker en dus alleen met sudo te lezen; de tar gaat
 # met een eigen ssh op een terminal, zodat sudo zijn wachtwoord daar vraagt en
 # dit script het nooit ziet. Daarna haalt een gewone ssh het bestand op.

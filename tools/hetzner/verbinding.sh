@@ -1,44 +1,23 @@
 # shellcheck shell=sh
 # shellcheck disable=SC2034
 # Gedeeld door uitrol.sh, data-overzetten.sh en ssh.sh (met `.` ingelezen):
-# zoekt de machine, opent poort 22 voor deze Mac zolang het script loopt en
-# sluit hem op elke uitgang weer. Na `verbind` bestaat ssh_. Er mag maar een
-# van deze scripts tegelijk lopen: ze delen de regel.
+# zoekt de machine en wacht tot ssh antwoordt. Na `verbind` bestaan ssh_, HOST,
+# GEBRUIKER en SUDO. Het Hetzner-token is er niet voor nodig: poort 22 staat
+# open, alleen voor sleutels, en het adres staat in `adres` naast dit bestand.
 #
-#   SCHAAK_DOEL         user@host[:poort] in plaats van de Hetzner-server;
-#                       dan blijft de firewall ongemoeid
+#   SCHAAK_DOEL         user@host[:poort] in plaats van de Hetzner-server
 #   SCHAAK_SSH_OPTIES   extra opties voor ssh
 #
 # Een script dat zelf wil opruimen zet OPRUIM_EXTRA op een functie; die loopt
-# nog met de poort open.
+# op elke uitgang.
 
-REGEL=""
 POORT=22
-# Hcloud zoekt een regel op zijn beschrijving: toevoegen en weghalen moeten
-# dezelfde gebruiken, anders blijft poort 22 open.
-REGEL_BESCHRIJVING="schaak-ssh-uitrol"
 OPRUIM_EXTRA=${OPRUIM_EXTRA:-:}
-
-regel_weg() {
-  hcloud firewall delete-rule schaak --direction in --protocol tcp --port 22 \
-    --source-ips "$1" --description "$REGEL_BESCHRIJVING"
-}
 
 verbinding_opruimen() {
   uitkomst=$?
   trap - EXIT
   "$OPRUIM_EXTRA" || true
-  if [ -n "$REGEL" ]; then
-    gelukt=0
-    for poging in 1 2 3; do
-      if regel_weg "$REGEL" >/dev/null; then gelukt=1; break; fi
-      sleep 2
-    done
-    if [ $gelukt = 0 ]; then
-      echo "firewallregel voor $REGEL staat er nog; haal hem met de hand weg" >&2
-      [ "$uitkomst" -ne 0 ] || uitkomst=1
-    fi
-  fi
   exit "$uitkomst"
 }
 
@@ -56,23 +35,12 @@ verbind() {
       *:*) POORT=${HOST##*:}; HOST=${HOST%:*} ;;
     esac
   else
-    HCLOUD_TOKEN=$(security find-generic-password -s hcloud-schaakheld -w)
-    export HCLOUD_TOKEN
     GEBRUIKER=root
-    HOST=$(hcloud server ip schaak)
-    mijn_ip=$(curl -4 -fsS https://api.ipify.org)
-    # Er draait maar een script tegelijk, dus elke regel met onze beschrijving
-    # is van een afgebroken run, ook als hij van een ander adres kwam.
-    oud=$(hcloud firewall describe schaak -o format='{{range .Rules}}{{if .Description}}{{.Description}} {{.Port}} {{range .SourceIPs}}{{.}} {{end}}{{"\n"}}{{end}}{{end}}')
-    while read -r beschrijving poort bronnen; do
-      [ "$beschrijving" = "$REGEL_BESCHRIJVING" ] && [ "$poort" = 22 ] || continue
-      for bron in $bronnen; do regel_weg "$bron" >/dev/null; done
-    done <<LIJST
-$oud
-LIJST
-    hcloud firewall add-rule schaak --direction in --protocol tcp --port 22 \
-      --source-ips "$mijn_ip/32" --description "$REGEL_BESCHRIJVING"
-    REGEL="$mijn_ip/32"
+    HOST=$(cat "$HIER/adres" 2>/dev/null || true)
+    if ! printf '%s\n' "$HOST" | grep -qxE '([0-9]{1,3}\.){3}[0-9]{1,3}'; then
+      echo "geen IPv4-adres in $HIER/adres: draai maak.sh en commit het bestand" >&2
+      exit 1
+    fi
   fi
   SUDO=""
   [ "$GEBRUIKER" = root ] || SUDO=sudo

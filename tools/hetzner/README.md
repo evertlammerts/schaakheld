@@ -4,8 +4,9 @@ De server (koppelcodes, profiel-sync, de relay van de kamers) draait op een
 Hetzner Cloud CX23 met Debian 13, alleen met IPv4. Alles wat op de machine
 staat komt uit deze map: elke uitrol zet de gecommitte binary en alle
 bestanden uit `bestanden/` neer en brengt elke dienst naar de staat die ze
-beschrijven. Met de hand staan er alleen het token in de sleutelhanger van de
-Mac en het DNS-record.
+beschrijven. Met de hand staat er alleen het DNS-record. Het API-token van
+Hetzner staat in Bitwarden en is alleen nodig voor `maak.sh`; een uitrol, `ssh.sh`
+en het overzetten van de data hebben alleen de ssh-sleutel nodig.
 
 ## Wat er draait
 
@@ -21,10 +22,9 @@ Mac en het DNS-record.
   worden door de parser van deze versie herkend: een mislukte inlog gaf
   geparste regels.
 - Automatische beveiligingsupdates, met een herstart om 04:00 als dat moet.
-- ssh alleen met sleutels. De firewall van Hetzner laat alleen 80, 443 en
-  ping door; poort 22 gaat alleen open tijdens `uitrol.sh`, `ssh.sh` en
-  `data-overzetten.sh`, voor het adres van deze Mac. Laat ze niet tegelijk
-  lopen: ze delen die ene regel.
+- ssh alleen met sleutels, ook voor root (geen wachtwoord, geen
+  toetsenbord-interactief). De firewall van Hetzner laat 22, 80, 443 en ping
+  door, alleen over IPv4; wie op ssh blijft proberen, blokkeert CrowdSec.
 - Dagelijkse reservekopieen door Hetzner (backups staan aan). Het
   metrics-token staat dus ook in die kopieen.
 
@@ -32,15 +32,15 @@ Mac en het DNS-record.
 
 1. Maak een Hetzner-account en een project, en daarin een API-token met
    lees- en schrijfrechten (Security, API tokens).
-2. Zet het token in de sleutelhanger van de Mac. Typ het niet in een
-   commando; het vraagt er zelf om:
-
-       security add-generic-password -s hcloud-schaakheld -a schaakheld -w
-
+2. Bewaar het token in Bitwarden. Nergens anders: `maak.sh` vraagt erom (of
+   leest `HCLOUD_TOKEN`) en geeft het alleen via de omgeving aan hcloud.
 3. `tools/hetzner/maak.sh` maakt de sleutel (of gebruikt dezelfde sleutel die
    al in het project staat), het vaste IPv4-adres, de firewall en de server,
-   zet verwijderbeveiliging aan, en drukt het adres af. Opnieuw draaien maakt
-   niets dubbel en verwijdert niets. Instellingen: `SCHAAK_SSH_SLEUTEL`
+   zet verwijderbeveiliging aan, en schrijft het adres naar
+   `tools/hetzner/adres`; commit dat bestand, de uitrol weigert zolang het
+   dat niet is. Opnieuw draaien maakt niets dubbel en verwijdert geen
+   resource; de regels van de firewall zet het elke keer zoals ze in
+   `maak.sh` staan. Instellingen: `SCHAAK_SSH_SLEUTEL`
    (standaard `~/.ssh/id_ed25519.pub`), `SCHAAK_PLEK` (standaard `nbg1`),
    `SCHAAK_TYPE` (standaard `cx23`; een CAX is arm64 en werkt ook).
 4. Zet bij je DNS een A-record met dat adres voor de naam van de server. Een
@@ -77,7 +77,7 @@ blijft het certificaat zoals het is en noemt de uitrol die naam. Zonder naam
 gebruikt nginx een zelfondertekend certificaat.
 
 Op een machine zonder Hetzner, zoals een Lima-VM, werkt
-`SCHAAK_DOEL=user@host[:poort]` en blijft de firewall ongemoeid;
+`SCHAAK_DOEL=user@host[:poort]` in plaats van `adres`;
 `SCHAAK_SSH_OPTIES` geeft extra ssh-opties mee. Na het opnieuw opbouwen van de
 machine hoort bij hetzelfde adres een nieuwe hostsleutel: haal de oude weg met
 `ssh-keygen -R ADRES`.
@@ -96,9 +96,7 @@ accountplekken, dus gebruik het zuinig.
 
     tools/hetzner/ssh.sh [COMMANDO...]
 
-Opent poort 22 voor het adres van deze Mac, draait het commando (zonder
-commando een shell) en sluit de poort weer, ook bij een fout of Ctrl-C. Lukt
-het sluiten niet, dan eindigt het met een foutstatus en noemt het de regel.
+Draait het commando op de machine, zonder commando een shell.
 
 ## De metrics lezen
 
@@ -117,7 +115,7 @@ bij een oefening blijft hij draaien. Dan:
     tools/hetzner/data-overzetten.sh --ja
 
 Dat haalt `/var/lib/schaakheld` van de homelab eerst binnen op de Mac, en pas
-daarna gaat poort 22 open. De map is van de dienstgebruiker, dus de homelab
+daarna raakt het de machine. De map is van de dienstgebruiker, dus de homelab
 vraagt een keer om het sudo-wachtwoord, in de terminal waar je het script
 startte; het script ziet het wachtwoord nooit. De tar komt in een eigen map op
 de homelab, wordt met gewone ssh opgehaald en daar weer weggehaald. Op de machine komt de kopie naast de data klaar
@@ -135,8 +133,7 @@ bron aan.
 
 ## Als de machine niet meer bereikbaar is
 
-Poort 22 is alleen open tijdens de scripts hierboven. Is ssh stuk, dan is de
-console van de server in de Hetzner Cloud Console de noodingang (of de
+Is ssh stuk, dan is de console van de server in de Hetzner Cloud Console de noodingang (of de
 rescue-modus).
 
 Het adres en de server staan op "niet verwijderen" (`maak.sh` zet dat elke
