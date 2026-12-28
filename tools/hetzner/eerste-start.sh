@@ -1,13 +1,24 @@
 #!/bin/sh
-# Gebruikersdata van de Hetzner-server: draait eenmaal als root bij de eerste
-# start, en mag zonder gevolgen opnieuw draaien. Zet alleen de pakketten en de
-# beveiliging neer; de service en de nginx-config komen met de eerste uitrol.
+# De inrichting van de machine. Draait als gebruikersdata bij de eerste start
+# en aan het begin van elke uitrol, dus een wijziging hier bereikt ook de
+# machine die al draait. Mag zonder gevolgen opnieuw draaien. De service en de
+# nginx-config komen met de uitrol.
 set -eu
 export DEBIAN_FRONTEND=noninteractive
+APT="apt-get -y -qq -o DPkg::Lock::Timeout=300"
 
-apt-get update -qq
-apt-get -y -qq -o Dpkg::Options::=--force-confold upgrade
-apt-get install -y -qq --no-install-recommends \
+# update kent de lock-wachttijd niet; een lock van een andere apt geeft een fout.
+i=0
+until $APT update; do
+  i=$((i + 1))
+  [ $i -lt 5 ] || { echo "apt-get update bleef mislukken" >&2; exit 1; }
+  sleep 15
+done
+# Alleen de eerste keer: daarna doen de nachtelijke updates het.
+if [ ! -e /etc/schaakheld/eerste-start-klaar ]; then
+  $APT -o Dpkg::Options::=--force-confold upgrade
+fi
+$APT install --no-install-recommends \
   nginx certbot ssl-cert unattended-upgrades apt-listchanges \
   prometheus-node-exporter crowdsec crowdsec-firewall-bouncer \
   curl rsync ca-certificates

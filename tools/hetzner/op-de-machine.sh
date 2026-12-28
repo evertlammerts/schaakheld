@@ -1,19 +1,62 @@
 #!/bin/sh
 # Draait als root op de machine, vanuit de map waar uitrol.sh alles neerzette:
-# zet de binary en de bestanden uit bestanden/ op hun plek.
+# brengt de machine bij elke uitrol naar de staat die de bestanden beschrijven,
+# ook als er niets veranderd is.
 #   op-de-machine.sh [NAAM...]
 set -eu
 HIER=$(cd "$(dirname "$0")" && pwd)
+
+# Vanaf hier is de map van de machine: het echte werk loopt los van de
+# ssh-verbinding, zodat een afgebroken uitrol niet halverwege ophoudt (en dus
+# ook het terugzetten niet), en het ruimt de map zelf op.
+if [ -z "${SCHAAK_LOS:-}" ]; then
+  touch "$HIER/gestart"
+  : > "$HIER/log"
+  SCHAAK_LOS=1 setsid -w sh "$0" "$@" > "$HIER/log" 2>&1 < /dev/null &
+  pid=$!
+  tail -n +1 -f --pid="$pid" "$HIER/log" || true
+  wait "$pid"
+  exit $?
+fi
+trap 'rm -rf "$HIER"' EXIT
 B="$HIER/bestanden"
 NAMEN=/etc/schaakheld/namen
+VORIG="$HIER/vorig"
+BIN=/opt/schaakheld/schaakheld-server
+UNIT=/etc/systemd/system/schaakheld.service
+NGINX_BESTANDEN="/etc/nginx/conf.d/schaak.conf /etc/nginx/schaak/token.conf /etc/nginx/schaak/cert.conf /etc/nginx/sites-enabled/default"
 
-# Zet $1 op $2 met modus $3. Status 1 betekent alleen: stond er al zo. Een
-# mislukte install stopt het script, want die mag niet op "ongewijzigd" lijken.
+# Een bestand dat niet te installeren is, stopt de uitrol: niets mag lijken te
+# zijn gelukt dat niet gelukt is.
 zet() {
-  cmp -s "$1" "$2" 2>/dev/null && return 1
   install -m "$3" -o root -g root "$1" "$2" || { echo "installeren van $2 mislukt" >&2; exit 1; }
-  return 0
 }
+
+bewaar() {
+  mkdir -p "$VORIG"
+  for f in "$@"; do
+    if [ -e "$f" ] || [ -L "$f" ]; then
+      mkdir -p "$VORIG$(dirname "$f")"
+      cp -a "$f" "$VORIG$f"
+    else
+      echo "$f" >> "$VORIG/ontbrak"
+    fi
+  done
+}
+
+herstel() {
+  for f in "$@"; do
+    if grep -qxF "$f" "$VORIG/ontbrak" 2>/dev/null; then
+      rm -f "$f"
+    else
+      cp -a "$VORIG$f" "$f"
+    fi
+  done
+}
+
+# De eerste start is de inrichting; draait hij hier eerst, dan bereikt een
+# wijziging erin ook de machine die al draait.
+sh "$HIER/eerste-start.sh"
 
 install -d -m 0755 /var/www/acme /etc/nginx/schaak
 
@@ -22,6 +65,26 @@ if [ ! -s /etc/schaakheld/metrics-token ]; then
   (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/schaakheld/metrics-token)
 fi
 chmod 0600 /etc/schaakheld/metrics-token
+
+if [ $# -gt 0 ]; then
+  printf '%s\n' "$@" > "$NAMEN"
+fi
+
+schrijf_cert() {
+  if [ -f /etc/letsencrypt/live/schaak/fullchain.pem ]; then
+    cert=/etc/letsencrypt/live/schaak/fullchain.pem
+    sleutel=/etc/letsencrypt/live/schaak/privkey.pem
+  else
+    cert=/etc/ssl/certs/ssl-cert-snakeoil.pem
+    sleutel=/etc/ssl/private/ssl-cert-snakeoil.key
+  fi
+  printf 'ssl_certificate %s;\nssl_certificate_key %s;\n' "$cert" "$sleutel" > /etc/nginx/schaak/cert.conf
+}
+
+# nginx eerst: de nieuwe bestanden worden gecontroleerd voor de binary iets
+# aanraakt, en bij een fout staan de vorige terug.
+# shellcheck disable=SC2086
+bewaar $NGINX_BESTANDEN
 (
   umask 027
   {
@@ -35,101 +98,130 @@ chmod 0600 /etc/schaakheld/metrics-token
 )
 chgrp www-data /etc/nginx/schaak/token.conf.nieuw
 mv -f /etc/nginx/schaak/token.conf.nieuw /etc/nginx/schaak/token.conf
-
-if [ $# -gt 0 ]; then
-  printf '%s\n' "$@" > "$NAMEN"
+rm -f /etc/nginx/sites-enabled/default
+zet "$B/nginx-schaak.conf" /etc/nginx/conf.d/schaak.conf 0644
+schrijf_cert
+if ! nginx -t; then
+  # shellcheck disable=SC2086
+  herstel $NGINX_BESTANDEN
+  echo "nginx keurt de nieuwe bestanden af; de vorige staan terug" >&2
+  exit 1
 fi
 
-# De binary gaat met een rename op zijn plek, zodat een draaiend proces nooit
-# een half bestand ziet.
-install -m 0755 -o root -g root "$HIER/schaakheld-server" /opt/schaakheld/.schaakheld-server.nieuw
-mv -f /opt/schaakheld/.schaakheld-server.nieuw /opt/schaakheld/schaakheld-server
-
-zet "$B/schaakheld.service" /etc/systemd/system/schaakheld.service 0644 || true
+# De vorige binary en unit blijven staan tot de nieuwe bewezen werken.
+bewaar "$UNIT"
+# De vorige kopie wordt alleen ververst van een binary die antwoordt: een
+# eerder afgebroken uitrol mag de laatste goede niet overschrijven.
+if curl -fsS -m 2 http://127.0.0.1:9484/metrics >/dev/null 2>&1; then
+  cp -p "$BIN" "$BIN.vorig"
+fi
+install -m 0755 -o root -g root "$HIER/schaakheld-server" "$BIN.nieuw"
+mv -f "$BIN.nieuw" "$BIN"
+zet "$B/schaakheld.service" "$UNIT" 0644
 systemctl daemon-reload
-systemctl enable schaakheld >/dev/null 2>&1
-systemctl restart schaakheld
+systemctl enable schaakheld
+systemctl restart schaakheld || true
 i=0
-until systemctl is-active --quiet schaakheld; do
+until curl -fsS -m 2 http://127.0.0.1:9484/metrics >/dev/null 2>&1; do
   i=$((i + 1))
   if [ $i -gt 10 ]; then
-    echo "schaakheld is na tien seconden niet actief" >&2
+    echo "de nieuwe server antwoordt na tien seconden niet op de metrics" >&2
     journalctl -u schaakheld -n 20 --no-pager >&2 || true
+    herstel "$UNIT"
+    if [ -e "$BIN.vorig" ]; then
+      cp -p "$BIN.vorig" "$BIN.nieuw"
+      mv -f "$BIN.nieuw" "$BIN"
+    fi
+    systemctl daemon-reload
+    systemctl restart schaakheld || true
+    echo "de vorige server staat terug" >&2
     exit 1
   fi
   sleep 1
 done
-sleep 1
-systemctl is-active --quiet schaakheld || {
-  echo "schaakheld viel direct na de start om" >&2
-  journalctl -u schaakheld -n 20 --no-pager >&2 || true
-  exit 1
-}
 
-# Pas nu aan: de eerste start laat hem uit, omdat hij met de standaard
-# instelling op alle adressen luistert.
-zet "$B/node-exporter" /etc/default/prometheus-node-exporter 0644 || true
-systemctl enable prometheus-node-exporter >/dev/null 2>&1
-systemctl restart prometheus-node-exporter
-if zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644; then
-  systemctl restart crowdsec
-fi
+zet "$B/node-exporter" /etc/default/prometheus-node-exporter 0644
+zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644
 install -d /etc/letsencrypt/renewal-hooks/deploy
-zet "$B/certbot-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/schaak-nginx 0755 || true
+zet "$B/certbot-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/schaak-nginx 0755
 
-rm -f /etc/nginx/sites-enabled/default
-zet "$B/nginx-schaak.conf" /etc/nginx/conf.d/schaak.conf 0644 || true
+FOUTEN=""
+mislukt() { FOUTEN="$FOUTEN\n  $1"; }
 
-schrijf_cert() {
-  if [ -f /etc/letsencrypt/live/schaak/fullchain.pem ]; then
-    cert=/etc/letsencrypt/live/schaak/fullchain.pem
-    sleutel=/etc/letsencrypt/live/schaak/privkey.pem
-  else
-    cert=/etc/ssl/certs/ssl-cert-snakeoil.pem
-    sleutel=/etc/ssl/private/ssl-cert-snakeoil.key
-  fi
-  printf 'ssl_certificate %s;\nssl_certificate_key %s;\n' "$cert" "$sleutel" > /etc/nginx/schaak/cert.conf
-}
+# Elke dienst wordt bij elke uitrol herstart of herladen, ook zonder
+# wijziging en ook als een eerdere mislukte, zodat niets blijft liggen; wat
+# faalt wordt aan het eind genoemd.
+systemctl enable prometheus-node-exporter || mislukt "enable prometheus-node-exporter"
+systemctl restart prometheus-node-exporter || mislukt "restart prometheus-node-exporter"
+systemctl restart crowdsec || mislukt "restart crowdsec"
+systemctl restart crowdsec-firewall-bouncer || mislukt "restart crowdsec-firewall-bouncer"
+systemctl enable --now nginx || mislukt "enable nginx"
+systemctl reload nginx || mislukt "reload nginx"
+# shellcheck disable=SC2015
+sshd -t && systemctl reload ssh || mislukt "sshd -t of reload ssh"
 
-laad_nginx() {
-  nginx -t
-  if systemctl is-active --quiet nginx; then
-    systemctl reload nginx
-  else
-    systemctl enable --now nginx
-  fi
-}
+cscli collections list -o raw | grep -q '^crowdsecurity/nginx,"\{0,1\}enabled' || mislukt "collectie crowdsecurity/nginx staat niet aan"
+cscli collections list -o raw | grep -q '^crowdsecurity/linux,"\{0,1\}enabled' || mislukt "collectie crowdsecurity/linux staat niet aan"
+cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -qx 'mode: nftables' || mislukt "de bouncer van crowdsec werkt niet met nftables"
 
-schrijf_cert
-laad_nginx
+# Een dienst die even moet opstarten krijgt een paar seconden.
+for dienst in schaakheld nginx prometheus-node-exporter crowdsec crowdsec-firewall-bouncer ssh; do
+  i=0
+  until systemctl is-active --quiet "$dienst"; do
+    i=$((i + 1))
+    if [ $i -gt 10 ]; then
+      mislukt "$dienst is niet actief"
+      break
+    fi
+    sleep 1
+  done
+done
+if [ -n "$FOUTEN" ]; then
+  printf 'de uitrol is mislukt:%b\n' "$FOUTEN" >&2
+  exit 1
+fi
 
-# Alleen namen die naar deze machine wijzen: Let's Encrypt faalt anders en
-# telt de mislukking mee voor zijn limieten. De machine kent zijn eigen
-# adressen, dus er hoeft niets buiten de deur gevraagd te worden.
+# Een naam wijst naar de machine als al zijn adressen, A en AAAA, van de
+# machine zijn: ze heeft geen IPv6, dus een AAAA-record stuurt klanten elders
+# heen. De machine kent haar adressen zelf, dus er hoeft niets buiten de deur
+# gevraagd te worden.
 eigen=$(ip -o addr show scope global | awk '{print $4}' | sed 's|/.*||')
 wijst_hierheen() {
   gevonden=$(getent ahosts "$1" | awk '{print $1}' | sort -u)
-  [ -n "$gevonden" ] || return 1
+  [ -n "$gevonden" ] || return 2
   for a in $gevonden; do
     echo "$eigen" | grep -qxF "$a" || return 1
   done
 }
 
+: > /etc/schaakheld/namen-hier
+alle=1
 goed=""
 if [ -s "$NAMEN" ]; then
   while read -r naam; do
     [ -n "$naam" ] || continue
-    if wijst_hierheen "$naam"; then
-      goed="$goed $naam"
-    else
-      echo "naam $naam wijst niet naar deze machine, overgeslagen" >&2
-    fi
+    uitkomst=0
+    wijst_hierheen "$naam" || uitkomst=$?
+    case $uitkomst in
+      0)
+        goed="$goed $naam"
+        echo "$naam" >> /etc/schaakheld/namen-hier ;;
+      1)
+        alle=0
+        echo "naam $naam wijst niet naar deze machine; het certificaat blijft zoals het is" >&2 ;;
+      *)
+        echo "naam $naam heeft geen adres: de DNS-opvraag gaf niets" >&2
+        exit 1 ;;
+    esac
   done < "$NAMEN"
 else
   echo "geen namen: nginx gebruikt het zelfondertekende certificaat" >&2
+  alle=0
 fi
 
-if [ -n "$goed" ]; then
+# certbot alleen als elke naam hier wijst: een DNS-storing van een uur mag een
+# naam niet uit het certificaat halen.
+if [ $alle = 1 ]; then
   # shellcheck disable=SC2086
   nu=$(printf '%s\n' $goed | sort | tr '\n' ' ')
   eerder=$(cat /etc/schaakheld/cert-namen 2>/dev/null || true)
@@ -140,7 +232,8 @@ if [ -n "$goed" ]; then
       --register-unsafely-without-email --agree-tos -n --expand "$@"
     printf '%s\n' "$nu" > /etc/schaakheld/cert-namen
     schrijf_cert
-    laad_nginx
+    nginx -t
+    systemctl reload nginx
   fi
 fi
 

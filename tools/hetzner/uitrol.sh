@@ -4,7 +4,8 @@
 #
 #   tools/hetzner/uitrol.sh [--vuil] [NAAM...]
 #
-#   --vuil          ook met niet-gecommitte wijzigingen (de build meldt dat)
+#   --vuil          bouwt de werkmap met niet-gecommitte wijzigingen; zonder
+#                   bouwt het uit een verse kloon van HEAD
 #   NAAM...         de namen waarvoor een certificaat komt; ze blijven bewaard
 #   SCHAAK_DOEL, SCHAAK_SSH_OPTIES  zie verbinding.sh
 set -eu
@@ -29,25 +30,37 @@ if [ $VUIL = 0 ] && [ -n "$(git -C "$ROOT" status --porcelain -- server tools/he
   exit 1
 fi
 
-(cd "$ROOT/server" && go vet ./... && go test ./...)
-
-TMP=""
-opruim_tmp() { [ -z "$TMP" ] || rm -rf "$TMP"; }
-OPRUIM_EXTRA=opruim_tmp
+TMP=$(mktemp -d)
+MAP=""
+opruimen_uitrol() {
+  # Is op-de-machine.sh gestart, dan ruimt de machine de map zelf op, ook na
+  # een afgebroken verbinding; anders doet de Mac het.
+  [ -z "$MAP" ] || ssh_ "[ -e $MAP/gestart ] || $SUDO rm -rf $MAP" >/dev/null 2>&1 || true
+  rm -rf "$TMP"
+}
+OPRUIM_EXTRA=opruimen_uitrol
 # shellcheck source=verbinding.sh
 . "$HIER/verbinding.sh"
-verbind "uitrol"
+trap 'rm -rf "$TMP"' EXIT
 
-# Een status "degraded" van cloud-init zegt ook iets over andere modules, dus
-# de uitkomst van de eerste start zelf is het merkbestand dat eerste-start.sh
-# als laatste schrijft.
+REVISIE=$(git -C "$ROOT" rev-parse HEAD)
+if [ $VUIL = 1 ]; then
+  BRON="$ROOT"
+else
+  # Alleen wat gecommit is gaat mee, en de build meldt modified="false" ook
+  # met losse bestanden in de werkmap.
+  git clone -q --no-hardlinks "$ROOT" "$TMP/bron"
+  git -C "$TMP/bron" checkout -q "$REVISIE"
+  BRON="$TMP/bron"
+fi
+
+(cd "$BRON/server" && go vet ./... && go test ./...)
+
+verbind
+
+# Voorkomt dat de uitrol en de eerste start tegelijk met apt bezig zijn.
 if ssh_ 'command -v cloud-init >/dev/null'; then
   ssh_ 'cloud-init status --wait >/dev/null' || true
-  if ! ssh_ "$SUDO test -e /etc/schaakheld/eerste-start-klaar"; then
-    ssh_ 'cloud-init status --long' >&2 || true
-    echo "de eerste start van de machine is niet gelukt" >&2
-    exit 1
-  fi
 fi
 
 ARCH=$(ssh_ uname -m)
@@ -57,17 +70,16 @@ case "$ARCH" in
   *) echo "onbekende architectuur $ARCH" >&2; exit 1 ;;
 esac
 
-TMP=$(mktemp -d)
-(cd "$ROOT/server" && CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH go build -trimpath -o "$TMP/schaakheld-server" .)
-cp "$HIER/op-de-machine.sh" "$TMP/"
-cp -R "$HIER/bestanden" "$TMP/"
+mkdir "$TMP/stuur"
+(cd "$BRON/server" && CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH go build -trimpath -o "$TMP/stuur/schaakheld-server" .)
+cp "$BRON/tools/hetzner/op-de-machine.sh" "$BRON/tools/hetzner/eerste-start.sh" "$TMP/stuur/"
+cp -R "$BRON/tools/hetzner/bestanden" "$TMP/stuur/"
 
-REVISIE=$(git -C "$ROOT" rev-parse HEAD)
 MAP=$(ssh_ 'mktemp -d /tmp/schaak-uitrol.XXXXXX')
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$TMP" -c . | ssh_ "tar -x -C $MAP"
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$TMP/stuur" -c . | ssh_ "tar -x -C $MAP"
 # $NAMEN is bedoeld als losse woorden.
 # shellcheck disable=SC2086
-ssh_ "$SUDO sh $MAP/op-de-machine.sh $NAMEN; s=\$?; rm -rf $MAP; exit \$s"
+ssh_ "$SUDO sh $MAP/op-de-machine.sh $NAMEN"
 
 if ! ssh_ "curl -fsS http://127.0.0.1:9484/metrics" | grep '^schaakheld_build_info' | grep -q "revision=\"$REVISIE\""; then
   echo "de metrics melden niet de zojuist gebouwde commit $REVISIE" >&2
@@ -75,7 +87,11 @@ if ! ssh_ "curl -fsS http://127.0.0.1:9484/metrics" | grep '^schaakheld_build_in
 fi
 echo "de server draait op commit $REVISIE"
 
-for naam in $NAMEN; do
-  [ "$(curl -fsS "https://$naam/healthz")" = ok ] || { echo "https://$naam/healthz antwoordt niet ok" >&2; exit 1; }
+# De machine zegt welke bewaarde namen naar haar wijzen; elk daarvan moet
+# met een gecontroleerd certificaat antwoorden, vastgepind op haar adres, want
+# een naam die nog elders wijst mag niet slagen.
+HIERNAMEN=$(ssh_ "$SUDO cat /etc/schaakheld/namen-hier")
+for naam in $HIERNAMEN; do
+  [ "$(curl -fsS --resolve "$naam:443:$HOST" "https://$naam/healthz")" = ok ] || { echo "https://$naam/healthz antwoordt niet ok" >&2; exit 1; }
   echo "https://$naam/healthz: ok"
 done
