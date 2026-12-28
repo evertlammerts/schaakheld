@@ -1,0 +1,41 @@
+#!/bin/sh
+# Gebruikersdata van de Hetzner-server: draait eenmaal als root bij de eerste
+# start, en mag zonder gevolgen opnieuw draaien. Zet alleen de pakketten en de
+# beveiliging neer; de service en de nginx-config komen met de eerste uitrol.
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update -qq
+apt-get -y -qq -o Dpkg::Options::=--force-confold upgrade
+apt-get install -y -qq --no-install-recommends \
+  nginx certbot ssl-cert unattended-upgrades apt-listchanges \
+  prometheus-node-exporter crowdsec crowdsec-firewall-bouncer \
+  curl rsync ca-certificates
+
+# Zonder eigen instelling luistert hij op alle adressen; de uitrol zet hem
+# aan met 127.0.0.1.
+grep -qs 127.0.0.1:9100 /etc/default/prometheus-node-exporter || systemctl disable --now prometheus-node-exporter
+
+id schaakheld >/dev/null 2>&1 || useradd --system --user-group --no-create-home \
+  --home-dir /nonexistent --shell /usr/sbin/nologin schaakheld
+install -d -m 0755 -o root -g root /opt/schaakheld
+install -d -m 0700 -o root -g root /etc/schaakheld
+
+cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+CONF
+cat > /etc/apt/apt.conf.d/52schaakheld-herstart <<'CONF'
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+CONF
+
+# 00- komt voor de drop-ins van cloud-init: sshd houdt de eerste waarde.
+cat > /etc/ssh/sshd_config.d/00-schaakheld.conf <<'CONF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+CONF
+sshd -t
+systemctl reload ssh
+touch /etc/schaakheld/eerste-start-klaar

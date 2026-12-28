@@ -63,6 +63,14 @@ README.md voor de spelvormen en de opbouw.
   `github.com/coder/websocket` voor de relay, meegeleverd in
   `server/vendor/`. Tests draaien via `./test.sh` als er een go-toolchain
   is, anders op de devbox: `nix shell nixpkgs#go -c go test ./server/...`.
+- De server draait nu nog op de homelab (Nix, `services/schaakheld.nix`
+  in de homelab-repo). Hij verhuist naar een Hetzner-server, die
+  `tools/hetzner/` volledig beschrijft: `tools/hetzner/uitrol.sh [NAAM...]`
+  bouwt de gecommitte server, zet hem met alle config op de machine en
+  controleert de commit via de metrics; de README daar zegt hoe de machine
+  ontstaat (`maak.sh`) en hoe je de metrics leest. Niets op de machine
+  wordt met de hand gezet. Zolang de homelab draait, blijft die de
+  waarheid; na de verhuizing geldt alleen `tools/hetzner/`.
 - `tools/dev.sh start [MAP] [POORT]` serveert een build op
   `http://127.0.0.1:POORT` met een eigen Go-server op POORT+1000, en zet in
   elke pagina die lokale server als `schaakheld-server`. De server staat

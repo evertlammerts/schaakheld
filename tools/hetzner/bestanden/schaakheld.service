@@ -1,0 +1,43 @@
+[Unit]
+Description=SchaakHeld koppel- en syncserver
+After=network.target
+
+[Service]
+ExecStart=/opt/schaakheld/schaakheld-server -addr 127.0.0.1:8484 -data /var/lib/schaakheld -metrics-addr 127.0.0.1:9484
+User=schaakheld
+Group=schaakheld
+StateDirectory=schaakheld
+Restart=on-failure
+RestartSec=5
+
+# Strak dichtgezet, net als op de homelab: het proces praat alleen met nginx
+# op localhost en schrijft alleen in zijn StateDirectory.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressDeny=any
+IPAddressAllow=localhost
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectProc=invisible
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
