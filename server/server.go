@@ -106,6 +106,7 @@ type linkEntry struct {
 type server struct {
 	cfg config
 	mux *http.ServeMux
+	m   *metrics
 
 	mu       sync.Mutex // beschermt alle tabellen hieronder en hun bestanden op schijf
 	links    map[string]linkEntry
@@ -153,6 +154,7 @@ func newServer(cfg config) (*server, error) {
 	}
 	s := &server{
 		cfg:     cfg,
+		m:       newMetrics(),
 		links:   map[string]linkEntry{},
 		rooms:   map[string]*room{},
 		pending: map[string]*pendingPair{},
@@ -200,13 +202,20 @@ func newServer(cfg config) (*server, error) {
 	return s, nil
 }
 
-func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
+	w := &statusWriter{ResponseWriter: rw}
 	s.cors(w, r)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
+		s.m.verzoek("OPTIONS", w.code())
 		return
 	}
 	s.mux.ServeHTTP(w, r)
+	route := r.Pattern
+	if route == "" {
+		route = "other"
+	}
+	s.m.verzoek(route, w.code())
 }
 
 // cors staat alleen de origins van -origin toe. Zonder Origin-header (curl)
@@ -218,6 +227,7 @@ func (s *server) cors(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Add("Vary", "Origin")
 	if !slices.Contains(s.cfg.origins, o) {
+		s.m.origin.Add(1)
 		return
 	}
 	h := w.Header()
@@ -237,9 +247,30 @@ func (s *server) acquire(w http.ResponseWriter, c chan struct{}) bool {
 	case c <- struct{}{}:
 		return true
 	case <-time.After(s.cfg.queueWait):
+		s.m.druk.plus(s.wachtrijNaam(c))
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return false
 	}
+}
+
+func (s *server) wachtrijNaam(c chan struct{}) string {
+	switch c {
+	case s.redeemC:
+		return "redeem"
+	case s.linkC:
+		return "link"
+	case s.putC:
+		return "put"
+	case s.roomC:
+		return "room"
+	case s.pairC:
+		return "pair"
+	case s.busC:
+		return "bus"
+	case s.potjeC:
+		return "potje"
+	}
+	return ""
 }
 
 // handleLink registreert {code -> versleutelde credentials} met een TTL.
@@ -273,6 +304,7 @@ func (s *server) handleLink(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if vol {
+		s.m.vol.plus("links")
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}
@@ -364,6 +396,7 @@ func (s *server) loadStored(id string) (pf profileFile, exists bool, err error) 
 		return pf, false, nil
 	}
 	if err != nil {
+		s.m.opslag.plus("read")
 		return pf, false, err
 	}
 	if json.Unmarshal(data, &pf) != nil {
@@ -461,6 +494,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	// vol. Zelfde antwoord als elk ander falen, dus geen vol-orakel; dat
 	// het echt vol raakt ziet de monitoring op de homelab, niet de klant.
 	if !exists && s.accounts >= s.cfg.maxAccounts {
+		s.m.vol.plus("accounts")
 		notFound(w)
 		return
 	}
@@ -480,7 +514,12 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *server) writeFileAtomic(path string, v any) error {
+func (s *server) writeFileAtomic(path string, v any) (err error) {
+	defer func() {
+		if err != nil {
+			s.m.opslag.plus("write")
+		}
+	}()
 	data, err := json.Marshal(v)
 	if err != nil {
 		return err

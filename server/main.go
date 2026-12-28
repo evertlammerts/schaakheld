@@ -18,6 +18,7 @@ func main() {
 	slots := flag.Int("redeem-slots", defaultSlots, "max gelijktijdige inwisselpogingen")
 	maxLinks := flag.Int("max-links", defaultMaxLinks, "max openstaande koppelcodes")
 	maxAccounts := flag.Int("max-accounts", 64, "max profielen op schijf")
+	metricsAddr := flag.String("metrics-addr", "", "adres voor GET /metrics; leeg is geen metrics")
 	flag.Parse()
 	origins, err := leesOrigins(*origin)
 	if err != nil {
@@ -54,6 +55,19 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
+	}
+	if *metricsAddr != "" {
+		ms := &http.Server{
+			Addr:              *metricsAddr,
+			Handler:           srv.metricsHandler(),
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      30 * time.Second,
+		}
+		go func() {
+			log.Printf("metrics op %s", *metricsAddr)
+			log.Fatal(ms.ListenAndServe())
+		}()
 	}
 	log.Printf("schaakheld-server luistert op %s", *addr)
 	log.Fatal(s.ListenAndServe())

@@ -190,6 +190,7 @@ func (s *server) handleBusPost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if vol {
+		s.m.vol.plus("buses")
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}
@@ -281,6 +282,9 @@ func (s *server) evictOldestPotjeLocked() {
 	}
 	delete(s.potjes, oudste)
 	os.Remove(s.potjePad(oudste))
+	if oudste != "" {
+		s.m.plaats.plus("potjes")
+	}
 }
 
 // handleBusCheck geeft de briefjes uit de opgegeven bussen terug (alleen

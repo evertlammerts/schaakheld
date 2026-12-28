@@ -160,6 +160,7 @@ func (s *server) evictRoomLocked() bool {
 		return false
 	}
 	delete(s.rooms, weg.id)
+	s.m.plaats.plus("rooms")
 	return true
 }
 
@@ -220,6 +221,7 @@ func (s *server) handleRoomCreate(w http.ResponseWriter, r *http.Request) {
 	rm, ok := s.newRoomLocked()
 	s.mu.Unlock()
 	if !ok {
+		s.m.vol.plus("rooms")
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}
@@ -299,6 +301,7 @@ func (s *server) handlePair(w http.ResponseWriter, r *http.Request) {
 		// antwoord idempotent opnieuw op te halen is.
 		rm, ok := s.newRoomLocked()
 		if !ok {
+			s.m.vol.plus("rooms")
 			http.Error(w, "te druk", http.StatusTooManyRequests)
 			return
 		}
@@ -320,6 +323,7 @@ func (s *server) evictOldestPendingLocked() {
 	}
 	if oudsteKey != "" {
 		delete(s.pending, oudsteKey)
+		s.m.plaats.plus("pending")
 	}
 }
 
@@ -337,6 +341,7 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 	// fd-lek worden
 	if s.wsActive.Add(1) > maxWsConns {
 		s.wsActive.Add(-1)
+		s.m.vol.plus("websockets")
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}
