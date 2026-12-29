@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -403,6 +404,148 @@ func TestProfielOverleeftHerstart(t *testing.T) {
 	w := do(t, s2, "GET", "/v1/profile/"+id, testSecret, nil)
 	if w.Code != 200 || w.Body.String() != "blijvend-blob" {
 		t.Fatalf("na herstart: status %d, body %q", w.Code, w.Body.String())
+	}
+}
+
+func profielBestaatOpSchijf(t *testing.T, dir, id string) bool {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(dir, id+".json"))
+	return err == nil
+}
+
+// Een profiel waar een jaar niet in geschreven is, bestaat niet meer: lezen
+// geeft hetzelfde antwoord als een onbekend profiel, het id is weer vrij, en
+// het bestand gaat van de schijf zonder plek in de limiet te houden.
+func TestProfielVerlooptNaEenJaarZonderSchrijven(t *testing.T) {
+	dir := t.TempDir()
+	s, klok := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 2 })
+	oud, vers := "a1b2c3d4e5f6a7b8", "b1b2c3d4e5f6a7b8"
+	if w := do(t, s, "PUT", "/v1/profile/"+oud, testSecret, []byte("oud-blob")); w.Code != 204 {
+		t.Fatalf("aanmaken: status %d", w.Code)
+	}
+	klok.advance(200 * 24 * time.Hour)
+	if w := do(t, s, "PUT", "/v1/profile/"+vers, testSecret, []byte("vers-blob")); w.Code != 204 {
+		t.Fatalf("tweede aanmaken: status %d", w.Code)
+	}
+
+	// lezen houdt een profiel niet in leven: alleen schrijven telt
+	klok.advance(165*24*time.Hour - time.Second)
+	if w := do(t, s, "GET", "/v1/profile/"+oud, testSecret, nil); w.Code != 200 || w.Body.String() != "oud-blob" {
+		t.Fatalf("een seconde voor het jaar om is: status %d, body %q", w.Code, w.Body.String())
+	}
+	klok.advance(time.Second)
+	if w := do(t, s, "GET", "/v1/profile/"+oud, testSecret, nil); w.Code != 404 {
+		t.Errorf("een jaar na het laatste schrijven: status %d, wil 404 zoals een onbekend profiel", w.Code)
+	}
+	if w := do(t, s, "GET", "/v1/profile/"+vers, testSecret, nil); w.Code != 200 {
+		t.Errorf("een profiel van 165 dagen: status %d, wil 200", w.Code)
+	}
+
+	// de limiet is 2 en beide plekken staan nog op schijf: een derde profiel
+	// past alleen als het verlopen profiel zijn plek vrijgeeft
+	derde := "c1b2c3d4e5f6a7b8"
+	if w := do(t, s, "PUT", "/v1/profile/"+derde, testSecret, []byte("derde-blob")); w.Code != 204 {
+		t.Errorf("nieuw profiel naast een verlopen profiel bij een volle limiet: status %d, wil 204", w.Code)
+	}
+	if profielBestaatOpSchijf(t, dir, oud) {
+		t.Errorf("het verlopen profiel staat nog op schijf")
+	}
+	if !profielBestaatOpSchijf(t, dir, vers) || !profielBestaatOpSchijf(t, dir, derde) {
+		t.Errorf("een levend profiel is van de schijf verdwenen")
+	}
+
+	// het id van het verlopen profiel is vrij: een ander secret claimt het,
+	// en het oude secret komt er niet meer in
+	ander := "een-ander-lang-genoeg-testsecret"
+	if w := do(t, s, "PUT", "/v1/profile/"+vers, testSecret, []byte("vers-2")); w.Code != 204 {
+		t.Fatalf("schrijven in een levend profiel: status %d", w.Code)
+	}
+	klok.advance(365 * 24 * time.Hour)
+	if w := do(t, s, "PUT", "/v1/profile/"+vers, ander, []byte("nieuw-eigenaar")); w.Code != 204 {
+		t.Errorf("een verlopen id opnieuw claimen bij een volle limiet: status %d, wil 204", w.Code)
+	}
+	if w := do(t, s, "GET", "/v1/profile/"+vers, testSecret, nil); w.Code != 404 {
+		t.Errorf("het oude secret op een opnieuw geclaimd id: status %d, wil 404", w.Code)
+	}
+	if w := do(t, s, "GET", "/v1/profile/"+vers, ander, nil); w.Code != 200 || w.Body.String() != "nieuw-eigenaar" {
+		t.Errorf("het nieuwe secret: status %d, body %q", w.Code, w.Body.String())
+	}
+}
+
+// Een server die start, laat een verlopen profiel niet op schijf en telt
+// het niet mee in de limiet.
+func TestProfielVerlopenBijStart(t *testing.T) {
+	dir := t.TempDir()
+	s1, klok := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 1 })
+	oud := "a1b2c3d4e5f6a7b8"
+	if w := do(t, s1, "PUT", "/v1/profile/"+oud, testSecret, []byte("oud-blob")); w.Code != 204 {
+		t.Fatalf("aanmaken: status %d", w.Code)
+	}
+	nu := klok.now().Add(365 * 24 * time.Hour)
+	s2, err := newServer(config{dataDir: dir, origins: s1.cfg.origins, redeemSlots: 8, maxAccounts: 1,
+		now: func() time.Time { return nu }, fsync: func(*os.File) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profielBestaatOpSchijf(t, dir, oud) {
+		t.Errorf("na de start staat het verlopen profiel nog op schijf")
+	}
+	if s2.accounts != 0 {
+		t.Errorf("na de start telt de server %d profielen, wil 0", s2.accounts)
+	}
+}
+
+// Tussen twee keer opruimen staat een verlopen profiel nog op schijf en telt
+// het mee; wie het id dan claimt, krijgt het ook als de limiet vol is, en de
+// telling blijft gelijk. Opruimen gebeurt hoogstens eens per dag, en een
+// herstart telt wat leeft en wat niet te lezen is.
+func TestProfielVerlopenTussenTweeKeerOpruimen(t *testing.T) {
+	dir := t.TempDir()
+	s, klok := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 2 })
+	a, b, los, kapot := "a1b2c3d4e5f6a7b8", "b1b2c3d4e5f6a7b8", "c1b2c3d4e5f6a7b8", "d1b2c3d4e5f6a7b8"
+	ander := "een-ander-secret-dat-ook-lang-genoeg-is"
+	put := func(id, secret, wat string, wil int) {
+		t.Helper()
+		if w := do(t, s, "PUT", "/v1/profile/"+id, secret, []byte("blob")); w.Code != wil {
+			t.Errorf("%s: status %d, wil %d", wat, w.Code, wil)
+		}
+	}
+	put(a, testSecret, "a aanmaken", 204)
+	klok.advance(365*24*time.Hour - time.Hour)
+	put(b, testSecret, "b aanmaken, en opruimen terwijl a nog leeft", 204)
+	klok.advance(2 * time.Hour)
+	put(a, ander, "het verlopen id a claimen met de limiet vol", 204)
+	if s.accounts != 2 {
+		t.Errorf("na het claimen telt de server %d profielen, wil 2", s.accounts)
+	}
+	put("e1b2c3d4e5f6a7b8", testSecret, "een nieuw profiel met de limiet vol", 404)
+
+	oudBestand := fmt.Sprintf(`{"secret_hash":"x","blob":"","updated":%d}`, klok.now().Add(-400*24*time.Hour).Unix())
+	if err := os.WriteFile(filepath.Join(dir, los+".json"), []byte(oudBestand), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	klok.advance(21 * time.Hour)
+	put(b, testSecret, "b schrijven binnen een dag na het opruimen", 204)
+	if !profielBestaatOpSchijf(t, dir, los) {
+		t.Errorf("binnen een dag na het opruimen is er opnieuw opgeruimd")
+	}
+	klok.advance(2 * time.Hour)
+	put(b, testSecret, "b schrijven na een dag", 204)
+	if profielBestaatOpSchijf(t, dir, los) {
+		t.Errorf("na een dag is het verlopen profiel niet opgeruimd")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, kapot+".json"), []byte("geen json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nu := klok.now()
+	s2, err := newServer(config{dataDir: dir, origins: s.cfg.origins, redeemSlots: 8, maxAccounts: 2,
+		now: func() time.Time { return nu }, fsync: func(*os.File) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s2.accounts != 3 || !profielBestaatOpSchijf(t, dir, kapot) || !profielBestaatOpSchijf(t, dir, a) || !profielBestaatOpSchijf(t, dir, b) {
+		t.Errorf("na een herstart: %d profielen, wil 3 (a, b en het onleesbare bestand, dat blijft staan)", s2.accounts)
 	}
 }
 
