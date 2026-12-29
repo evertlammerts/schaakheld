@@ -4123,7 +4123,7 @@ if (ACC && !(typeof ACC.id === 'string' && typeof ACC.secret === 'string')) ACC 
 function saveAcc() { try { localStorage.setItem('schaakheld-acc', JSON.stringify(ACC)); } catch (e) {} }
 function clearAcc() { ACC = null; try { localStorage.removeItem('schaakheld-acc'); } catch (e) {} }
 function ensureAccount() {
-  if (!ACC) { ACC = { id: b64url(randBytes(16)), secret: b64url(randBytes(16)) }; saveAcc(); }
+  if (!ACC) { ACC = { id: b64url(randBytes(16)), secret: b64url(randBytes(16)), toegang: true }; saveAcc(); }
   return ACC;
 }
 function geldigAcc(a) {
@@ -4195,8 +4195,29 @@ async function lookupCode(domein, words) {
    sync, nooit een kapotte app. */
 let syncTimer = 0, syncBusy = false;
 function netAvailable() { return typeof fetch === 'function'; }
+/* De server krijgt het geheim van het account nooit, want het profiel is met dat geheim versleuteld: hij krijgt een
+   sleutel die eruit volgt. toegang: true zegt dat het profiel op de server onder die sleutel staat. Zonder kan het nog
+   onder het geheim zelf staan, zoals een vorige versie het zette; wie het zo vindt, zet het over. */
+const toegangen = {};
+async function toegangVan(acc) {
+  return toegangen[acc.secret] || (toegangen[acc.secret] = b64url(await hkdfBits(acc.secret, 'toegang', 32)));
+}
+async function vraagProfiel(acc) {
+  const adres = SYNC_URL + '/v1/profile/' + acc.id, sleutel = await toegangVan(acc);
+  const r = await fetch(adres, { headers: { Authorization: 'Bearer ' + sleutel } });
+  if (r.status === 200) acc.toegang = true;
+  if (r.status !== 404 || acc.toegang) return r;
+  const oud = await fetch(adres, { headers: { Authorization: 'Bearer ' + acc.secret } });
+  if (oud.status !== 200) return oud;
+  const over = await fetch(adres + '/toegang', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + acc.secret, 'Content-Type': 'application/json' }, body: JSON.stringify({ toegang: sleutel }) });
+  if (over.status === 204) acc.toegang = true;
+  return oud;
+}
 async function haalProfiel() {
-  const r = await fetch(SYNC_URL + '/v1/profile/' + ACC.id, { headers: { Authorization: 'Bearer ' + ACC.secret } });
+  const acc = ACC, al = acc.toegang;
+  const r = await vraagProfiel(acc);
+  if (acc === ACC && acc.toegang && !al) saveAcc();
   if (r.status !== 200) return false;
   const remote = await openJSON(ACC.secret, 'profiel', new Uint8Array(await r.arrayBuffer()));
   /* alleen opnieuw tekenen als er iets nieuws was: een scherm dat steeds opnieuw opgebouwd wordt, laat een tik vallen */
@@ -4218,8 +4239,9 @@ async function syncNow() {
     saveP();
     const blob = await sealJSON(ACC.secret, 'profiel', DOC);
     const w = await fetch(SYNC_URL + '/v1/profile/' + ACC.id,
-      { method: 'PUT', headers: { Authorization: 'Bearer ' + ACC.secret }, body: blob });
+      { method: 'PUT', headers: { Authorization: 'Bearer ' + await toegangVan(ACC) }, body: blob });
     ok = w.status === 204;
+    if (ok && !ACC.toegang) { ACC.toegang = true; saveAcc(); }
   } catch (e) {}
   syncBusy = false;
   return ok;
@@ -4436,12 +4458,12 @@ async function redeemWords(code) {
     const bytes = b64urlBytes((await r.json()).payload);
     if (!bytes) return null;
     const acc = await openJSON(code, 'koppel', bytes);
-    return geldigAcc(acc) ? { id: acc.id, secret: acc.secret } : null;
+    return geldigAcc(acc) ? { id: acc.id, secret: acc.secret, toegang: acc.toegang === true } : null;
   } catch (e) { return null; }
 }
 async function fetchRemoteProfile(acc) {
   try {
-    const r = await fetch(SYNC_URL + '/v1/profile/' + acc.id, { headers: { Authorization: 'Bearer ' + acc.secret } });
+    const r = await vraagProfiel(acc);
     if (r.status !== 200) return null;
     return await openJSON(acc.secret, 'profiel', new Uint8Array(await r.arrayBuffer()));
   } catch (e) { return null; }
@@ -4468,7 +4490,7 @@ function anderApparaat() {
     Object.keys(DOC.cnt).some(pad => Object.keys(DOC.cnt[pad]).some(d => d !== DEV)));
 }
 function finishLink(acc, remote) {
-  ACC = { id: acc.id, secret: acc.secret, overgenomen: true };
+  ACC = { id: acc.id, secret: acc.secret, overgenomen: true, toegang: acc.toegang === true };
   saveAcc();
   if (remote) applyRemoteDoc(remote);
   meldApparaat();
@@ -4503,7 +4525,8 @@ async function confirmLinkFlow(acc) {
 function handleLinkString(rest) {
   const dot = rest.indexOf('.');
   if (dot < 0) return false;
-  const acc = { id: rest.slice(0, dot), secret: rest.slice(dot + 1) };
+  /* het apparaat dat de code liet zien, zette het profiel bij het openen ervan al onder de afgeleide sleutel */
+  const acc = { id: rest.slice(0, dot), secret: rest.slice(dot + 1), toegang: true };
   if (!geldigAcc(acc)) return false;
   confirmLinkFlow(acc);
   return true;

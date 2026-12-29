@@ -694,6 +694,14 @@ var fetch = function (url, opts) {
     } else if (m === 'GET' && path === '/healthz') {
       /* zoals server.go: de server leeft */
       res(200, 'ok\n');
+    } else if (m === 'POST' && /^\/v1\/profile\/[^\/]+\/toegang$/.test(path)) {
+      /* zoals handleToegang in server.go: wie de sleutel van nu toont, zet er een andere sleutel voor in de plaats */
+      const id = path.split('/')[3], prof = __server.profiles[id];
+      const nieuw = body && typeof body.toegang === 'string' ? body.toegang.trim() : '';
+      if (!prof || !(prof.tot > __busNu()) || prof.secret !== secret || nieuw.length < 16 || nieuw.length > 128) return res(404);
+      prof.secret = nieuw;
+      prof.tot = __busNu() + PROFIEL_TTL;
+      res(204);
     } else if (path.indexOf('/v1/profile/') === 0) {
       const id = path.slice('/v1/profile/'.length);
       /* zoals profielTTL in server.go: een jaar na het laatste schrijven is het profiel van niemand meer */

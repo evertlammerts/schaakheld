@@ -1331,6 +1331,134 @@ async function orakelTwee() {
     check('geen enkele keer gelezen (' + gelezen + ')', gelezen === 0);
   });
 
+  /* Wat de server ziet: het adres, de Authorization-header en de body van elk verzoek, een body van bytes als tekst. */
+  const afluisteren = function () {
+    const echt = fetch, gezien = [];
+    fetch = function (url, o) {
+      o = o || {};
+      const h = o.headers || {}, b = o.body;
+      gezien.push(url + '\n' + (h.Authorization || h.authorization || '') + '\n' +
+        (b == null ? '' : typeof b === 'string' ? b : String.fromCharCode.apply(null, new Uint8Array(b.buffer || b))));
+      return echt(url, o);
+    };
+    return { gezien, stop: function () { fetch = echt; } };
+  };
+  /* een account zoals de vorige versie het op de server zette: het geheim zelf als sleutel van het profiel */
+  const oudAccount = function (app) {
+    return app.ev('(async function () { ensureAccount(); const blob = await sealJSON(ACC.secret, "profiel", DOC);' +
+      ' __server.profiles[ACC.id] = { secret: ACC.secret, blob: blob, tot: __busNu() + PROFIEL_TTL };' +
+      ' ACC = { id: ACC.id, secret: ACC.secret }; saveAcc(); })()');
+  };
+  const profielOpServer = function (app) {
+    return app.ev('(async function () { const p = __server.profiles[ACC.id]; return p ? JSON.stringify(await openJSON(ACC.secret, "profiel", p.blob)) : null; })()');
+  };
+
+  await regel('[3.5] koppelen met woorden en syncen in beide richtingen: geen verzoek aan de server draagt het geheim van het account, niet in het adres, niet in een header en niet in een body', async function (check) {
+    const oor = afluisteren();
+    try {
+      const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+      await mees.ev('linkShareFlow()');
+      await wacht();
+      const vier = (mees.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
+      check('testopzet: vier woorden', vier.length === 4);
+      mees.tik('linkDone');
+      ipad.ev('linkEntryFlow()');
+      typ(ipad, 'wordInp', vier);
+      ipad.tik('linkGo');
+      await wacht();
+      ipad.tik('linkYes');
+      await wacht();
+      ipad.ev('bump("xp", 10)');
+      await ipad.ev('syncNow()');
+      await wacht();
+      mees.ev('bump("xp", 5)');
+      await mees.ev('syncNow()');
+      await wacht();
+      await ipad.ev('syncNow()');
+      await wacht();
+      const geheim = mees.get('ACC.secret');
+      check('testopzet: hetzelfde account op beide apparaten', !!geheim && ipad.get('ACC.secret') === geheim);
+      check('testopzet: beide apparaten hebben alles', mees.get('P.xp') === 15 && ipad.get('P.xp') === 15);
+      check('testopzet: de server kreeg verzoeken voor het profiel', oor.gezien.some(function (v) { return v.indexOf('/v1/profile/') >= 0; }));
+      const met = oor.gezien.filter(function (v) { return v.indexOf(geheim) >= 0; });
+      check('geen enkel verzoek draagt het geheim (' + met.length + ' wel, het eerste naar ' + (met[0] || '').split('\n')[0] + ')', met.length === 0);
+    } finally { oor.stop(); }
+  });
+
+  await regel('[3.5] koppelen met de QR-code: het nieuwe apparaat neemt het profiel over, en noemt het geheim nooit, ook niet als het profiel nog niet op de server staat', async function (check) {
+    const mees = maakApparaat('Mees');
+    mees.ev('bump("xp", 9)');
+    await mees.ev('ensureAccount(); syncNow()');
+    await wacht();
+    const qr = mees.get('ACC.id + "." + ACC.secret'), geheim = mees.get('ACC.secret');
+    const oor = afluisteren();
+    try {
+      const ipad = maakApparaat(null);
+      check('testopzet: de code wordt gelezen', ipad.ev('handleLinkString(' + JSON.stringify(qr) + ')') === true);
+      await wacht();
+      ipad.tik('linkYes');
+      await wacht();
+      check('de iPad nam het profiel over', ipad.get('ACC.id') === mees.get('ACC.id') && ipad.get('P.xp') === 9);
+      /* een code van een apparaat dat nog nooit syncte */
+      const bron = maakApparaat('Fien'), leeg = maakApparaat(null);
+      bron.ev('ensureAccount()');
+      const geheim2 = bron.get('ACC.secret');
+      leeg.ev('handleLinkString(' + JSON.stringify(bron.get('ACC.id') + '.' + geheim2) + ')');
+      await wacht();
+      check('testopzet: een account zonder profiel op de server', !__server.profiles[bron.get('ACC.id')]);
+      check('geen enkel verzoek draagt het geheim', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0 || v.indexOf(geheim2) >= 0; }));
+    } finally { oor.stop(); }
+  });
+
+  await regel('[3.5] compat: een account van de vorige versie, met het geheim zelf als sleutel op de server: de app zet het profiel over, met alles erin, en noemt het geheim daarna nooit meer', async function (check) {
+    const mees = maakApparaat('Mees');
+    mees.ev('bump("xp", 25)');
+    await oudAccount(mees);
+    const geheim = mees.get('ACC.secret'), id = mees.get('ACC.id');
+    const app = herlaad(mees);
+    await wacht();
+    await app.ev('syncNow()');
+    await wacht();
+    const sleutel = __server.profiles[id] && __server.profiles[id].secret;
+    check('de sleutel van het profiel op de server is niet meer het geheim', !!sleutel && sleutel !== geheim);
+    const inhoud = JSON.parse(await profielOpServer(app) || 'null');
+    check('het profiel op de server heeft alles nog (' + (inhoud && JSON.stringify(inhoud.cnt.xp)) + ')', !!inhoud && Object.values(inhoud.cnt.xp || {}).reduce(function (a, b) { return a + b; }, 0) === 25);
+    const oor = afluisteren();
+    try {
+      app.ev('bump("xp", 1)');
+      await app.ev('syncNow()');
+      await wacht();
+      await herlaad(app).ev('syncNow()');
+      await wacht();
+    } finally { oor.stop(); }
+    check('testopzet: daarna nog verzoeken voor het profiel', oor.gezien.some(function (v) { return v.indexOf('/v1/profile/' + id) >= 0; }));
+    check('daarna draagt geen enkel verzoek het geheim', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0; }));
+  });
+
+  await regel('[3.5] compat: twee apparaten met een account van de vorige versie: nadat het eerste het profiel overzette, noemt het tweede het geheim nooit, en ze syncen verder', async function (check) {
+    const mees = maakApparaat('Mees');
+    await oudAccount(mees);
+    const geheim = mees.get('ACC.secret');
+    const ipad = maakApparaat(null);
+    ipad.ev('finishLink(' + mees.get('JSON.stringify(ACC)') + ', null)');
+    await wacht();
+    const tel = herlaad(mees);
+    await wacht();
+    tel.ev('bump("xp", 7)');
+    await tel.ev('syncNow()');
+    await wacht();
+    check('testopzet: het eerste apparaat zette het profiel over', !!__server.profiles[tel.get('ACC.id')] && __server.profiles[tel.get('ACC.id')].secret !== geheim);
+    const oor = afluisteren();
+    const tab = herlaad(ipad);
+    try {
+      await wacht();
+      await tab.ev('syncNow()');
+      await wacht();
+    } finally { oor.stop(); }
+    check('het tweede apparaat kreeg de XP van het eerste', tab.get('P.xp') === 7);
+    check('het tweede apparaat noemde het geheim niet', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0; }));
+  });
+
   await regel('[4.1] een revanche die de ander niet meer vraagt, telt bij een groet niet meer: dan begint er geen potje', async function (check) {
     const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
     /* Daan laat de code zien: hij begint een revanche zodra hij denkt dat Fien het ook wil */

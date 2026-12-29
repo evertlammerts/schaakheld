@@ -549,6 +549,76 @@ func TestProfielVerlopenTussenTweeKeerOpruimen(t *testing.T) {
 	}
 }
 
+func toegangBody(t string) []byte {
+	b, _ := json.Marshal(map[string]string{"toegang": t})
+	return b
+}
+
+// Een profiel krijgt een andere sleutel: wie de sleutel van nu toont, zet er
+// een nieuwe voor in de plaats. Daarna werkt alleen de nieuwe. Alles wat
+// niet klopt, verandert niets en geeft hetzelfde 404 als elk ander falen.
+func TestProfielKrijgtEenAndereSleutel(t *testing.T) {
+	s, klok := newTestServer(t, nil)
+	id := "a1b2c3d4e5f6a7b8"
+	nieuw := "de-nieuwe-toegang-is-ook-lang-genoeg"
+	pad := "/v1/profile/" + id + "/toegang"
+	if w := do(t, s, "PUT", "/v1/profile/"+id, testSecret, []byte("blob")); w.Code != 204 {
+		t.Fatalf("aanmaken: status %d", w.Code)
+	}
+	nogOud := func(wat string) {
+		t.Helper()
+		if w := do(t, s, "GET", "/v1/profile/"+id, testSecret, nil); w.Code != 200 || w.Body.String() != "blob" {
+			t.Errorf("%s: de oude sleutel werkt niet meer (status %d)", wat, w.Code)
+		}
+		if w := do(t, s, "GET", "/v1/profile/"+id, nieuw, nil); w.Code != 404 {
+			t.Errorf("%s: de nieuwe sleutel werkt al (status %d)", wat, w.Code)
+		}
+	}
+	for _, geval := range []struct {
+		wat, pad, auth string
+		body           []byte
+	}{
+		{"zonder sleutel", pad, "", toegangBody(nieuw)},
+		{"met een verkeerde sleutel", pad, "een-verkeerd-maar-lang-genoeg-secret", toegangBody(nieuw)},
+		{"voor een onbekend profiel", "/v1/profile/b1b2c3d4e5f6a7b8/toegang", testSecret, toegangBody(nieuw)},
+		{"met een te korte nieuwe sleutel", pad, testSecret, toegangBody("kort")},
+		{"met een te lange nieuwe sleutel", pad, testSecret, toegangBody(strings.Repeat("x", 129))},
+		{"zonder nieuwe sleutel", pad, testSecret, []byte(`{}`)},
+	} {
+		if w := do(t, s, "POST", geval.pad, geval.auth, geval.body); w.Code != 404 {
+			t.Errorf("%s: status %d, wil 404", geval.wat, w.Code)
+		}
+		nogOud(geval.wat)
+	}
+
+	klok.advance(300 * 24 * time.Hour)
+	if w := do(t, s, "POST", pad, testSecret, toegangBody(nieuw)); w.Code != 204 {
+		t.Fatalf("de sleutel wisselen: status %d, wil 204", w.Code)
+	}
+	if w := do(t, s, "GET", "/v1/profile/"+id, testSecret, nil); w.Code != 404 {
+		t.Errorf("de oude sleutel na het wisselen: status %d, wil 404", w.Code)
+	}
+	if w := do(t, s, "POST", pad, testSecret, toegangBody(nieuw)); w.Code != 404 {
+		t.Errorf("nog eens wisselen met de oude sleutel: status %d, wil 404", w.Code)
+	}
+	if w := do(t, s, "GET", "/v1/profile/"+id, nieuw, nil); w.Code != 200 || w.Body.String() != "blob" {
+		t.Errorf("de nieuwe sleutel leest: status %d, body %q", w.Code, w.Body.String())
+	}
+	if w := do(t, s, "PUT", "/v1/profile/"+id, nieuw, []byte("blob-2")); w.Code != 204 {
+		t.Errorf("de nieuwe sleutel schrijft: status %d", w.Code)
+	}
+
+	// een verlopen profiel wisselt niet meer van sleutel
+	klok.advance(364 * 24 * time.Hour)
+	if w := do(t, s, "GET", "/v1/profile/"+id, nieuw, nil); w.Code != 200 {
+		t.Errorf("364 dagen na het laatste schrijven: status %d, wil 200", w.Code)
+	}
+	klok.advance(24 * time.Hour)
+	if w := do(t, s, "POST", pad, nieuw, toegangBody("nog-een-nieuwe-lange-genoeg-toegang")); w.Code != 404 {
+		t.Errorf("de sleutel van een verlopen profiel wisselen: status %d, wil 404", w.Code)
+	}
+}
+
 /* ---------- CORS en gezondheid ---------- */
 
 func TestCORS(t *testing.T) {
