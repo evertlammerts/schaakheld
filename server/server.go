@@ -565,8 +565,10 @@ func (s *server) handleToegang(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	var in struct{ Toegang string }
-	if !readJSON(w, r, 1024, &in) {
+	var in struct {
+		Toegang string `json:"toegang"`
+	}
+	if !readJSONStrict(w, r, 1024, &in) {
 		return
 	}
 	nieuw := strings.TrimSpace(in.Toegang)

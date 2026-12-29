@@ -555,8 +555,10 @@ func toegangBody(t string) []byte {
 }
 
 // Een profiel krijgt een andere sleutel: wie de sleutel van nu toont, zet er
-// een nieuwe voor in de plaats. Daarna werkt alleen de nieuwe. Alles wat
-// niet klopt, verandert niets en geeft hetzelfde 404 als elk ander falen.
+// een nieuwe voor in de plaats. Daarna werkt alleen de nieuwe. Een sleutel of
+// profiel dat niet klopt, geeft hetzelfde 404 als elk ander falen; een body
+// die geen geldige vraag is, 400 nog voor de sleutel bekeken wordt. Geen van
+// beide verandert iets.
 func TestProfielKrijgtEenAndereSleutel(t *testing.T) {
 	s, klok := newTestServer(t, nil)
 	id := "a1b2c3d4e5f6a7b8"
@@ -587,6 +589,19 @@ func TestProfielKrijgtEenAndereSleutel(t *testing.T) {
 	} {
 		if w := do(t, s, "POST", geval.pad, geval.auth, geval.body); w.Code != 404 {
 			t.Errorf("%s: status %d, wil 404", geval.wat, w.Code)
+		}
+		nogOud(geval.wat)
+	}
+	for _, geval := range []struct {
+		wat  string
+		body []byte
+	}{
+		{"met een onbekend veld", []byte(`{"toegang":"` + nieuw + `","secret":"x"}`)},
+		{"zonder json", []byte("toegang=" + nieuw)},
+		{"met tekst na het object", []byte(`{"toegang":"` + nieuw + `"} {}`)},
+	} {
+		if w := do(t, s, "POST", pad, testSecret, geval.body); w.Code != 400 {
+			t.Errorf("%s: status %d, wil 400", geval.wat, w.Code)
 		}
 		nogOud(geval.wat)
 	}

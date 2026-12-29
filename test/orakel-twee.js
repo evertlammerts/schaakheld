@@ -1406,8 +1406,93 @@ async function orakelTwee() {
       leeg.ev('handleLinkString(' + JSON.stringify(bron.get('ACC.id') + '.' + geheim2) + ')');
       await wacht();
       check('testopzet: een account zonder profiel op de server', !__server.profiles[bron.get('ACC.id')]);
+      leeg.tik('linkYes');
+      await wacht();
+      check('na koppelen staat het profiel op de server', !!__server.profiles[bron.get('ACC.id')]);
       check('geen enkel verzoek draagt het geheim', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0 || v.indexOf(geheim2) >= 0; }));
     } finally { oor.stop(); }
+  });
+
+  await regel('[3.5] compat: een account van de vorige versie, en de sleutel overzetten lukt niet: de app leest en schrijft het profiel zoals voorheen', async function (check) {
+    const mees = maakApparaat('Mees');
+    await oudAccount(mees);
+    const geheim = mees.get('ACC.secret'), id = mees.get('ACC.id');
+    const echt = fetch;
+    fetch = function (url, o) {
+      if (/\/toegang$/.test(url)) return Promise.resolve({ status: 404, json: function () { return Promise.resolve({}); } });
+      return echt(url, o);
+    };
+    let app;
+    try {
+      app = herlaad(mees);
+      await wacht();
+      app.ev('bump("xp", 4)');
+      await app.ev('syncNow()');
+      await wacht();
+    } finally { fetch = echt; }
+    const inhoud = JSON.parse(await profielOpServer(app) || 'null');
+    check('het profiel staat nog onder het geheim', !!__server.profiles[id] && __server.profiles[id].secret === geheim);
+    check('de XP van na de herlading staat op de server', !!inhoud && Object.values(inhoud.cnt.xp || {}).reduce(function (a, b) { return a + b; }, 0) === 4);
+    await app.ev('syncNow()');
+    await wacht();
+    check('lukt het later wel, dan staat het profiel onder de nieuwe sleutel', __server.profiles[id].secret !== geheim && app.get('ACC.toegang') === true);
+  });
+
+  await regel('[3.5] compat: een account van de vorige versie laat de QR-code pas zien als het profiel onder de nieuwe sleutel staat, en wie hem meteen scant, noemt het geheim niet', async function (check) {
+    const mees = maakApparaat('Mees');
+    mees.ev('bump("xp", 6)');
+    await oudAccount(mees);
+    const geheim = mees.get('ACC.secret'), id = mees.get('ACC.id');
+    /* bij het starten geen verbinding: het profiel staat nog onder het geheim als de code opengaat */
+    const echt = fetch;
+    fetch = function () { return Promise.reject(new Error('geen verbinding')); };
+    let tel;
+    try { tel = herlaad(mees); await wacht(); } finally { fetch = echt; }
+    check('testopzet: het profiel staat nog onder het geheim', __server.profiles[id].secret === geheim);
+    tel.ev('window.__sleutelBijDeCode = null; const __toon = showModal; showModal = function (h, f) {' +
+      ' if (/linkQR/.test(h)) window.__sleutelBijDeCode = __server.profiles[ACC.id].secret; return __toon(h, f); }');
+    await tel.ev('linkShareFlow()');
+    check('testopzet: de code staat er', /SHLINK1/.test(tel.get('linkURL()')) && zichtbaar(tel, 'linkQR'));
+    check('toen de code verscheen, stond het profiel onder de nieuwe sleutel', !!tel.get('window.__sleutelBijDeCode') && tel.get('window.__sleutelBijDeCode') !== geheim);
+    const oor = afluisteren();
+    try {
+      const ipad = maakApparaat(null);
+      ipad.ev('handleLinkString(' + JSON.stringify(tel.get('linkURL()').split('SHLINK1:')[1]) + ')');
+      await wacht();
+      ipad.tik('linkYes');
+      await wacht();
+      check('de iPad nam het profiel over', ipad.get('P.name') === 'Mees' && ipad.get('P.xp') === 6);
+    } finally { oor.stop(); }
+    check('geen verzoek na de code draagt het geheim', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0; }));
+  });
+
+  await regel('[3.5] een QR-code van een account dat het profiel nog niet overzette: het nieuwe apparaat noemt het geheim niet, en synct zodra het andere apparaat het profiel overzet', async function (check) {
+    const mees = maakApparaat('Mees');
+    mees.ev('bump("xp", 3)');
+    await oudAccount(mees);
+    const geheim = mees.get('ACC.secret'), qr = mees.get('ACC.id + "." + ACC.secret');
+    const oor = afluisteren();
+    let ipad;
+    try {
+      ipad = maakApparaat(null);
+      ipad.ev('handleLinkString(' + JSON.stringify(qr) + ')');
+      await wacht();
+      ipad.tik('linkYes');
+      await wacht();
+      ipad.ev('bump("xp", 2)');
+      await ipad.ev('syncNow()');
+      await wacht();
+    } finally { oor.stop(); }
+    check('de iPad noemde het geheim niet', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0; }));
+    const tel = herlaad(mees);
+    await wacht();
+    await tel.ev('syncNow()');
+    await wacht();
+    await ipad.ev('syncNow()');
+    await wacht();
+    await tel.ev('syncNow()');
+    await wacht();
+    check('daarna hebben beide apparaten alles (' + tel.get('P.xp') + ', ' + ipad.get('P.xp') + ')', tel.get('P.xp') === 5 && ipad.get('P.xp') === 5);
   });
 
   await regel('[3.5] compat: een account van de vorige versie, met het geheim zelf als sleutel op de server: de app zet het profiel over, met alles erin, en noemt het geheim daarna nooit meer', async function (check) {

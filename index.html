@@ -4193,7 +4193,7 @@ async function lookupCode(domein, words) {
 /* sync: eerst andermans stand ophalen en mergen, dan de samengevoegde
    stand terugzetten. Elk falen is stil; offline is gewoon een dag zonder
    sync, nooit een kapotte app. */
-let syncTimer = 0, syncBusy = false;
+let syncTimer = 0, syncBusy = false, syncKlaar = Promise.resolve();
 function netAvailable() { return typeof fetch === 'function'; }
 /* De server krijgt het geheim van het account nooit, want het profiel is met dat geheim versleuteld: hij krijgt een
    sleutel die eruit volgt. toegang: true zegt dat het profiel op de server onder die sleutel staat. Zonder kan het nog
@@ -4217,9 +4217,11 @@ async function vraagProfiel(acc) {
 async function haalProfiel() {
   const acc = ACC, al = acc.toegang;
   const r = await vraagProfiel(acc);
-  if (acc === ACC && acc.toegang && !al) saveAcc();
+  if (acc !== ACC) return false;
+  if (acc.toegang && !al) saveAcc();
   if (r.status !== 200) return false;
-  const remote = await openJSON(ACC.secret, 'profiel', new Uint8Array(await r.arrayBuffer()));
+  const remote = await openJSON(acc.secret, 'profiel', new Uint8Array(await r.arrayBuffer()));
+  if (acc !== ACC) return false;
   /* alleen opnieuw tekenen als er iets nieuws was: een scherm dat steeds opnieuw opgebouwd wordt, laat een tik vallen */
   const voor = JSON.stringify(DOC);
   applyRemoteDoc(remote);
@@ -4229,6 +4231,8 @@ async function haalProfiel() {
 async function syncNow() {
   if (!ACC || !netAvailable() || syncBusy) return false;
   syncBusy = true;
+  let klaar;
+  syncKlaar = new Promise(r => { klaar = r; });
   let ok = false;
   try {
     const vrienden = Object.keys(P.friends).join();
@@ -4237,14 +4241,23 @@ async function syncNow() {
       if (Object.keys(P.friends).join() !== vrienden) friendPollSoon(1500);
     }
     saveP();
-    const blob = await sealJSON(ACC.secret, 'profiel', DOC);
-    const w = await fetch(SYNC_URL + '/v1/profile/' + ACC.id,
-      { method: 'PUT', headers: { Authorization: 'Bearer ' + await toegangVan(ACC) }, body: blob });
-    ok = w.status === 204;
-    if (ok && !ACC.toegang) { ACC.toegang = true; saveAcc(); }
+    const acc = ACC, adres = SYNC_URL + '/v1/profile/' + acc.id;
+    const blob = await sealJSON(acc.secret, 'profiel', DOC);
+    const schrijf = async sleutel => (await fetch(adres, { method: 'PUT', headers: { Authorization: 'Bearer ' + sleutel }, body: blob })).status;
+    let status = await schrijf(await toegangVan(acc));
+    if (status === 204 && !acc.toegang) { acc.toegang = true; if (acc === ACC) saveAcc(); }
+    /* het overzetten lukte nog niet (een server zonder de route, of een verzoek dat faalde): zo'n account schrijft zoals voorheen */
+    else if (status === 404 && !acc.toegang) status = await schrijf(acc.secret);
+    ok = status === 204;
   } catch (e) {}
   syncBusy = false;
+  klaar();
   return ok;
+}
+/* wacht een sync die al loopt af en synct dan zelf */
+async function syncHelemaal() {
+  while (syncBusy) await syncKlaar;
+  return syncNow();
 }
 /* alleen lezen: wat andere apparaten schreven erbij nemen, zonder het profiel terug te schrijven */
 async function leesProfiel() {
@@ -4287,6 +4300,8 @@ async function linkShareFlow() {
   }
   const code = w.join('-');
   let serverOk = false;
+  /* wie de QR-code scant, rekent erop dat het profiel onder de afgeleide sleutel staat: eerst syncen */
+  const gesynct = syncHelemaal();
   if (netAvailable()) {
     try {
       const payload = b64url(await sealJSON(code, 'koppel', ACC));
@@ -4297,7 +4312,7 @@ async function linkShareFlow() {
       serverOk = r.status === 204;
     } catch (e) {}
   }
-  syncNow();
+  await gesynct;
   const tot = Date.now() + LINK_MS;
   showModal('<div class="m-emoji">🔑</div><h2>Nieuw apparaat koppelen</h2>' +
     (serverOk
