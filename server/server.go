@@ -97,6 +97,13 @@ type config struct {
 	redeemSlots int
 	maxLinks    int                  // max openstaande koppelcodes tegelijk
 	maxAccounts int                  // max profielen op schijf
+	maxRooms    int                  // max kamers tegelijk
+	maxWs       int                  // max websocket-verbindingen tegelijk
+	maxPending  int                  // max helften en matches van woordcodes tegelijk
+	maxBuses    int                  // max uitnodigingen tegelijk
+	maxPotjes   int                  // max staten van een paar
+	overdracht  string               // pad van het overdrachtsbestand; leeg is geen overdracht
+	stopWacht   time.Duration        // hoe lang een stop op lopende verzoeken wacht
 	queueWait   time.Duration        // hoe lang een verzoek op een slot wacht
 	now         func() time.Time     // injecteerbaar voor de TTL-tests
 	fsync       func(*os.File) error // injecteerbaar: de tests met duizenden bestanden slaan hem over

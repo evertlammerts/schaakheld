@@ -1,0 +1,18 @@
+{
+  "versie": 1,
+  "geschreven": "2026-12-29T12:00:00Z",
+  "koppelcodes": [
+    {"code": "aap-noot-mies-wim", "inhoud": "Q2lwaGVydGV4dC12YW4tZGUtY3JlZGVudGlhbHM", "tot": "2026-12-29T12:09:58.123456789Z"}
+  ],
+  "kamers": [
+    {"id": "q7Wm2kRtX0bN9vLc4pHs8A", "stoelen": ["Hn3kP0qZ8wXr5tYb2mVc1Q", "Lr6sT9uB4eWq7nMz0aJd3g"], "gemaakt": "2026-12-29T10:15:02.5Z", "verlaten": "2026-12-29T12:00:00Z", "verbonden": [true, true]},
+    {"id": "Bv8nC3xZ6mQw1eRt4yUi7o", "stoelen": ["Pk2jH5gF8dSa0lZx3cVb6n", "Mq9wE2rT5yUi8oPa1sDf4g"], "gemaakt": "2026-12-29T11:59:40.75Z", "verlaten": "2026-12-29T11:59:45.000000001Z", "verbonden": [true, false]}
+  ],
+  "paren": [
+    {"sleutel": "Gk4tWq9zLm2xVb7nRc5yHs|Tz6wQe3rYu9iOp2aSd5fGh", "richting": "Tz6wQe3rYu9iOp2aSd5fGh", "tot": "2026-12-29T12:04:40.75Z", "kamer": "Bv8nC3xZ6mQw1eRt4yUi7o", "stoelA": "Pk2jH5gF8dSa0lZx3cVb6n", "stoelB": "Mq9wE2rT5yUi8oPa1sDf4g"},
+    {"sleutel": "Aq1sWd2eFr3gTh4yJu5kLo|Zx9cVb8nMm7lKj6hGf5dSa", "richting": "Aq1sWd2eFr3gTh4yJu5kLo", "tot": "2026-12-29T12:03:12.000123Z", "kamer": "", "stoelA": "", "stoelB": ""}
+  ],
+  "uitnodigingen": [
+    {"adres": "95bb5b51dd8b0878b6148d102c09bc8914c61ce54250f83a10e41f0176e534ab", "inhoud": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", "tot": "2026-12-29T12:08:31.5Z"}
+  ]
+}

@@ -1488,6 +1488,65 @@ async function orakelTwee6() {
       !/Weer uitnodigen kan/.test(vriendRijTekst(mees, fid)));
   });
 
+  /* een geplande herstart (__herstartServerNetjes) sluit elke lijn van een kamer met 1012 en houdt alle tabellen; __herstartServer is een crash */
+  await nogNiet('[6.2] een geplande herstart van de server: een potje in de kamer tussen twee kinderen die geen vrienden zijn, gaat door; een zet erna komt aan, en geen van beiden leest dat het potje stopte', async function (check) {
+    const lotte = maakApparaat('Lotte'), sem = maakApparaat('Sem'), zetten = ['e2e4', 'e7e5', 'g1f3'];
+    await samenSpelen(lotte, sem);
+    check('testopzet: een potje in de kamer, zonder vriendschap', [lotte, sem].every(function (x) {
+      return x.get('!!(session && session.online && MP && MP.S)') && x.get('Object.keys(P.friends).length') === 0; }));
+    await zetUit(zetten, lotte, sem);
+    await zetUit(zetten, lotte, sem);
+    __herstartServerNetjes();
+    await tijd(10000);
+    const leestNiets = function () {
+      return [lotte, sem].every(function (x) { return opSpeelscherm(x) && !/gestopt|telt voor niemand mee|De verbinding is weg/.test(zegt(x)); });
+    };
+    check('na de herstart zitten ze allebei aan het bord, en geen van beiden leest dat het potje stopte', leestNiets());
+    const wit = await zetUit(zetten, lotte, sem), zwart = wit === lotte ? sem : lotte;
+    await tijd(5000);
+    check('de zet na de herstart komt aan', zwart.get('session.S.hist.length') === 3 && zwart.fen() === wit.fen() && magZetten(zwart));
+    check('ook na die zet leest geen van beiden dat het potje stopte', leestNiets());
+  });
+
+  await nogNiet('[6.2] een geplande herstart van de server: een uitnodiging die ervoor verstuurd is, komt erna aan, en Ja, spelen! begint het potje', async function (check) {
+    let mees = maakApparaat('Mees'), fien = maakApparaat('Fien');
+    await wordenVrienden(mees, fien);
+    for (const x of [mees, fien]) x.ev('if (MP) mpStop(true); goHome()');
+    await wacht();
+    stopApparaat(fien);
+    await nodigUit(mees);
+    check('testopzet: de uitnodiging staat klaar', /Je uitnodiging staat klaar voor Fien/.test(mees.scherm()));
+    __herstartServerNetjes();
+    fien = await opent(fien);
+    check('Fien ziet de uitnodiging van Mees', /Mees wil een potje spelen!/.test(fien.scherm()) && kanTikken(fien, 'Ja, spelen!'));
+    tikTekst(fien, 'Ja, spelen!');
+    await wacht();
+    mees.tik('mpGo');
+    await wacht();
+    check('samen aan het bord', [mees, fien].every(function (x) { return x.get('!!(session && session.online && MP && MP.S)') && opSpeelscherm(x); }));
+  });
+
+  await nogNiet('[6.2] een geplande herstart van de server: een koppelcode die ervoor in beeld stond, koppelt erna', async function (check) {
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const vier = (mees.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
+    check('testopzet: vier woorden in beeld', vier.length === 4);
+    __herstartServerNetjes();
+    ipad.ev('linkEntryFlow()');
+    typ(ipad, 'wordInp', vier);
+    ipad.tik('linkGo');
+    await wacht();
+    check('na de herstart vraagt de iPad of hij dit profiel overneemt', ipad.ziet('id="linkYes"'));
+    ipad.tik('linkYes');
+    check('het codevenster zegt dat het gelukt is', await zagOoit(function () { return /Gelukt/.test(tekstVan(mees, 'linkTijd')); }, 40000));
+    mees.tik('linkDone');
+    ipad.ev('closeModal()');
+    for (const x of [mees, ipad]) x.tik('tabIk');
+    check('Ik zegt op beide apparaten dat ze gekoppeld zijn', [mees, ipad].every(function (x) {
+      return /✔ Gekoppeld: je level, sterren en trofeeën staan ook op je andere apparaat\./.test(tekstVan(x, 'ikBewaard')); }));
+  });
+
   await regel('[6.2] allebei geven op zonder netwerk: de staat toont één uitslag voor allebei, allebei tellen één potje, en allebei zijn vrij', async function (check) {
     zetDatum('2026-11-14T10:00:00');
     const mees = maakApparaat('Mees'), fien = maakApparaat('Fien');
