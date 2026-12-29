@@ -31,9 +31,13 @@ import (
 )
 
 const (
-	linkTTL    = 10 * time.Minute
-	maxPayload = 4 << 10  // versleutelde credentials in een koppelcode
-	maxBlob    = 64 << 10 // versleuteld profielblob
+	linkTTL = 10 * time.Minute
+	// een profiel waarin een jaar niemand schreef, is van niemand meer
+	profielTTL = 365 * 24 * time.Hour
+	// opruimen leest elk profiel; vaker dan eens per dag hoeft niet
+	profielVeegElke = 24 * time.Hour
+	maxPayload      = 4 << 10  // versleutelde credentials in een koppelcode
+	maxBlob         = 64 << 10 // versleuteld profielblob
 )
 
 // Registreren gaat door defaultSlots plekken die elk defaultDelay bezet
@@ -108,13 +112,14 @@ type server struct {
 	mux *http.ServeMux
 	m   *metrics
 
-	mu       sync.Mutex // beschermt alle tabellen hieronder en hun bestanden op schijf
-	links    map[string]linkEntry
-	accounts int // aantal profielbestanden, begrensd door maxAccounts
-	rooms    map[string]*room
-	pending  map[string]*pendingPair
-	buses    map[string]busEntry
-	potjes   map[string]potjeEntry
+	mu          sync.Mutex // beschermt alle tabellen hieronder en hun bestanden op schijf
+	links       map[string]linkEntry
+	accounts    int       // aantal profielbestanden, begrensd door maxAccounts
+	profielVeeg time.Time // wanneer veegProfielenLocked het laatst liep
+	rooms       map[string]*room
+	pending     map[string]*pendingPair
+	buses       map[string]busEntry
+	potjes      map[string]potjeEntry
 
 	// losse semaforen (elk cfg.redeemSlots breed) voor de
 	// onge-authenticeerde schrijfpaden, zodat een vloed op het ene pad
@@ -173,14 +178,12 @@ func newServer(cfg config) (*server, error) {
 		return nil, err
 	}
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".json") {
-			s.accounts++
-		}
 		// door een crash achtergebleven tempbestanden opruimen
 		if strings.HasPrefix(e.Name(), ".tmp-") {
 			os.Remove(filepath.Join(cfg.dataDir, e.Name()))
 		}
 	}
+	s.veegProfielenLocked()
 	if err := s.laadPotjes(); err != nil {
 		return nil, err
 	}
@@ -354,6 +357,34 @@ func (s *server) sweepLocked() {
 
 /* ---------- profielblobs (endpoint 3) ---------- */
 
+func profielLeeft(pf profileFile, now time.Time) bool {
+	return now.Before(time.Unix(pf.Updated, 0).Add(profielTTL))
+}
+
+// veegProfielenLocked haalt verlopen profielen van de schijf en telt de rest
+// opnieuw; een bestand dat niet te lezen is, blijft staan en telt mee.
+func (s *server) veegProfielenLocked() {
+	now := s.cfg.now()
+	s.profielVeeg = now
+	entries, err := os.ReadDir(s.cfg.dataDir)
+	if err != nil {
+		return
+	}
+	n := 0
+	for _, e := range entries {
+		id, isJSON := strings.CutSuffix(e.Name(), ".json")
+		if !isJSON || e.IsDir() {
+			continue
+		}
+		pf, exists, err := s.loadStored(id)
+		if err == nil && exists && !profielLeeft(pf, now) && os.Remove(s.profilePath(id)) == nil {
+			continue
+		}
+		n++
+	}
+	s.accounts = n
+}
+
 type profileFile struct {
 	SecretHash string `json:"secret_hash"`
 	Blob       string `json:"blob"`
@@ -438,6 +469,7 @@ func (s *server) handleProfileGet(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
+	exists = exists && profielLeeft(pf, s.cfg.now())
 	if !secretOK(pf, exists, hash) {
 		notFound(w)
 		return
@@ -480,12 +512,19 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	time.Sleep(s.cfg.redeemDelay)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.cfg.now().Sub(s.profielVeeg) >= profielVeegElke {
+		s.veegProfielenLocked()
+	}
 	pf, exists, err := s.loadStored(id)
 	if err != nil {
 		log.Printf("profiel lezen: %v", err)
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
+	// een verlopen profiel staat nog op schijf en telt al mee, maar het id
+	// is vrij: dit schrijven claimt het opnieuw
+	verlopen := exists && !profielLeeft(pf, s.cfg.now())
+	exists = exists && !verlopen
 	if exists && !secretOK(pf, true, hash) {
 		notFound(w)
 		return
@@ -493,7 +532,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	// begrensd: anders schrijft een spuiter met verzonnen ids de schijf
 	// vol. Zelfde antwoord als elk ander falen, dus geen vol-orakel; dat
 	// het echt vol raakt ziet de monitoring op de homelab, niet de klant.
-	if !exists && s.accounts >= s.cfg.maxAccounts {
+	if !exists && !verlopen && s.accounts >= s.cfg.maxAccounts {
 		s.m.vol.plus("accounts")
 		notFound(w)
 		return
@@ -508,7 +547,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
-	if !exists {
+	if !exists && !verlopen {
 		s.accounts++
 	}
 	w.WriteHeader(http.StatusNoContent)

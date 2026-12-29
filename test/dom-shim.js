@@ -493,6 +493,7 @@ var __server = { links: {}, profiles: {}, wsrooms: {}, pending: {}, buses: {}, p
 var BUS_TTL = 10 * 60000, MAX_BUSES = 512, MAX_BUS_BLOB = 4 << 10, MAX_BUS_CHECK = 64;
 var POTJE_TTL = 30 * 24 * 3600000, MAX_POTJES = 1024;
 var LINK_TTL = 10 * 60000, MAX_LINKS = 8192;
+var PROFIEL_TTL = 365 * 24 * 3600000;
 var KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000;
 function __busNu() { return (typeof __datumBasis !== 'undefined' && __datumBasis !== null ? Date.now() : __klok) + __server.klok; }
 function __veegBussen() {
@@ -695,12 +696,13 @@ var fetch = function (url, opts) {
       res(200, 'ok\n');
     } else if (path.indexOf('/v1/profile/') === 0) {
       const id = path.slice('/v1/profile/'.length);
-      const prof = __server.profiles[id];
+      /* zoals profielTTL in server.go: een jaar na het laatste schrijven is het profiel van niemand meer */
+      const prof = __server.profiles[id] && __server.profiles[id].tot > __busNu() ? __server.profiles[id] : undefined;
       if (m === 'PUT') {
         /* zoals maxBlob in server.go: een profiel boven 64 KB krijgt 413 */
         if ((body == null ? 0 : body.byteLength != null ? body.byteLength : body.length) > 65536) return res(413);
         if (prof && prof.secret !== secret) return res(404);
-        __server.profiles[id] = { secret, blob: new Uint8Array(body) };
+        __server.profiles[id] = { secret, blob: new Uint8Array(body), tot: __busNu() + PROFIEL_TTL };
         res(204);
       } else {
         (!prof || prof.secret !== secret) ? res(404) : res(200, prof.blob);
