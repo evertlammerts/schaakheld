@@ -31,10 +31,13 @@ en het overzetten van de data hebben alleen de ssh-sleutel nodig.
   A-record staat bij Cloudflare op "DNS only": met de proxy aan zag ook
   Cloudflare elke bezoeker, en dat zegt de privacypagina niet.
 - nginx bewaart een verzoek hooguit vijftien dagen, zoals de privacypagina
-  belooft: de kit zet `/etc/logrotate.d/nginx` zelf (dat van Debian:
-  dagelijks, 14 oude bestanden) en zegt het als het bestand anders was, en
-  een uitrol faalt als `logrotate.timer` niet loopt of logrotate de logs van
-  nginx anders roteert.
+  belooft: de kit zet `/etc/logrotate.d/nginx` zelf (dagelijks, 14 oude
+  bestanden) en zegt het als het bestand anders was, en een uitrol faalt als
+  `logrotate.timer` niet loopt, `logrotate -d` een fout meldt of logrotate de
+  logs van nginx anders roteert. Het is dat van Debian op een regel na:
+  `ifempty` in plaats van `notifempty`. Een log dat leeg blijft, roteert zo
+  toch elke dag, anders veroudert het bestand ervoor niet; `error.log` bevat
+  ook adressen en verzoeken.
 - CrowdSec (de versie van Debian) leest de logs van nginx en de ssh-journal
   en blokkeert via nftables. De ssh-regels van Debian 13 (`sshd-session`)
   worden door de parser van deze versie herkend: een mislukte inlog gaf
@@ -81,11 +84,11 @@ van de machine en laat op de machine eerst `eerste-start.sh` lopen (een
 wijziging daarin bereikt zo ook een draaiende machine). Daarna gaan de nginx-
 bestanden erop en worden gecontroleerd; bij een fout staan de vorige terug.
 De vorige binary blijft bewaard: antwoordt de nieuwe niet binnen tien seconden
-op de metrics, dan staan de vorige binary en units terug. Een uitrol herstart
-de server en laat de sockets open (zie "Wat een herstart houdt"). Alleen de
-eerste uitrol met de sockets stopt eerst de server die zelf op 8484 luistert
-en start dan de sockets; die ene keer zijn de vier tabellen in het geheugen
-weg. Start de nieuwe server dan niet, dan gaan de sockets weer uit en luistert
+op de metrics, dan staan de vorige binary, units en nginx-bestanden terug. Een
+uitrol herstart de server en laat de sockets open (zie "Wat een herstart
+houdt"). Alleen de eerste uitrol met de sockets stopt eerst de server die zelf
+op 8484 luistert en start dan de sockets; die ene keer zijn de vier tabellen in
+het geheugen weg. Start de nieuwe server dan niet, dan gaan de sockets weer uit en luistert
 de vorige weer zelf. Elke dienst wordt herstart of herladen en moet daarna
 actief zijn. Tot slot controleert de Mac dat de metrics
 de zojuist gebouwde commit melden en dat elke bewaarde naam die naar de machine

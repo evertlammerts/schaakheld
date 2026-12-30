@@ -183,6 +183,10 @@ if ! antwoordt; then
   systemctl reset-failed schaakheld $SOCKETS || true
   # shellcheck disable=SC2086
   herstel $UNITS
+  # Een latere reload, zoals die van certbot, mag de nieuwe nginx-bestanden niet
+  # alsnog actief maken.
+  # shellcheck disable=SC2086
+  herstel $NGINX_BESTANDEN
   if [ -e "$BIN.vorig" ]; then
     cp -p "$BIN.vorig" "$BIN.nieuw"
     mv -f "$BIN.nieuw" "$BIN"
@@ -209,8 +213,11 @@ zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644
 install -d /etc/letsencrypt/renewal-hooks/deploy
 zet "$B/certbot-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/schaak-nginx 0755
 install -d -m 0755 /var/www/schaakheld-app
-zet "$HIER/privacy.html" /var/www/schaakheld-app/privacy.html 0644
-# De privacypagina belooft dat nginx een verzoek hooguit vijftien dagen bewaart.
+# nginx serveert de pagina van schijf en install haalt het doel eerst weg.
+zet "$HIER/privacy.html" /var/www/schaakheld-app/privacy.html.nieuw 0644
+mv -f /var/www/schaakheld-app/privacy.html.nieuw /var/www/schaakheld-app/privacy.html
+# De privacypagina belooft dat nginx een verzoek hooguit vijftien dagen bewaart;
+# daarom roteert ook een leeg log, anders veroudert het bestand ervoor niet.
 if ! cmp -s "$B/logrotate-nginx" /etc/logrotate.d/nginx; then
   echo "/etc/logrotate.d/nginx was anders dan in de kit; het staat terug" >&2
 fi
@@ -229,9 +236,13 @@ systemctl restart crowdsec-firewall-bouncer || mislukt "restart crowdsec-firewal
 systemctl enable --now nginx || mislukt "enable nginx"
 systemctl reload nginx || mislukt "reload nginx"
 systemctl enable --now logrotate.timer || mislukt "enable logrotate.timer"
-nginxlogs=$(logrotate -d /etc/logrotate.conf 2>&1 | grep 'rotating pattern:.*/var/log/nginx/' || true)
-if [ "$(printf '%s' "$nginxlogs" | grep -c '^')" != 1 ] || ! printf '%s' "$nginxlogs" | grep -q 'after 1 days .*(14 rotations)'; then
-  mislukt "logrotate roteert de logs van nginx niet precies eenmaal, dagelijks en met 14 oude bestanden"
+if rotatie=$(logrotate -d /etc/logrotate.conf 2>&1); then
+  nginxlogs=$(printf '%s\n' "$rotatie" | grep 'rotating pattern:.*/var/log/nginx/' || true)
+  if [ "$(printf '%s' "$nginxlogs" | grep -c '^')" != 1 ] || ! printf '%s' "$nginxlogs" | grep -q 'after 1 days empty log files are rotated, (14 rotations)'; then
+    mislukt "logrotate roteert de logs van nginx niet precies eenmaal, dagelijks, ook leeg, en met 14 oude bestanden"
+  fi
+else
+  mislukt "logrotate -d meldt een fout in zijn instellingen"
 fi
 # shellcheck disable=SC2015
 sshd -t && systemctl reload ssh || mislukt "sshd -t of reload ssh"
