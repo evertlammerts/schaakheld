@@ -1466,6 +1466,23 @@ async function orakelTwee() {
     check('geen verzoek na de code draagt het geheim', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0; }));
   });
 
+  await regel('[3.5] een sync die blijft hangen, houdt de code hoogstens vijf seconden tegen', async function (check) {
+    const mees = maakApparaat('Mees');
+    await mees.ev('ensureAccount(); syncNow()');
+    await wacht();
+    const echt = fetch;
+    fetch = function (url, o) { return /\/v1\/profile\//.test(url) ? new Promise(function () {}) : echt(url, o); };
+    try {
+      /* het welkomstvenster van een nieuw apparaat staat er dan al */
+      mees.ev('closeModal()');
+      mees.ev('syncNow()');
+      mees.ev('linkShareFlow()');
+      const code = function () { return zichtbaar(mees, 'linkQR') && zichtbaar(mees, 'linkWoorden'); };
+      check('de eerste vier seconden nog geen code', !(await zagOoit(code, 4000)));
+      check('binnen zes seconden staan de woorden en de code er', await zagOoit(code, 2000));
+    } finally { fetch = echt; }
+  });
+
   await regel('[3.5] een QR-code van een account dat het profiel nog niet overzette: het nieuwe apparaat noemt het geheim niet, en synct zodra het andere apparaat het profiel overzet', async function (check) {
     const mees = maakApparaat('Mees');
     mees.ev('bump("xp", 3)');

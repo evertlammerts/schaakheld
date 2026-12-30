@@ -571,6 +571,7 @@ async function lookupCode(domein, words) {
    stand terugzetten. Elk falen is stil; offline is gewoon een dag zonder
    sync, nooit een kapotte app. */
 let syncTimer = 0, syncBusy = false, syncKlaar = Promise.resolve();
+const SYNC_WACHT_MS = 5000;
 function netAvailable() { return typeof fetch === 'function'; }
 /* De server krijgt het geheim van het account nooit, want het profiel is met dat geheim versleuteld: hij krijgt een
    sleutel die eruit volgt. toegang: true zegt dat het profiel op de server onder die sleutel staat. Zonder kan het nog
@@ -689,7 +690,8 @@ async function linkShareFlow() {
       serverOk = r.status === 204;
     } catch (e) {}
   }
-  await gesynct;
+  /* een server die een verzoek niet afmaakt, mag de code niet voor altijd tegenhouden */
+  await Promise.race([gesynct, new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
   const tot = Date.now() + LINK_MS;
   showModal('<div class="m-emoji">🔑</div><h2>Nieuw apparaat koppelen</h2>' +
     (serverOk
