@@ -202,6 +202,77 @@ async function orakelPaar() {
       s.spel.uitslag.vanzelf === true && s.spel.uitslag.bodT === stempel && s.spel.weet[w.rm] === bewaard(w.mees, w.fm).merk && s.spel.bekeken[w.rm] === false);
   });
 
+  await regel('[V8] een klok van de server die veertien dagen vooruit springt, maakt het aanbod nog geen remise: ook de eigen klok moet dertien dagen hebben gezien; dan komt de remise', async function (check) {
+    const w = await paarMeesFien();
+    await potjeMeesWit(w, 'potjeeen0001');
+    await zetten(w, 'potjeeen0001', RUSTIG, 0, 4);
+    await leesP(w.mees, w.fm);
+    await doe(w.mees, w.fm, { soort: 'zet', id: 'potjeeen0001', ply: 4, zet: RUSTIG[4], bod: true });
+    await leesP(w.fien, w.ff);
+    await leesP(w.mees, w.fm);
+    const stempel = (await serverStaat(w.mees, w.fm)).spel.bod.t, begin = Date.now();
+    const noot = bewaard(w.mees, w.fm).bodGezien;
+    check('Mees noteerde zijn eigen aanbod: het potje, de halve zet en zijn eigen klok', !!noot && noot.id === 'potjeeen0001' && noot.ply === 5 && Math.abs(noot.op - begin) < 60000);
+    __server.klok += 14 * DAG;
+    schuifKlok(UUR);
+    await leesP(w.mees, w.fm);
+    check('de klok van de server zegt veertien dagen, de eigen klok een uur: nog geen remise', (await serverStaat(w.mees, w.fm)).spel.fase === 'potje');
+    check('en er wacht geen handeling', bewaard(w.mees, w.fm).rij.length === 0);
+    schuifKlok(13 * DAG);
+    await leesP(w.mees, w.fm);
+    const s = await serverStaat(w.mees, w.fm);
+    check('dertien dagen later op de eigen klok: remise vanzelf, met de stempel van het aanbod', s.spel.fase === 'klaar' && s.spel.uitslag.soort === 'remise' && s.spel.uitslag.vanzelf === true && s.spel.uitslag.bodT === stempel);
+  });
+
+  await regel('[V8] de noot van het eigen aanbod blijft na een herstart; een apparaat dat hem kwijt is noteert hem opnieuw, dus later', async function (check) {
+    const w = await paarMeesFien();
+    await potjeMeesWit(w, 'potjeeen0001');
+    await zetten(w, 'potjeeen0001', RUSTIG, 0, 4);
+    await leesP(w.mees, w.fm);
+    await doe(w.mees, w.fm, { soort: 'zet', id: 'potjeeen0001', ply: 4, zet: RUSTIG[4], bod: true });
+    await leesP(w.fien, w.ff);
+    await leesP(w.mees, w.fm);
+    const noot = bewaard(w.mees, w.fm).bodGezien;
+    schuifKlok(2 * DAG);
+    let mees = herlaad(w.mees);
+    await leesP(mees, w.fm);
+    check('na een herstart staat dezelfde noot er nog', JSON.stringify(bewaard(mees, w.fm).bodGezien) === JSON.stringify(noot));
+    stopApparaat(mees);
+    const rauw = JSON.parse(mees.opslag.getItem('schaakheld-paar'));
+    delete rauw[w.fm].bodGezien;
+    mees.opslag.setItem('schaakheld-paar', JSON.stringify(rauw));
+    mees = herlaad(mees);
+    await leesP(mees, w.fm);
+    const nieuw = bewaard(mees, w.fm).bodGezien;
+    check('een kwijte noot komt terug met de klok van nu, dus later', !!nieuw && nieuw.ply === noot.ply && nieuw.op >= noot.op + 2 * DAG - 60000);
+    __server.klok += 14 * DAG;
+    schuifKlok(12 * DAG);
+    await leesP(mees, w.fm);
+    check('veertien dagen na het begin op de eigen klok, maar de noot is jonger: nog geen remise', (await serverStaat(mees, w.fm)).spel.fase === 'potje');
+    schuifKlok(DAG + UUR);
+    await leesP(mees, w.fm);
+    check('dertien dagen na de nieuwe noot: remise', (await serverStaat(mees, w.fm)).spel.fase === 'klaar');
+  });
+
+  await regel('[V8] een nieuw aanbod (een andere halve zet) krijgt een nieuwe noot', async function (check) {
+    const w = await paarMeesFien();
+    await potjeMeesWit(w, 'potjeeen0001');
+    await zetten(w, 'potjeeen0001', RUSTIG, 0, 4);
+    await leesP(w.mees, w.fm);
+    await doe(w.mees, w.fm, { soort: 'zet', id: 'potjeeen0001', ply: 4, zet: RUSTIG[4], bod: true });
+    await leesP(w.fien, w.ff);
+    await leesP(w.mees, w.fm);
+    const eerst = bewaard(w.mees, w.fm).bodGezien;
+    schuifKlok(DAG);
+    await doe(w.fien, w.ff, { soort: 'zet', id: 'potjeeen0001', ply: 5, zet: RUSTIG[5] });
+    await leesP(w.mees, w.fm);
+    await doe(w.mees, w.fm, { soort: 'zet', id: 'potjeeen0001', ply: 6, zet: RUSTIG[6], bod: true });
+    await leesP(w.fien, w.ff);
+    await leesP(w.mees, w.fm);
+    const dan = bewaard(w.mees, w.fm).bodGezien;
+    check('de eerste noot was van de halve zet 5, de nieuwe van 7, een dag later', eerst.ply === 5 && !!dan && dan.ply === 7 && dan.op >= eerst.op + DAG - 60000);
+  });
+
   await regel('[V3] [P10] de server verliest de staat: Mees schrijft een lopend potje terug; een afgelopen potje dat allebei weten schrijft hij niet terug, en zijn volgende uitdaging bouwt erop voort', async function (check) {
     const w = await paarMeesFien();
     await potjeMeesWit(w, 'potjeeen0001');

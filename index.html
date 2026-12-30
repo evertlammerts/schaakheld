@@ -3770,6 +3770,18 @@ function normFriend(f) {
    absurde timestamp elke toekomstige merge blijven winnen. Ook het eigen
    opgeslagen doc gaat hierdoorheen, zodat corruptie zichzelf geneest. */
 const MAX_BIJDRAGE = 1e7, MAX_BADGES = 128;
+/* een naam die Object.prototype zelf heeft (__proto__, constructor, toString, ...) is nooit een sleutel van een
+   object dat uit andermans bytes komt: schrijven op zo een naam raakt een object dat de hele pagina deelt */
+const vreemdeNaam = k => k in Object.prototype;
+/* elke soort tellerpad heeft zijn eigen vorm; een pad van een soort die deze versie niet kent (van een nieuwere app)
+   blijft bewaard als elk deel een gewone naam is */
+function geldigTellerPad(path) {
+  if (path.length > 64 || path.split('.').some(k => !k || vreemdeNaam(k))) return false;
+  if (path.startsWith('wk.')) return /^wk\.\d{4}-W\d{2}\.[A-Za-z0-9.]{1,24}$/.test(path);
+  if (path.startsWith('c.pat.') || path.startsWith('c.pad.')) return /^c\.(pat|pad)\.[A-Za-z0-9_-]{1,32}$/.test(path);
+  if (path.startsWith('c.stap.')) return /^c\.stap\.\d{1,2}$/.test(path);
+  return /^[A-Za-z0-9_-]{1,24}(\.[A-Za-z0-9_-]{1,24}){0,3}$/.test(path);
+}
 function normDoc(raw) {
   const d = emptyDoc();
   if (!raw || typeof raw !== 'object') return d;
@@ -3779,16 +3791,13 @@ function normDoc(raw) {
   if (raw.cnt && typeof raw.cnt === 'object') {
     for (const path in raw.cnt) {
       const src = raw.cnt[path];
-      if (path.length > 64 || !src || typeof src !== 'object' || Array.isArray(src)) continue;
-      if (path.startsWith('wk.')) {
-        const m = /^wk\.(\d{4}-W\d{2})\.[A-Za-z0-9.]{1,24}$/.exec(path);
-        if (!m || !keepWeeks.has(m[1])) continue;
-      }
+      if (!src || typeof src !== 'object' || Array.isArray(src) || !geldigTellerPad(path)) continue;
+      if (path.startsWith('wk.') && !keepWeeks.has(path.slice(3, 11))) continue;
       const m = {};
       for (const dev in src) {
         const n = +src[dev];
         /* een 0 blijft staan: zo staat een net gekoppeld apparaat in het profiel voordat het iets verdiende */
-        if (typeof src[dev] === 'number' && isFinite(n) && n >= 0 && dev.length <= 64) {
+        if (typeof src[dev] === 'number' && isFinite(n) && n >= 0 && dev.length <= 64 && !vreemdeNaam(dev)) {
           m[dev] = Math.min(n, MAX_BIJDRAGE);
         }
       }
@@ -3799,7 +3808,7 @@ function normDoc(raw) {
   if (badges && typeof badges === 'object') {
     let i = 0;
     for (const k in badges) {
-      if (badges[k] === true && k.length <= 40 && i++ < MAX_BADGES) d.set.badges[k] = true;
+      if (badges[k] === true && k.length <= 40 && !vreemdeNaam(k) && i++ < MAX_BADGES) d.set.badges[k] = true;
     }
   }
   if (raw.lww && typeof raw.lww === 'object') {
@@ -3838,7 +3847,7 @@ function normDoc(raw) {
       const rows = [];
       for (const id in src) {
         const e = src[id];
-        if (!Array.isArray(e) || e.length < 4 || id.length > 24 || !/^[A-Za-z0-9_-]+$/.test(id)) continue;
+        if (!Array.isArray(e) || e.length < 4 || id.length > 24 || !/^[A-Za-z0-9_-]+$/.test(id) || vreemdeNaam(id)) continue;
         const ts = +e[0], diff = +e[1], ms = +e[2], stars = +e[3];
         if (!isFinite(ts) || ts < oudste || ts > now + 86400000) continue;
         if (!isFinite(diff) || !isFinite(ms) || !isFinite(stars)) continue;
@@ -3852,7 +3861,7 @@ function normDoc(raw) {
   if (raw.friends && typeof raw.friends === 'object') {
     let i = 0;
     for (const id in raw.friends) {
-      if (!/^[A-Za-z0-9_-]{8,32}$/.test(id) || i >= MAX_FRIENDS) continue;
+      if (!/^[A-Za-z0-9_-]{8,32}$/.test(id) || vreemdeNaam(id) || i >= MAX_FRIENDS) continue;
       const f = normFriend(raw.friends[id]);
       if (f) { d.friends[id] = f; i++; }
     }
@@ -3875,7 +3884,7 @@ function normDoc(raw) {
   if (geteld && typeof geteld === 'object' && !Array.isArray(geteld)) {
     for (const fid in geteld) {
       const l = geteld[fid];
-      if (!/^[A-Za-z0-9_-]{8,32}$/.test(fid) || fid in Object.prototype || !Array.isArray(l) || Object.keys(d.loc.geteld).length >= MAX_FRIENDS) continue;
+      if (!/^[A-Za-z0-9_-]{8,32}$/.test(fid) || vreemdeNaam(fid) || !Array.isArray(l) || Object.keys(d.loc.geteld).length >= MAX_FRIENDS) continue;
       const ids = l.filter((x, i) => typeof x === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(x) && l.indexOf(x) === i).slice(-GETELD_PER_VRIEND);
       if (ids.length) d.loc.geteld[fid] = ids;
     }
@@ -3885,13 +3894,21 @@ function normDoc(raw) {
 
 function getPath(o, p) {
   let cur = o;
-  for (const k of p.split('.')) cur = cur == null ? undefined : cur[k];
+  for (const k of p.split('.')) {
+    if (vreemdeNaam(k)) return undefined;
+    cur = cur == null ? undefined : cur[k];
+  }
   return cur;
 }
 function setPath(o, p, v) {
   const ks = p.split('.');
+  if (ks.some(vreemdeNaam)) return;
   let cur = o;
-  for (let i = 0; i < ks.length - 1; i++) cur = cur[ks[i]] = cur[ks[i]] || {};
+  for (let i = 0; i < ks.length - 1; i++) {
+    if (!cur[ks[i]]) cur[ks[i]] = {};
+    cur = cur[ks[i]];
+    if (typeof cur !== 'object') return;
+  }
   cur[ks[ks.length - 1]] = v;
 }
 function cntSum(m) {
@@ -3905,15 +3922,16 @@ function cntSum(m) {
    eerste merge dus gewoon op. */
 function migrateLegacy(o, dev) {
   const d = emptyDoc();
-  o = Object.assign(defaultP(), o || {});
-  o.c = Object.assign(defaultP().c, o.c || {});
-  const pat = o.c.pat || {};
+  const eigen = x => { const uit = {}; if (x && typeof x === 'object') for (const k of Object.keys(x)) if (!vreemdeNaam(k)) uit[k] = x[k]; return uit; };
+  o = Object.assign(defaultP(), eigen(o));
+  o.c = Object.assign(defaultP().c, eigen(o.c));
+  const pat = eigen(o.c.pat);
   for (const p of COUNTERS) {
     const v = +getPath(o, p);
     if (v > 0) d.cnt[p] = { [dev]: v };
   }
-  for (const k in pat) if (+pat[k] > 0) d.cnt['c.pat.' + k] = { [dev]: +pat[k] };
-  for (const k in (o.badges || {})) if (o.badges[k]) d.set.badges[k] = true;
+  for (const k in pat) if (+pat[k] > 0 && geldigTellerPad('c.pat.' + k)) d.cnt['c.pat.' + k] = { [dev]: +pat[k] };
+  for (const k of Object.keys(o.badges || {})) if (o.badges[k] && !vreemdeNaam(k)) d.set.badges[k] = true;
   /* alleen echt gekozen waarden krijgen gezag: een onaangeraakte default
      krijgt t=0 en verliest dus altijd van een bewuste keuze op het andere
      apparaat, hoe laat dat apparaat ook pas migreert */
@@ -4199,7 +4217,7 @@ function netAvailable() { return typeof fetch === 'function'; }
 /* De server krijgt het geheim van het account nooit, want het profiel is met dat geheim versleuteld: hij krijgt een
    sleutel die eruit volgt. toegang: true zegt dat het profiel op de server onder die sleutel staat. Zonder kan het nog
    onder het geheim zelf staan, zoals een vorige versie het zette; wie het zo vindt, zet het over. */
-const toegangen = {};
+const toegangen = Object.create(null);
 async function toegangVan(acc) {
   return toegangen[acc.secret] || (toegangen[acc.secret] = b64url(await hkdfBits(acc.secret, 'toegang', 32)));
 }
@@ -5994,7 +6012,7 @@ const VORIGE_MAX = 3;
 const POTJE_ID_RE = /^[A-Za-z0-9_-]{12}$/, MERK_RE = /^[A-Za-z0-9_-]{16}$/, LANGSTE_POTJE = 500;
 /* hoeveel halve zetten dit kind zelf deed: daarop rust een opgave die wachtte */
 function eigenZetten(spel, rol) { const n = spel.zetten.length; return spel.wit === rol ? Math.ceil(n / 2) : Math.floor(n / 2); }
-const VEERTIEN_DAGEN_S = 14 * 86400;
+const VEERTIEN_DAGEN_S = 14 * 86400, DERTIEN_DAGEN_MS = 13 * 86400000;
 const andereRol = r => r === 'a' ? 'b' : 'a';
 function rolAanZet(spel) { return (spel.zetten.length % 2 === 0) === (spel.wit === 'a') ? 'a' : 'b'; }
 /* een potje tussen vrienden eindigt zoals elk potje met een ander kind, en ook met zijn langste lengte, als remise: de
@@ -6209,7 +6227,8 @@ function staatVanTekst(o) {
    dezelfde bytes) en geopend; de versie die de server het laatst toonde (toont, null als het nooit las); de hoogste
    seq die het zag; een eigen merk; de handelingen die wachten, op volgorde; per einde dat het zelf schreef de uitslag
    die het dan telt (in vorige staat van de oudere potjes geen uitslag meer); het verschil tussen zijn eigen klok en
-   die van de server bij de laatste lezing, alleen om tijden te tonen; wanneer het de staat het laatst opnieuw schreef;
+   die van de server bij de laatste lezing, alleen om tijden te tonen; wanneer het zijn eigen remise-aanbod voor het eerst in de staat zag (potje, halve zet en de eigen klok), want de remise na veertien dagen
+   komt pas als ook die klok dertien dagen zag; wanneer het de staat het laatst opnieuw schreef;
    van de laatste potjes de kleuren en de zetten; een remise-aanbod dat met de eigen volgende zet meegaat; een eigen
    aanbod waar de vriend met een zet op antwoordde, tot het kind dat hoorde; bij welke halve zet het kind de regel over
    herhaling het laatst las; per geteld einde wat het verdiende, tot de eindkaart van dat einde het zei; een Nu niet op
@@ -6243,7 +6262,7 @@ function paren() {
     let o = null;
     try { o = JSON.parse(opslag(PAAR_KEY)); } catch (e) {}
     parenGelezen = {};
-    if (o && typeof o === 'object' && !Array.isArray(o)) for (const fid in o) if (o[fid] && typeof o[fid] === 'object' && !Array.isArray(o[fid])) parenGelezen[fid] = schoonPaar(fid, o[fid]);
+    if (o && typeof o === 'object' && !Array.isArray(o)) for (const fid in o) if (!vreemdeNaam(fid) && o[fid] && typeof o[fid] === 'object' && !Array.isArray(o[fid])) parenGelezen[fid] = schoonPaar(fid, o[fid]);
   }
   return parenGelezen;
 }
@@ -6263,7 +6282,7 @@ function schoonPaar(fid, p) {
     const st = bewaardeStaat(p.staat);
     if (!st || st.nieuwer) { if (!st) STAAT_HERSTELLEN.add(fid); p.staat = null; } else p.staat = st;
   }
-  const lijst = (x, goed) => { const uit = {}; if (x && typeof x === 'object' && !Array.isArray(x)) for (const k in x) if (goed(x[k])) uit[k] = x[k]; return uit; };
+  const lijst = (x, goed) => { const uit = {}; if (x && typeof x === 'object' && !Array.isArray(x)) for (const k in x) if (!vreemdeNaam(k) && goed(x[k])) uit[k] = x[k]; return uit; };
   const rol = x => x === 'a' || x === 'b', uitslag = u => !!u && typeof u === 'object' && UITSLAG_SOORT.includes(u.soort) && rol(u.door);
   p.telBij = lijst(p.telBij, u => uitslag(u) && Number.isInteger(u.ply));
   p.potjes = lijst(p.potjes, g => !!g && rol(g.wit) && rol(g.door) && Array.isArray(g.zetten) && g.zetten.every(z => typeof z === 'string') &&
@@ -6302,6 +6321,8 @@ function paarVan(fid) {
     potjes: p.potjes && typeof p.potjes === 'object' && !Array.isArray(p.potjes) ? p.potjes : {}, verschil: Number.isFinite(p.verschil) ? p.verschil : 0,
     vernieuwd: Number.isFinite(p.vernieuwd) ? p.vernieuwd : null, doorGespeeld: typeof p.doorGespeeld === 'string' ? p.doorGespeeld : null,
     bodMetZet: typeof p.bodMetZet === 'string' ? p.bodMetZet : null,
+    bodGezien: p.bodGezien && typeof p.bodGezien === 'object' && typeof p.bodGezien.id === 'string' && Number.isInteger(p.bodGezien.ply) &&
+      Number.isFinite(p.bodGezien.op) ? { id: p.bodGezien.id, ply: p.bodGezien.ply, op: p.bodGezien.op } : null,
     telKaart: p.telKaart && typeof p.telKaart === 'object' && !Array.isArray(p.telKaart) ? p.telKaart : {},
     neeTeMelden: typeof p.neeTeMelden === 'string' ? p.neeTeMelden : null, herhaalGezegd: typeof p.herhaalGezegd === 'string' ? p.herhaalGezegd : null, vriend: p.vriend && typeof p.vriend === 'object' && typeof p.vriend.k === 'string' ? p.vriend : null };
 }
@@ -6422,12 +6443,19 @@ function eigenHandelingen(fid, rol) {
   const kop = { id: sp.id, ply: sp.zetten.length, zelf: true }, erbij = [];
   if (spelAf(sp) && !sp.weet[rol]) erbij.push(Object.assign({ soort: 'neem' }, kop));
   if (sp.fase === 'potje' && sp.bod && sp.bod.t == null) erbij.push(Object.assign({ soort: 'stempel' }, kop));
-  const nu = klokNu(fid);
-  if (sp.fase === 'potje' && sp.bod && sp.bod.door === rol && sp.bod.t != null && nu != null && nu - sp.bod.t >= VEERTIEN_DAGEN_S) {
+  const nu = klokNu(fid), eigenBod = sp.fase === 'potje' && sp.bod && sp.bod.door === rol;
+  let noteer = false;
+  /* de klok van de server alleen mag een potje niet beëindigen: ook de eigen klok moet dertien dagen hebben gezien,
+     gemeten vanaf het eerste moment dat dit apparaat zijn aanbod in de staat zag */
+  if (eigenBod && !(p.bodGezien && p.bodGezien.id === kop.id && p.bodGezien.ply === kop.ply)) {
+    p.bodGezien = { id: kop.id, ply: kop.ply, op: Date.now() };
+    noteer = true;
+  }
+  if (eigenBod && sp.bod.t != null && nu != null && nu - sp.bod.t >= VEERTIEN_DAGEN_S && Date.now() - p.bodGezien.op >= DERTIEN_DAGEN_MS) {
     erbij.push(Object.assign({ soort: 'vanzelf' }, kop));
   }
   const nieuw = erbij.filter(a => !p.rij.some(x => x.soort === a.soort && x.id === a.id && x.ply === a.ply));
-  if (!nieuw.length) return;
+  if (!nieuw.length && !noteer) return;
   p.rij = nieuw.concat(p.rij);
   bewaarPaar(fid, p);
 }
@@ -7401,11 +7429,19 @@ async function leesUitnodigingen() {
     for (let i = 0; i < lijst.length; i += BUS_BATCH) {
       const r = await fetch(SYNC_URL + '/v1/bus/check', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bussen: lijst.slice(i, i + BUS_BATCH) }) });
-      if (r.status === 200) { const data = await r.json(); Object.assign(blobs, (data && data.blobs) || {}); }
+      if (r.status === 200) Object.assign(blobs, bussenBlobs(await r.json()));
     }
   } catch (e) { return; }
   /* tikte het kind intussen zelf op Uitnodigen, dan is het niet bezig: kruisende uitnodigingen gaan zoals in friendPoll */
   await verwerkUitnodigingen(blobs, buses, !!session || (mpBezig() && !INV), false);
+}
+/* de briefjes die de server teruggeeft, onder hun adres; een antwoord met een naam van Object.prototype als adres
+   verandert het object dat ze draagt niet */
+function bussenBlobs(data) {
+  const uit = {};
+  const b = data && data.blobs;
+  if (b && typeof b === 'object' && !Array.isArray(b)) for (const bus of Object.keys(b)) if (!vreemdeNaam(bus)) uit[bus] = b[bus];
+  return uit;
 }
 const BUS_BATCH = 64; /* maxBusCheck in bus.go */
 /* een uitnodiging en een "Nu niet" zijn op de lijn even lang, zodat de server ze niet uit elkaar kan houden */
@@ -7459,7 +7495,7 @@ async function friendPoll() {
         body: JSON.stringify({ bussen: deel }) });
       if (r.status === 200) {
         const data = await r.json();
-        Object.assign(blobs, (data && data.blobs) || {});
+        Object.assign(blobs, bussenBlobs(data));
         deel.forEach(b => gelezen.add(b));
         /* een server zonder staten met een versie zegt geen tijd: dan zijn potjes met vrienden alleen live */
         if (data && Number.isFinite(data.nu)) { nu = data.nu; versiesGezien = true; } else if (Object.keys(paarAdres).length) oudeServerGezien();

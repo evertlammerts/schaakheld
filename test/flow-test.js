@@ -1158,6 +1158,126 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     var b = herlaad(a);
     check('na bewaren en laden staat de lijst er nog', b.get('JSON.stringify(DOC.loc.geteld)') === '{"vriendevert1":["abcdefghijkl"]}');
   });
+  /* ---------- vreemde namen: een naam van buiten schrijft nooit op een gedeeld object ---------- */
+  var schoonProto = function () { ['x', 'y', 'v', 'k', 'naam', 'toegang'].forEach(function (n) { delete Object.prototype[n]; }); };
+  var vreemdDoc = function () {
+    var wk = curWeek();
+    var tekst = '{"v":2,"epoch":0,"cnt":{"xp":{"r1":520},"stars":{"r1":40},"wins":{"r1":3},' +
+      '"__proto__.x":{"r1":5},"__proto__.v":{"r1":9},"c.constructor.y":{"r1":3},"toString":{"r1":2},"__proto__":{"r1":4},' +
+      '"c.pat.__proto__":{"r1":1},"c.pat.constructor":{"r1":1},"c.pad.toString":{"r1":1},"c.stap.constructor":{"r1":1},' +
+      '"wk.' + wk + '.constructor":{"r1":1},"wk.' + wk + '.top.__proto__":{"r1":1},"wk.' + wk + '.hasOwnProperty":{"r1":1},' +
+      '"wk.' + wk + '.online":{"r1":1},"c.pat.vork":{"r1":4}},' +
+      '"set":{"badges":{"winst":true,"__proto__":true,"constructor":true,"toString":true}},' +
+      '"lww":{"name":{"v":"Oscar","t":1}},"max":{"best":6,"goal":{}},' +
+      '"log":{"scan":{"constructor":[' + Date.now() + ',0.5,1000,2],"abcdefgh":[' + Date.now() + ',0.5,1000,2]}},' +
+      '"friends":{"__proto__":{"k":"' + 'g'.repeat(40) + '","naam":"Kwaad","t":5,"weg":false,"host":true,"since":1},' +
+      '"constructor":{"k":"' + 'g'.repeat(40) + '","naam":"Kwaad","t":5,"weg":false,"host":true,"since":1},' +
+      '"vriendevert1":{"k":"' + 'g'.repeat(40) + '","naam":"Evert","t":5,"weg":false,"host":true,"since":1}},' +
+      '"loc":{"streak":0,"lastLevel":2,"geteld":{"__proto__":["abcdefghijkl"],"constructor":["abcdefghijkl"]}}}';
+    return JSON.parse(tekst);
+  };
+  var proefEcht = function (check, v, d) {
+    check('de echte tellers staan er nog', v.xp === 520 && v.stars === 40 && v.wins === 3 && v.c.pat.vork === 4 && wkGet(curWeek(), 'online', v) === 1);
+    check('niets op Object.prototype, ook geen v of x of y', ({}).x === undefined && ({}).y === undefined && ({}).v === undefined &&
+      Object.keys(Object.prototype).length === 0 && typeof ({}).toString === 'function' && typeof ({}).constructor === 'function');
+    check('de weergave erft niets', Object.getPrototypeOf(v.c) === Object.prototype && Object.getPrototypeOf(v.wk) === Object.prototype);
+    check('een staat zonder v leest niet als nieuwer', staatVanTekst({}) === null);
+  };
+  await regel('[V7] een profiel met namen van Object.prototype als tellerpad verliest alleen die paden; niets landt op een gedeeld object', function (check) {
+    try {
+      var d = normDoc(vreemdDoc()), v = viewFromDoc(d);
+      proefEcht(check, v, d);
+      check('de paden met zo een deel zijn weg uit het doc', JSON.stringify(Object.keys(d.cnt).sort()) ===
+        JSON.stringify(['c.pat.vork', 'stars', 'wins', 'wk.' + curWeek() + '.online', 'xp'].sort()));
+      var m = mergeDoc(d, normDoc(vreemdDoc())), vm = viewFromDoc(m);
+      proefEcht(check, vm, m);
+      check('ook na samenvoegen alleen de echte paden', Object.keys(m.cnt).length === 5);
+    } finally { schoonProto(); }
+  });
+  await regel('[V7] een opgeslagen profiel met zo een pad laadt na een herstart zonder dat pad en met alle echte punten', function (check) {
+    try {
+      var a = maakApparaat('Oscar');
+      a.opslag.setItem('schaakheld1', JSON.stringify(vreemdDoc()));
+      var b = herlaad(a);
+      check('de tellers, de weergave en de week', b.get('P.xp') === 520 && b.get('P.stars') === 40 && b.get('P.wins') === 3 &&
+        b.get('P.c.pat.vork') === 4 && b.get('wkGet(curWeek(), "online")') === 1);
+      check('het doc heeft alleen de echte paden', b.get('Object.keys(DOC.cnt).length') === 5);
+      check('niets op Object.prototype', b.get('({}).x === undefined && ({}).v === undefined && Object.keys(Object.prototype).length === 0'));
+      check('de naam en de trofee blijven', b.get('P.name') === 'Oscar' && b.get('P.badges.winst') === true);
+    } finally { schoonProto(); }
+  });
+  await regel('[V7] elke soort tellerpad die een versie schreef, blijft staan en telt mee, ook na samenvoegen en opnieuw laden', function (check) {
+    var wk = curWeek(), cnt = {};
+    COUNTERS.forEach(function (p, i) { cnt[p] = { r1: i + 1 }; });
+    ['vork', 'penning', 'spies', 'aftrek', 'mat1', 'mat2'].forEach(function (k, i) { cnt['c.pat.' + k] = { r1: 10 + i }; });
+    ['italiaans', 'londen', 'pad-2_x'].forEach(function (k, i) { cnt['c.pad.' + k] = { r1: 20 + i }; });
+    [2, 7, 12, 20].forEach(function (n) { cnt['c.stap.' + n] = { r1: 30 + n }; });
+    ['online', 'top.scan', 'top.best3', 'top.trucs', 'top.koning', 'top.opening', 'top.eigen', 'opdr', 'potjes1', 'potjes2', 'potjes3',
+      'wins1', 'wins2', 'wins3', 'd0', 'd6'].forEach(function (k, i) { cnt['wk.' + wk + '.' + k] = { r1: 40 + i }; });
+    cnt['c.nieuwsoort'] = { r1: 99 };
+    var d = normDoc({ v: 2, epoch: 0, cnt: JSON.parse(JSON.stringify(cnt)), set: { badges: {} }, lww: {}, max: { best: 0, goal: {} }, log: {}, friends: {}, loc: {} });
+    check('elk pad staat er nog, met zijn waarde', JSON.stringify(d.cnt) === JSON.stringify(cnt));
+    var v = viewFromDoc(d);
+    check('de weergave telt ze', v.xp === 1 && v.c.pat.mat2 === 15 && v.c.pad.londen === 21 && v.c.stap[20] === 50 && wkGet(wk, 'top.opening', v) === 45 && wkGet(wk, 'd6', v) === 55);
+    var m = mergeDoc(d, normDoc(JSON.parse(JSON.stringify(d))));
+    check('samenvoegen verliest er geen', JSON.stringify(m.cnt) === JSON.stringify(cnt));
+  });
+  await regel('[V7] een naam van buiten wordt geen sleutel van vriendenlijst, trofeeën, vorm-log, bijdragen of lijst met getelde potjes', function (check) {
+    try {
+      var d = normDoc(vreemdDoc());
+      check('vrienden: alleen de echte, en het prototype is gewoon', JSON.stringify(Object.keys(d.friends)) === '["vriendevert1"]' && Object.getPrototypeOf(d.friends) === Object.prototype && d.friends.naam === undefined);
+      check('trofeeën: alleen winst', JSON.stringify(Object.keys(d.set.badges)) === '["winst"]' && Object.getPrototypeOf(d.set.badges) === Object.prototype);
+      check('vorm-log: alleen de echte regel', JSON.stringify(Object.keys(d.log.scan)) === '["abcdefgh"]');
+      check('getelde potjes: leeg', Object.keys(d.loc.geteld).length === 0);
+      var dev = normDoc({ v: 2, epoch: 0, cnt: JSON.parse('{"xp":{"__proto__":5,"constructor":6,"d1":7}}') });
+      check('bijdragen: alleen van het echte apparaat', JSON.stringify(dev.cnt.xp) === '{"d1":7}' && Object.getPrototypeOf(dev.cnt.xp) === Object.prototype);
+    } finally { schoonProto(); }
+  });
+  await regel('[V7] een oud plat profiel met namen van Object.prototype zet niets op een gedeeld object en houdt zijn echte punten', function (check) {
+    try {
+      var oud = JSON.parse('{"xp":50,"wins":2,"__proto__":{"x":1,"v":7},"c":{"winsL2":1,"pat":{"vork":3,"constructor":4,"__proto__":5}},"badges":{"winst":true,"constructor":true,"__proto__":true}}');
+      var d = migrateLegacy(oud, 'd1');
+      check('de echte punten staan er', d.cnt.xp.d1 === 50 && d.cnt.wins.d1 === 2 && d.cnt['c.winsL2'].d1 === 1 && d.cnt['c.pat.vork'].d1 === 3);
+      check('geen pad of trofee met zo een naam', JSON.stringify(Object.keys(d.cnt).sort()) === JSON.stringify(['c.pat.vork', 'c.winsL2', 'wins', 'xp']) &&
+        JSON.stringify(Object.keys(d.set.badges)) === '["winst"]');
+      check('niets op Object.prototype', ({}).x === undefined && ({}).v === undefined && Object.keys(Object.prototype).length === 0);
+    } finally { schoonProto(); }
+  });
+  await regel('[V7] setPath en getPath weigeren een deel dat Object.prototype heeft, en een pad door een getal valt niet om', function (check) {
+    try {
+      var o = {};
+      setPath(o, '__proto__.x', 1); setPath(o, 'a.constructor.y', 2); setPath(o, 'toString', 3);
+      check('niets geschreven', ({}).x === undefined && Object.keys(Object.prototype).length === 0 && JSON.stringify(o) === '{}' && typeof o.toString === 'function');
+      check('lezen geeft undefined', getPath({}, 'constructor.name') === undefined && getPath({ a: 1 }, '__proto__') === undefined);
+      var w = { d1: 3 };
+      setPath(w, 'd1.x', 4);
+      check('onder een getal schrijven doet niets', w.d1 === 3);
+      setPath(o, 'a.b', 5);
+      check('een gewoon pad werkt', o.a.b === 5 && getPath(o, 'a.b') === 5);
+    } finally { schoonProto(); }
+  });
+  await regel('[V7] de opslag van de paren: een vriend of potje met een naam van Object.prototype komt er niet in', function (check) {
+    try {
+      var p = schoonPaar('vriendevert1', JSON.parse('{"staat":null,"potjes":{"__proto__":{"wit":"a","door":"b","zetten":[]},"constructor":{"wit":"a","door":"b","zetten":[]},"potjeeen0001":{"wit":"a","door":"b","zetten":[]}},' +
+        '"telBij":{"toString":{"soort":"mat","door":"a","ply":3}},"telKaart":{"__proto__":{"xp":1,"doelGehaald":false,"uitslag":null}}}'));
+      check('alleen het echte potje', JSON.stringify(Object.keys(p.potjes)) === '["potjeeen0001"]' && Object.getPrototypeOf(p.potjes) === Object.prototype);
+      check('telBij en telKaart leeg', Object.keys(p.telBij).length === 0 && Object.keys(p.telKaart).length === 0 && Object.getPrototypeOf(p.telKaart) === Object.prototype);
+      var a = maakApparaat('Oscar');
+      a.opslag.setItem('schaakheld-paar', '{"__proto__":{"rij":[]},"constructor":{"rij":[]},"vriendevert1":{"rij":[]}}');
+      var b = herlaad(a);
+      check('de lijst van paren heeft alleen de echte vriend', b.get('JSON.stringify(Object.keys(paren()))') === '["vriendevert1"]' && b.get('Object.getPrototypeOf(paren()) === Object.prototype'));
+    } finally { schoonProto(); }
+  });
+  await regel('[V7] een antwoord van de server met namen van Object.prototype maakt de brievenbussen niet vreemd, en een geheim met zo een naam wordt geen sleutel', async function (check) {
+    try {
+      var data = JSON.parse('{"blobs":{"__proto__":{"x":1},"constructor":"AAAA","abc123":"blob"}}');
+      var b = bussenBlobs(data);
+      check('alleen de echte bus', JSON.stringify(Object.keys(b)) === '["abc123"]' && b.x === undefined && typeof b.constructor === 'function' && ({}).x === undefined);
+      check('een antwoord zonder blobs is leeg', Object.keys(bussenBlobs(null)).length === 0 && Object.keys(bussenBlobs({ blobs: 5 })).length === 0);
+      var t = await toegangVan({ id: 'abcdefgh1', secret: '__lookupGetter__' });
+      check('de toegang is een tekst', typeof t === 'string' && t.length > 10);
+    } finally { schoonProto(); }
+  });
   ok('woorden: 1024 uniek geladen', WOORDEN.length === 1024 && new Set(WOORDEN).size === 1024);
   var qm = QR.qrMatrix('test');
   ok('qr: matrix met zoek- en timingpatronen', qm.length === 21 && qm[0][0] === 1 &&
