@@ -129,16 +129,31 @@ antwoordt() {
 # shellcheck disable=SC2086
 bewaar $UNITS
 if sockets_aan; then SOCKETS_WAREN_AAN=1; else SOCKETS_WAREN_AAN=0; fi
-# De vorige kopie wordt alleen ververst van een binary die antwoordt: een
-# eerder afgebroken uitrol mag de laatste goede niet overschrijven.
+# De vorige kopie komt alleen van het proces dat antwoordt, uit zijn eigen
+# executable: na een afgebroken uitrol kan op schijf al een binary staan die
+# nooit draaide.
 if curl -fsS -m 2 http://127.0.0.1:9484/metrics >/dev/null 2>&1; then
-  cp -p "$BIN" "$BIN.vorig"
+  pid=$(systemctl show -p MainPID --value schaakheld || true)
+  if [ "${pid:-0}" -gt 0 ] && cp -p "/proc/$pid/exe" "$BIN.vorig.nieuw"; then
+    mv -f "$BIN.vorig.nieuw" "$BIN.vorig"
+  fi
 fi
-install -m 0755 -o root -g root "$HIER/schaakheld-server" "$BIN.nieuw"
-mv -f "$BIN.nieuw" "$BIN"
-zet "$B/schaakheld.service" "$UNIT" 0644
-zet "$B/schaakheld.socket" /etc/systemd/system/schaakheld.socket 0644
-zet "$B/schaakheld-metrics.socket" /etc/systemd/system/schaakheld-metrics.socket 0644
+# Eerst alles naast zijn doel: een installatie die mislukt, vervangt zo niets.
+for f in $BIN $UNITS; do
+  if [ "$f" = "$BIN" ]; then
+    bron="$HIER/schaakheld-server" modus=0755
+  else
+    bron="$B/$(basename "$f")" modus=0644
+  fi
+  if ! install -m "$modus" -o root -g root "$bron" "$f.nieuw"; then
+    echo "installeren van $f mislukt; er is niets vervangen" >&2
+    for g in $BIN $UNITS; do rm -f "$g.nieuw"; done
+    exit 1
+  fi
+done
+for f in $BIN $UNITS; do
+  mv -f "$f.nieuw" "$f"
+done
 systemctl daemon-reload
 # shellcheck disable=SC2086
 systemctl enable $SOCKETS schaakheld

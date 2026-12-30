@@ -43,10 +43,10 @@ type koppelcodeV1 struct {
 
 type kamerV1 struct {
 	ID        string    `json:"id"`        // het id van de kamer, zoals idRe het toelaat
-	Stoelen   [2]string `json:"stoelen"`   // de stoeltokens van de host en van de gast
+	Stoelen   []string  `json:"stoelen"`   // de stoeltokens van de host en van de gast, precies twee
 	Gemaakt   time.Time `json:"gemaakt"`   // het moment waarop de kamer gemaakt is
 	Verlaten  time.Time `json:"verlaten"`  // de aanmaak of het laatste vertrek; voor een kamer die bij de stop in gebruik was, de stop
-	Verbonden [2]bool   `json:"verbonden"` // per stoel of hij ooit verbonden was; allebei is een kamer met een potje
+	Verbonden []bool    `json:"verbonden"` // per stoel of hij ooit verbonden was, precies twee; allebei is een kamer met een potje
 }
 
 type paarV1 struct {
@@ -87,7 +87,8 @@ func leesOverdrachtBestand(data []byte) (overdrachtV1, error) {
 
 // leesOverdracht laadt bij de start wat de vorige server bij zijn stop
 // schreef. Een overdracht geldt voor één start: het bestand gaat weg, ook als
-// het niet te lezen was.
+// het niet te lezen was, en wat niet weg kan, laadt niet, want een volgende
+// start zou het opnieuw laden en een ingewisselde koppelcode nog eens geven.
 func (s *server) leesOverdracht() {
 	pad := s.cfg.overdracht
 	if pad == "" {
@@ -98,7 +99,9 @@ func (s *server) leesOverdracht() {
 		return
 	}
 	if fout := os.Remove(pad); fout != nil {
-		log.Printf("overdracht niet weggehaald: %v", fout)
+		log.Printf("overdracht niet geladen, de server start leeg: niet weg te halen: %v", fout)
+		s.m.opslag.plus("handover-read")
+		return
 	}
 	var o overdrachtV1
 	if err == nil {
@@ -132,10 +135,14 @@ func (s *server) laadOverdracht(o overdrachtV1) (weg int) {
 	}
 	for _, k := range o.Kamers {
 		_, dubbel := s.rooms[k.ID]
+		if dubbel || !kamerGeldig(k, now) {
+			weg++
+			continue
+		}
 		r := &room{id: k.ID, seats: [2]*seat{{token: k.Stoelen[0]}, {token: k.Stoelen[1]}},
-			created: k.Gemaakt, touched: k.Verlaten, joined: k.Verbonden}
+			created: k.Gemaakt, touched: k.Verlaten, joined: [2]bool{k.Verbonden[0], k.Verbonden[1]}}
 		idle, maxAge := r.lifetimes()
-		if dubbel || !kamerGeldig(k, now) || now.Sub(r.created) >= maxAge || now.Sub(r.touched) >= idle {
+		if now.Sub(r.created) >= maxAge || now.Sub(r.touched) >= idle {
 			weg++
 			continue
 		}
@@ -143,7 +150,7 @@ func (s *server) laadOverdracht(o overdrachtV1) (weg int) {
 	}
 	for _, p := range o.Paren {
 		_, dubbel := s.pending[p.Sleutel]
-		if dubbel || !paarGeldig(p) || !leeftNog(p.Tot, pairTTL) {
+		if dubbel || !paarGeldig(p) || !s.matchPastBijKamer(p) || !leeftNog(p.Tot, pairTTL) {
 			weg++
 			continue
 		}
@@ -161,7 +168,8 @@ func (s *server) laadOverdracht(o overdrachtV1) (weg int) {
 }
 
 func kamerGeldig(k kamerV1, now time.Time) bool {
-	return idRe.MatchString(k.ID) && idRe.MatchString(k.Stoelen[0]) && idRe.MatchString(k.Stoelen[1]) &&
+	return len(k.Stoelen) == 2 && len(k.Verbonden) == 2 &&
+		idRe.MatchString(k.ID) && idRe.MatchString(k.Stoelen[0]) && idRe.MatchString(k.Stoelen[1]) &&
 		k.Stoelen[0] != k.Stoelen[1] && !k.Gemaakt.After(now) && !k.Verlaten.After(now) && !k.Verlaten.Before(k.Gemaakt)
 }
 
@@ -177,6 +185,13 @@ func paarGeldig(p paarV1) bool {
 		return true
 	}
 	return idRe.MatchString(p.Kamer) && idRe.MatchString(p.StoelA) && idRe.MatchString(p.StoelB) && p.StoelA != p.StoelB
+}
+
+// zoals handlePair een match maakt: stoel A is stoel 0 van de kamer. Een match
+// waarvan de kamer er niet is, blijft, zoals evictRoomLocked hem achterlaat.
+func (s *server) matchPastBijKamer(p paarV1) bool {
+	r := s.rooms[p.Kamer]
+	return r == nil || (r.seats[0].token == p.StoelA && r.seats[1].token == p.StoelB)
 }
 
 func (s *server) telling() string {
@@ -195,8 +210,8 @@ func (s *server) overdrachtNu() (overdrachtV1, string) {
 		o.Koppelcodes = append(o.Koppelcodes, koppelcodeV1{Code: code, Inhoud: e.payload, Tot: e.expires})
 	}
 	for _, r := range s.rooms {
-		o.Kamers = append(o.Kamers, kamerV1{ID: r.id, Stoelen: [2]string{r.seats[0].token, r.seats[1].token},
-			Gemaakt: r.created, Verlaten: r.touched, Verbonden: r.joined})
+		o.Kamers = append(o.Kamers, kamerV1{ID: r.id, Stoelen: []string{r.seats[0].token, r.seats[1].token},
+			Gemaakt: r.created, Verlaten: r.touched, Verbonden: []bool{r.joined[0], r.joined[1]}})
 	}
 	for sleutel, p := range s.pending {
 		o.Paren = append(o.Paren, paarV1{Sleutel: sleutel, Richting: p.dirA, Tot: p.expires, Kamer: p.roomID, StoelA: p.seatA, StoelB: p.seatB})

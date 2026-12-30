@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -239,7 +240,7 @@ func tafelsUit(o overdrachtV1) tafels {
 		tf.koppelcodes = append(tf.koppelcodes, k.Code+" "+k.Inhoud+" "+tijdTekst(k.Tot))
 	}
 	for _, k := range o.Kamers {
-		tf.kamers = append(tf.kamers, kamerRegel(k.ID, k.Stoelen[0], k.Stoelen[1], k.Gemaakt, k.Verlaten, k.Verbonden))
+		tf.kamers = append(tf.kamers, kamerRegel(k.ID, k.Stoelen[0], k.Stoelen[1], k.Gemaakt, k.Verlaten, [2]bool(k.Verbonden)))
 	}
 	for _, p := range o.Paren {
 		tf.paren = append(tf.paren, paarRegel(p.Sleutel, p.Richting, p.Tot, p.Kamer, p.StoelA, p.StoelB))
@@ -803,6 +804,32 @@ func TestHandoverFileRemovedAfterRead(t *testing.T) {
 	zelfdeTafels(t, "de start daarna", tafelsVan(s2), tafels{})
 }
 
+func TestHandoverNotRemovedIsNotLoaded(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root haalt ook een bestand weg uit een map zonder schrijfrecht")
+	}
+	boek := vangLog(t)
+	run := filepath.Join(t.TempDir(), "run")
+	if err := os.Mkdir(run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pad := filepath.Join(run, "overdracht.json")
+	fixtuurOp(t, pad, nil)
+	if err := os.Chmod(run, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(run, 0o700) })
+	s, _ := startOp(t, pad)
+	zelfdeTafels(t, "met een overdracht die niet weg kon", tafelsVan(s), tafels{})
+	scrape(t, s).wil(t, leesFout, 1)
+	if !bestaat(pad) {
+		t.Errorf("testopzet: de overdracht is toch weggehaald")
+	}
+	if !strings.Contains(boek.String(), "niet geladen") {
+		t.Errorf("de log zegt niet dat de overdracht niet geladen is: %q", boek.String())
+	}
+}
+
 func TestHandoverDropsExpired(t *testing.T) {
 	s1, d1, pad, clk := eersteServer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -987,6 +1014,13 @@ func TestHandoverDropsInvalidEntry(t *testing.T) {
 		k["gemaakt"], k["verlaten"] = gemaakt, verlaten
 		return k
 	}
+	kamerMet := func(veld string, waarden ...any) map[string]any {
+		k := kamer("Kk1lLl2mMm3nNn4oOo5pPp", goedeToken, andereToken)
+		k[veld] = waarden
+		return k
+	}
+	// de gematchte koppeling van de fixture wijst naar deze kamer, met de stoelen in deze volgorde
+	const fixtuurKamer, fixtuurStoel0, fixtuurStoel1 = "Bv8nC3xZ6mQw1eRt4yUi7o", "Pk2jH5gF8dSa0lZx3cVb6n", "Mq9wE2rT5yUi8oPa1sDf4g"
 	lo, hi := "Cc3dDd4eEe5fFf6g", "Rr7sSs8tTt9uUu0v"
 	adres := busID("nog-een-bewijs-0123456789")
 
@@ -1026,6 +1060,12 @@ func TestHandoverDropsInvalidEntry(t *testing.T) {
 		{"een tweede kamer met hetzelfde id", "kamers", kamer("q7Wm2kRtX0bN9vLc4pHs8A", goedeToken, andereToken)},
 		{"een tweede paar met dezelfde sleutel", "paren", paar("Aq1sWd2eFr3gTh4yJu5kLo|Zx9cVb8nMm7lKj6hGf5dSa", "Zx9cVb8nMm7lKj6hGf5dSa", "", "", "")},
 		{"een tweede uitnodiging op hetzelfde adres", "uitnodigingen", uitnodiging("95bb5b51dd8b0878b6148d102c09bc8914c61ce54250f83a10e41f0176e534ab", "een-ander-briefje")},
+		{"een kamer met drie stoelen", "kamers", kamerMet("stoelen", goedeToken, andereToken, "Ss1tTt2uUu3vVv4wWw5xXx")},
+		{"een kamer met één stoel", "kamers", kamerMet("stoelen", goedeToken)},
+		{"een kamer met drie keer verbonden", "kamers", kamerMet("verbonden", false, false, false)},
+		{"een kamer met één keer verbonden", "kamers", kamerMet("verbonden", false)},
+		{"een match met de stoelen van zijn kamer omgedraaid", "paren", paar(lo+"|"+hi, lo, fixtuurKamer, fixtuurStoel1, fixtuurStoel0)},
+		{"een match met een stoel van een andere kamer", "paren", paar(lo+"|"+hi, lo, fixtuurKamer, fixtuurStoel0, "Lr6sT9uB4eWq7nMz0aJd3g")},
 	} {
 		t.Run(g.naam, func(t *testing.T) {
 			pad := filepath.Join(t.TempDir(), "overdracht.json")
@@ -1035,6 +1075,21 @@ func TestHandoverDropsInvalidEntry(t *testing.T) {
 			scrape(t, s).wil(t, leesFout, 0)
 		})
 	}
+
+	// zoals evictRoomLocked een koppeling achterlaat waarvan de kamer weg is
+	t.Run("een match waarvan de kamer er niet is, blijft", func(t *testing.T) {
+		const zonderKamer = "Ww1xXx2yYy3zZz4aAa5bBb"
+		pad := filepath.Join(t.TempDir(), "overdracht.json")
+		fixtuurOp(t, pad, func(m map[string]any) {
+			m["paren"] = append(lijstIn(m, "paren"), paar(lo+"|"+hi, lo, zonderKamer, goedeToken, andereToken))
+		})
+		s, _ := startOp(t, pad)
+		want := fixtuurTafels
+		want.paren = append(slices.Clone(want.paren),
+			paarRegel(lo+"|"+hi, lo, time.Date(2026, 12, 29, 12, 4, 0, 0, time.UTC), zonderKamer, goedeToken, andereToken))
+		zelfdeTafels(t, "met de koppeling zonder kamer", tafelsVan(s), want.gesorteerd())
+		scrape(t, s).wil(t, leesFout, 0)
+	})
 }
 
 func TestStopWriteFails(t *testing.T) {
@@ -1191,6 +1246,31 @@ func TestHandoverAboveLimitKeepsEntries(t *testing.T) {
 	if c := busPost(t, s, busID(bewijsA), bewijsA, "x"); c != 429 {
 		t.Errorf("een nieuwe uitnodiging boven de grens: %d, wil 429", c)
 	}
+	// kamers en koppelingen maken plaats zoals in elke volle tabel: de lege kamer zonder potje en de oudste koppeling wijken
+	if c := do(t, s, "POST", "/v1/room", "", nil).Code; c != 200 {
+		t.Errorf("een nieuwe kamer boven de grens: %d, wil 200", c)
+	}
+	if c := pairDo(t, s, "nieuw-mijn-0123", "nieuw-hun-01234").Code; c != 204 {
+		t.Errorf("een nieuwe koppeling boven de grens: %d, wil 204", c)
+	}
+	s.mu.Lock()
+	_, potjeBlijft := s.rooms["q7Wm2kRtX0bN9vLc4pHs8A"]
+	_, zonderPotjeBlijft := s.rooms["Bv8nC3xZ6mQw1eRt4yUi7o"]
+	_, jongsteBlijft := s.pending["Gk4tWq9zLm2xVb7nRc5yHs|Tz6wQe3rYu9iOp2aSd5fGh"]
+	_, oudsteBlijft := s.pending["Aq1sWd2eFr3gTh4yJu5kLo|Zx9cVb8nMm7lKj6hGf5dSa"]
+	kamers, paren := len(s.rooms), len(s.pending)
+	s.mu.Unlock()
+	if kamers != 2 || !potjeBlijft || zonderPotjeBlijft {
+		t.Errorf("na een nieuwe kamer: %d kamers, het potje %v, de kamer zonder potje %v; wil 2, het potje blijft en de kamer zonder potje wijkt",
+			kamers, potjeBlijft, zonderPotjeBlijft)
+	}
+	if paren != 2 || !jongsteBlijft || oudsteBlijft {
+		t.Errorf("na een nieuwe koppeling: %d koppelingen, de jongste %v, de oudste %v; wil 2, de jongste blijft en de oudste wijkt",
+			paren, jongsteBlijft, oudsteBlijft)
+	}
+	m = scrape(t, s)
+	m.wil(t, meetSleutel("schaakheld_evictions_total", "table", "rooms"), 1)
+	m.wil(t, meetSleutel("schaakheld_evictions_total", "table", "pending"), 1)
 	klok.advance(10 * time.Minute)
 	if c := linkPost(t, s, "boom-roos-vis-vuur"); c != 204 {
 		t.Errorf("een nieuwe koppelcode nadat de geladen verliepen: %d, wil 204", c)

@@ -177,8 +177,11 @@ dan leest een test dat deel via zijn id, niet via de kaart.
 De nep-server heeft de semantiek van `server/`: koppelcodes, profielen,
 kamers, paren, brievenbussen voor uitnodigingen, en de staten van een paar
 met hun versie (`POST /v1/potje`: schrijven met de gelezen versie, `409`
-met de staat van nu, dertig dagen, hoogstens 1024). `__server.klok`
-schuift de klok van de server vooruit, `__herstartServer()` is een crash of
+met de staat van nu, dertig dagen, hoogstens 1024). De grenzen van de
+nep-server zijn de testwaarden van `newTestServer` in `server/server_test.go`
+(64 kamers, 512 uitnodigingen, 1024 staten van een paar), niet de
+standaarden van de server. `__server.klok` schuift de klok van de server
+vooruit, `__herstartServer()` is een crash of
 een herstart van de machine: het gooit weg wat alleen in het geheugen staat,
 breekt elke open lijn en houdt de staten die op schijf staan.
 `__herstartServerNetjes()` is een geplande herstart, zoals de stop en de

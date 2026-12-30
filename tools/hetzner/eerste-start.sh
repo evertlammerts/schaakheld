@@ -7,6 +7,18 @@ set -eu
 export DEBIAN_FRONTEND=noninteractive
 APT="apt-get -y -qq -o DPkg::Lock::Timeout=300"
 
+# De uitrol zet eigen versies van configbestanden van nginx, crowdsec en
+# node-exporter. Zonder --force-confold slaat unattended-upgrades een update
+# over die zo'n bestand verandert, ook een beveiligingsupdate; zo houdt dpkg
+# ons bestand en zet het zijne ernaast als .dpkg-dist. Het staat voor elke
+# apt-opdracht, want ook install hieronder werkt een pakket bij.
+cat > /etc/apt/apt.conf.d/53schaakheld-conffiles <<'CONF'
+Dpkg::Options {
+  "--force-confdef";
+  "--force-confold";
+};
+CONF
+
 # update kent de lock-wachttijd niet; een lock van een andere apt geeft een fout.
 i=0
 until $APT update; do
@@ -39,16 +51,6 @@ CONF
 cat > /etc/apt/apt.conf.d/52schaakheld-herstart <<'CONF'
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "04:00";
-CONF
-# De uitrol zet eigen versies van configbestanden van nginx, crowdsec en
-# node-exporter. Zonder --force-confold slaat unattended-upgrades een update
-# over die zo'n bestand verandert, ook een beveiligingsupdate; zo houdt dpkg
-# ons bestand en zet het zijne ernaast als .dpkg-dist.
-cat > /etc/apt/apt.conf.d/53schaakheld-conffiles <<'CONF'
-Dpkg::Options {
-  "--force-confdef";
-  "--force-confold";
-};
 CONF
 
 # 00- komt voor de drop-ins van cloud-init: sshd houdt de eerste waarde.

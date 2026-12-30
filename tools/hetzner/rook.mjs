@@ -7,7 +7,8 @@
 //
 // Met --herstart [SECONDEN] (standaard 60) controleert het alleen een herstart:
 // een kamer met beide stoeltjes verbonden, en gezondheidsverzoeken tot elk
-// stoeltje met 1012 dichtging en weer in de kamer zit. De herstart zelf doe je
+// stoeltje met 1012 dichtging en weer in de kamer zit, met vanaf de eerste
+// 1012 een snelle reeks die in de herstart zelf valt. De herstart zelf doe je
 // terwijl het loopt.
 import http from 'node:http';
 import https from 'node:https';
@@ -112,7 +113,7 @@ function gezondVerzoek() {
 
 // Zoals de app: na elke sluiting behalve 1008 opnieuw, eerst na 1 s en dan
 // steeds langer.
-function houVast(kamer, naam, token, lijn, meld) {
+function houVast(kamer, naam, token, lijn, meld, bijHerstart) {
   const s = { naam, lijn, codes: [], herstart: false, terug: false, weg: '', klaar: false };
   let wacht = 1000;
   const volg = (l) => {
@@ -128,7 +129,10 @@ function houVast(kamer, naam, token, lijn, meld) {
       if (s.klaar) return;
       s.terug = false;
       s.codes.push(e.code);
-      if (e.code === 1012) s.herstart = true;
+      if (e.code === 1012) {
+        s.herstart = true;
+        bijHerstart();
+      }
       meld(`${naam}: dicht met ${e.code}${e.reason ? ` (${e.reason})` : ''}`);
       if (e.code === 1008) {
         s.weg = e.reason || 'zonder reden';
@@ -155,9 +159,22 @@ async function herstartControle() {
   const [gastheerLijn, gastLijn] = await verbindBeide(kamer);
   const begin = Date.now();
   const meld = (tekst) => console.log(`  ${((Date.now() - begin) / 1000).toFixed(1).replace('.', ',')} s: ${tekst}`);
+  // Bij de eerste 1012 luistert de oude server al niet meer: wat dan komt,
+  // valt in de herstart. Hoogstens 20, want nginx laat per adres maar 30
+  // boven de 10 per seconde door, en een 429 telt als fout.
+  const inHerstart = [];
+  let snel = null;
+  const bijHerstart = () => {
+    if (snel) return;
+    inHerstart.push(gezondVerzoek());
+    snel = setInterval(() => {
+      if (inHerstart.length >= 20 || stoelen.every((s) => s.terug)) clearInterval(snel);
+      else inHerstart.push(gezondVerzoek());
+    }, 20);
+  };
   const stoelen = [
-    houVast(kamer, 'gastheer', kamer.seat, gastheerLijn, meld),
-    houVast(kamer, 'gast', kamer.guest, gastLijn, meld),
+    houVast(kamer, 'gastheer', kamer.seat, gastheerLijn, meld, bijHerstart),
+    houVast(kamer, 'gast', kamer.guest, gastLijn, meld, bijHerstart),
   ];
   console.log(`de kamer is open met beide stoeltjes; herstart nu de server (ik wacht hoogstens ${seconden} s)`);
   const verzoeken = [];
@@ -165,6 +182,7 @@ async function herstartControle() {
   const tot = begin + seconden * 1000;
   while (Date.now() < tot && !stoelen.every((s) => s.terug || s.weg)) await new Promise((ok) => setTimeout(ok, 100));
   clearInterval(tik);
+  clearInterval(snel);
 
   let relay = 'niet geprobeerd: niet beide stoeltjes zitten weer in de kamer';
   let aangekomen = false;
@@ -184,6 +202,11 @@ async function herstartControle() {
   console.log(`gezondheidsverzoeken: ${uitkomsten.length}`);
   console.log(`zonder 200: ${mis.length}${mis.length ? ` (${keer(mis.map((u) => u.wat))})` : ''}`);
   console.log(`het langste duurde: ${Math.max(0, ...uitkomsten.map((u) => u.ms))} ms`);
+  const herstartUit = await Promise.all(inHerstart);
+  const herstartMis = herstartUit.filter((u) => u.wat !== '200');
+  console.log(`verzoeken in de herstart, vanaf de eerste 1012: ${herstartUit.length}`);
+  console.log(`daarvan zonder 200: ${herstartMis.length}${herstartMis.length ? ` (${keer(herstartMis.map((u) => u.wat))})` : ''}`);
+  console.log(`het langste daarvan duurde: ${Math.max(0, ...herstartUit.map((u) => u.ms))} ms`);
   for (const s of stoelen) {
     const anders = s.codes.filter((c) => c !== 1012 && !(s.weg && c === 1008));
     const rest = anders.length ? `; verder dicht met ${keer(anders)}` : '';
@@ -195,6 +218,8 @@ async function herstartControle() {
   console.log(`relaybericht na de herstart: ${relay}`);
   const fouten = [];
   if (mis.length) fouten.push(`${mis.length} gezondheidsverzoeken zonder 200`);
+  if (!herstartUit.length) fouten.push('geen verzoek in de herstart');
+  else if (herstartMis.length) fouten.push(`${herstartMis.length} verzoeken in de herstart zonder 200`);
   if (!stoelen.every((s) => s.terug)) fouten.push('niet beide stoeltjes weer in de kamer');
   else if (!aangekomen) fouten.push('het relaybericht kwam niet aan');
   if (fouten.length === 0) {
