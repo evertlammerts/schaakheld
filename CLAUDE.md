@@ -68,8 +68,14 @@ README.md voor de spelvormen en de opbouw.
   beschrijft: `tools/hetzner/uitrol.sh [NAAM...]` bouwt de gecommitte server,
   zet hem met alle config op de machine en controleert de commit via de
   metrics; de README daar zegt hoe de machine ontstaat (`maak.sh`) en hoe je
-  de metrics leest. Op die machine wordt niets met de hand gezet. Voor de
-  homelab geldt de homelab-repo.
+  de metrics leest. Op die machine wordt niets met de hand gezet. Een uitrol
+  herstart de server met een overdracht: de koppelcodes, kamers, koppelingen
+  en uitnodigingen gaan via `/run/schaakheld/overdracht.json` naar de
+  volgende start, en systemd houdt 8484 en 9484 open, zodat een verzoek
+  tijdens de herstart wacht in plaats van te falen. Een crash,
+  `systemctl stop` of een herstart van de machine verliest die vier tabellen.
+  `node tools/hetzner/rook.mjs https://NAAM --herstart` controleert een
+  herstart van buiten. Voor de homelab geldt de homelab-repo.
 - `tools/dev.sh start [MAP] [POORT]` serveert een build op
   `http://127.0.0.1:POORT` met een eigen Go-server op POORT+1000, en zet in
   elke pagina die lokale server als `schaakheld-server`. De server staat
