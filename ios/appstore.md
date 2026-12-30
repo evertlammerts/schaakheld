@@ -27,9 +27,10 @@ hebben. In een kamer gaan zetten en de naam via de server naar het andere
 kind, zonder dat de server ze bewaart. De server bewaart de sleutel van het
 profiel nooit en krijgt hem niet te zien; alleen een profiel uit een oudere
 versie van de website stuurt hem nog een keer mee om over te stappen. Zoals
-elke webserver houdt nginx veertien dagen IP-adressen bij, alleen tegen
-misbruik en aan geen profiel gekoppeld; wie misbruik blijft proberen, gaat ook
-naar CrowdSec. Wat de server bewaart en hoe lang, staat in het privacybeleid.
+elke webserver houdt nginx hooguit vijftien dagen IP-adressen bij, alleen
+tegen misbruik en aan geen profiel gekoppeld; wie misbruik blijft proberen,
+gaat ook naar CrowdSec. Wat de server bewaart en hoe lang, staat in het
+privacybeleid.
 
 ## Promotietekst (170)
 
