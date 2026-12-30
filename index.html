@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-C7BR4PKTW3qJBOjvP0pIJmAR7KoOgUImLi3/MsXa/A0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fhk0GjkLNCWzMiWSPsjzk3KBn6kgxWWI0mlf4tUTvIQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -4219,39 +4219,38 @@ function netAvailable() { return typeof fetch === 'function'; }
    sleutel die eruit volgt. toegang: true zegt dat het profiel op de server onder die sleutel staat. Zonder kan het nog
    onder het geheim zelf staan, zoals een vorige versie het zette; wie het zo vindt, zet het over. */
 const toegangen = Object.create(null);
-/* Een oud account stuurt zijn geheim in drie rondes van zijn leven (een sync, een lezing of een wisverzoek, met binnen een
-   ronde het lezen, het overzetten en het schrijven): daarna blijft het onder de toegangssleutel, en een 404 daar betekent
-   dat de server geen profiel heeft. De telling staat in het account, want een herstart mag haar niet wissen. */
+/* Een oud account stuurt zijn geheim in drie rondes van zijn apparaat (een sync of een lezing, met binnen een ronde het
+   lezen, het overzetten en het schrijven): daarna blijft het onder de toegangssleutel, en een 404 daar betekent dat de
+   server geen profiel heeft. Een ronde is een waarde die zijn eigen verzoeken meedragen, zodat twee rondes tegelijk elk
+   tellen. De telling staat in het account, want een herstart mag haar niet wissen. */
 const GEHEIM_KEREN = 3;
-let geheimRonde = null;
-function nieuweRonde() { geheimRonde = null; }
-function geheimMag(acc) {
-  if (geheimRonde === acc) return true;
+function geheimMag(acc, ronde) {
+  if (ronde.geteld) return true;
   const n = acc.geheimGestuurd || 0;
   if (n >= GEHEIM_KEREN) return false;
   acc.geheimGestuurd = n + 1;
-  geheimRonde = acc;
+  ronde.geteld = true;
   if (acc === ACC) saveAcc();
   return true;
 }
 async function toegangVan(acc) {
   return toegangen[acc.secret] || (toegangen[acc.secret] = b64url(await hkdfBits(acc.secret, 'toegang', 32)));
 }
-async function vraagProfiel(acc) {
+async function vraagProfiel(acc, ronde) {
   const adres = SYNC_URL + '/v1/profile/' + acc.id, sleutel = await toegangVan(acc);
   const r = await fetch(adres, { headers: { Authorization: 'Bearer ' + sleutel } });
   if (r.status === 200) acc.toegang = true;
-  if (r.status !== 404 || acc.toegang || !geheimMag(acc)) return r;
+  if (r.status !== 404 || acc.toegang || !geheimMag(acc, ronde)) return r;
   const oud = await fetch(adres, { headers: { Authorization: 'Bearer ' + acc.secret } });
-  if (oud.status !== 200 || !geheimMag(acc)) return oud;
+  if (oud.status !== 200 || !geheimMag(acc, ronde)) return oud;
   const over = await fetch(adres + '/toegang', { method: 'POST',
     headers: { Authorization: 'Bearer ' + acc.secret, 'Content-Type': 'application/json' }, body: JSON.stringify({ toegang: sleutel }) });
   if (over.status === 204) acc.toegang = true;
   return oud;
 }
-async function haalProfiel() {
+async function haalProfiel(ronde) {
   const acc = ACC, al = acc.toegang;
-  const r = await vraagProfiel(acc);
+  const r = await vraagProfiel(acc, ronde);
   if (acc !== ACC) return false;
   if (acc.toegang && !al) saveAcc();
   if (r.status !== 200) return false;
@@ -4269,14 +4268,14 @@ async function syncNow() { return (await syncPoging()).ok; }
 async function syncPoging() {
   if (!ACC || !netAvailable() || syncBusy) return { ok: false, geweigerd: false };
   syncBusy = true;
-  nieuweRonde();
+  const ronde = {};
   let klaar;
   syncKlaar = new Promise(r => { klaar = r; });
   let ok = false;
   let geweigerd = false;
   try {
     const vrienden = Object.keys(P.friends).join();
-    if (await haalProfiel()) {
+    if (await haalProfiel(ronde)) {
       /* een vriend van het andere apparaat: meteen kijken of er een potje of uitdaging met die vriend is */
       if (Object.keys(P.friends).join() !== vrienden) friendPollSoon(1500);
     }
@@ -4287,7 +4286,7 @@ async function syncPoging() {
     let status = await schrijf(await toegangVan(acc));
     if (status === 204 && !acc.toegang) { acc.toegang = true; if (acc === ACC) saveAcc(); }
     /* het overzetten lukte nog niet (een server zonder de route, of een verzoek dat faalde): zo'n account schrijft zoals voorheen */
-    else if (status === 404 && !acc.toegang && geheimMag(acc)) status = await schrijf(acc.secret);
+    else if (status === 404 && !acc.toegang && geheimMag(acc, ronde)) status = await schrijf(acc.secret);
     ok = status === 204;
     geweigerd = !ok && (status === 404 || status === 429 || status >= 500);
   } catch (e) {}
@@ -4295,27 +4294,30 @@ async function syncPoging() {
   klaar();
   return { ok, geweigerd };
 }
-/* Haalt het profiel van de server weg. Een sync die loopt gaat eerst af, en geen nieuwe begint zolang dit loopt, anders
-   zet hij het profiel terug. Geeft true als er na afloop geen profiel meer is: gewist, of er stond er al geen. */
+/* Haalt het profiel van de server weg, met de toegangssleutel en nooit met het geheim van het account. Een sync die loopt
+   gaat eerst af, en geen nieuwe begint zolang dit loopt, anders zet hij het profiel terug. Geeft true bij 204, en bij 404
+   alleen als het profiel onder de toegangssleutel staat (toegang): voor een oud account dat nog niet is overgezet zegt
+   een 404 niet of er een profiel is. Elk ander antwoord, geen netwerk en geen antwoord binnen WIS_MS geeft false. */
+const WIS_MS = 10000;
 async function wisProfielOpServer() {
   const acc = ACC;
   if (!acc) return true;
   clearTimeout(syncTimer);
   while (syncBusy) await syncKlaar;
   syncBusy = true;
-  nieuweRonde();
   let klaar;
   syncKlaar = new Promise(r => { klaar = r; });
-  let weg = false;
+  let weg = false, tijd;
   try {
     if (netAvailable()) {
-      const adres = SYNC_URL + '/v1/profile/' + acc.id;
-      const wis = async sleutel => (await fetch(adres, { method: 'DELETE', headers: { Authorization: 'Bearer ' + sleutel } })).status;
-      let status = await wis(await toegangVan(acc));
-      if (status === 404 && !acc.toegang && geheimMag(acc)) status = await wis(acc.secret);
-      weg = status === 204 || status === 404;
+      const verzoek = (async () => (await fetch(SYNC_URL + '/v1/profile/' + acc.id,
+        { method: 'DELETE', headers: { Authorization: 'Bearer ' + await toegangVan(acc) } })).status)();
+      verzoek.catch(() => {});
+      const status = await Promise.race([verzoek, new Promise(r => { tijd = setTimeout(() => r(0), WIS_MS); })]);
+      weg = status === 204 || (status === 404 && acc.toegang === true);
     }
   } catch (e) {}
+  clearTimeout(tijd);
   syncBusy = false;
   klaar();
   return weg;
@@ -4328,8 +4330,7 @@ async function syncHelemaal() {
 /* alleen lezen: wat andere apparaten schreven erbij nemen, zonder het profiel terug te schrijven */
 async function leesProfiel() {
   if (!ACC || !netAvailable()) return false;
-  nieuweRonde();
-  try { const ok = await haalProfiel(); saveP(); return ok; } catch (e) { return false; }
+  try { const ok = await haalProfiel({}); saveP(); return ok; } catch (e) { return false; }
 }
 function syncSoon() {
   if (!ACC || !netAvailable()) return;
@@ -4556,9 +4557,8 @@ async function redeemWords(code) {
   } catch (e) { return null; }
 }
 async function fetchRemoteProfile(acc) {
-  nieuweRonde();
   try {
-    const r = await vraagProfiel(acc);
+    const r = await vraagProfiel(acc, {});
     if (r.status !== 200) return null;
     return await openJSON(acc.secret, 'profiel', new Uint8Array(await r.arrayBuffer()));
   } catch (e) { return null; }
@@ -4586,7 +4586,6 @@ function anderApparaat() {
 }
 function finishLink(acc, remote) {
   ACC = { id: acc.id, secret: acc.secret, overgenomen: true, toegang: acc.toegang === true };
-  if (acc.geheimGestuurd) ACC.geheimGestuurd = acc.geheimGestuurd;
   saveAcc();
   if (remote) applyRemoteDoc(remote);
   meldApparaat();
@@ -8380,7 +8379,10 @@ function showModal(html, setup, cancelable, key) {
   $('overlay').scrollTop = 0;
   renderModal(html, setup, cancelable, key);
 }
+/* zolang een verzoek loopt dat het venster nodig heeft (het wissen op de server), sluit niets het venster */
+let modalVast = false;
 function closeModal() {
+  if (modalVast) return;
   stopScan(); /* een openstaande camera vrijgeven zodra de modal wijzigt */
   if (modalQueue.length) {
     const next = modalQueue.shift();
@@ -13443,14 +13445,16 @@ function confirmReset() {
         saveP();
         applyTheme();
         goHome('spelen');
-        askName();
-        if (serverGewist === false) showToast('Het profiel op de server kon nu niet weg. Het blijft daar een jaar na je laatste wijziging staan.', false, 8000);
+        askName(serverGewist === false ? 'Het profiel op de server kon nu niet weg. Het blijft daar een jaar na je laatste wijziging staan.' : '');
       };
       $('rstGo').addEventListener('click', () => wis(null));
       if ($('rstServer')) $('rstServer').addEventListener('click', async () => {
         $('rstGo').disabled = $('rstServer').disabled = $('rstNo').disabled = true;
         $('rstServer').textContent = '⏳ Even wachten';
-        wis(await wisProfielOpServer());
+        modalVast = true;
+        let weg = false;
+        try { weg = await wisProfielOpServer(); } finally { modalVast = false; }
+        wis(weg);
       });
     });
 }
@@ -13459,8 +13463,9 @@ $('predictSkip').addEventListener('click', () => resolvePredict(null));
 $('meerBtn').addEventListener('click', openMeer);
 $('materiaal').addEventListener('click', openMateriaal);
 
-function askName() {
+function askName(melding) {
   showModal('<div class="m-emoji">🐢</div><h2>Hoi! Ik ben Turbo!</h2>' +
+    (melding ? '<p>' + escHtml(melding) + '</p>' : '') +
     '<p>Samen worden we schaakhelden.<br>Hoe heet jij?</p>' +
     '<input id="nameInp" maxlength="14" placeholder="Jouw naam" autocomplete="off">' +
     '<div class="m-btns"><button class="btn sun" id="nameGo">Start! 🚀</button></div>', () => {

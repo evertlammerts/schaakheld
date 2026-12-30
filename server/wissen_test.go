@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -109,41 +112,72 @@ func TestProfielWissenPreflight(t *testing.T) {
 	}
 }
 
-// Wissen deelt het venster van de nieuwe profielen per adres: elke poging die
-// mislukt telt mee, en een adres dat zijn pogingen op heeft, krijgt 404 ook
-// met de goede sleutel. Een gelukte poging telt niet, en een ander adres
-// merkt niets.
+// Wissen heeft een grens van zijn eigen voor mislukte pogingen per adres: een
+// adres dat ze op heeft, krijgt 429 ook met de goede sleutel, nog voor het id
+// bekeken wordt. Een gelukte poging telt niet, een ander adres merkt niets, en
+// de grens voor nieuwe profielen blijft heel.
 func TestProfielWissenQuota(t *testing.T) {
-	s, klok := newTestServer(t, func(c *config) { c.perAdres.Profielen = 3 })
+	s, klok := newTestServer(t, func(c *config) { c.perAdres.Wissen = 3; c.perAdres.Profielen = 3 })
 	ip, id := "203.0.113.1", "a1b2c3d4e5f6a7b8"
 	do(t, s, "PUT", "/v1/profile/"+id, testSecret, []byte("blob"))
-	wis := func(adres, auth string) int {
-		return doVan(s, "DELETE", "/v1/profile/"+id, adres, auth, nil).Code
+	wis := func(adres, pad, auth string) int {
+		return doVan(s, "DELETE", pad, adres, auth, nil).Code
 	}
+	verkeerd := "een-verkeerd-maar-lang-genoeg-secret"
 	for i := 0; i < 3; i++ {
-		if c := wis(ip, "een-verkeerd-maar-lang-genoeg-secret"); c != 404 {
+		if c := wis(ip, "/v1/profile/"+id, verkeerd); c != 404 {
 			t.Fatalf("verkeerde sleutel %d: status %d", i, c)
 		}
 	}
-	scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", "accounts"), 0)
-	if c := wis(ip, testSecret); c != 404 {
-		t.Errorf("met de goede sleutel na drie pogingen: status %d, wil 404", c)
+	scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", "wissen"), 0)
+	if c := wis(ip, "/v1/profile/"+id, testSecret); c != 429 {
+		t.Errorf("met de goede sleutel na drie mislukte pogingen: status %d, wil 429", c)
 	}
-	scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", "accounts"), 1)
-	if c := wis("203.0.113.2", testSecret); c != 204 {
+	if c := wis(ip, "/v1/profile/onbekendid0001", testSecret); c != 429 {
+		t.Errorf("een onbekend id na drie mislukte pogingen: status %d, wil 429 (zelfde antwoord als een bestaand id)", c)
+	}
+	scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", "wissen"), 2)
+	scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", "accounts"), 0)
+	for i := 0; i < 3; i++ {
+		if c := doVan(s, "PUT", fmt.Sprintf("/v1/profile/nieuwprofiel%02d", i), ip, testSecret, []byte("blob")).Code; c != 204 {
+			t.Errorf("nieuw profiel %d van het adres dat niet meer wissen mag: status %d, wil 204", i, c)
+		}
+	}
+	if c := wis("203.0.113.2", "/v1/profile/"+id, testSecret); c != 204 {
 		t.Errorf("een ander adres: status %d, wil 204", c)
 	}
 	klok.advance(24*time.Hour + time.Second)
-	do(t, s, "PUT", "/v1/profile/"+id, testSecret, []byte("blob"))
-	if c := wis(ip, testSecret); c != 204 {
-		t.Errorf("na het venster: status %d, wil 204", c)
+	if c := wis(ip, "/v1/profile/"+id, verkeerd); c != 404 {
+		t.Errorf("na het venster: status %d, wil 404", c)
 	}
-	// een gelukte poging telt niet: drie keer wissen met succes laat de vierde toe
-	for i := 0; i < 4; i++ {
+	// een gelukte poging telt niet
+	for i := 0; i < 5; i++ {
 		doVan(s, "PUT", "/v1/profile/"+id, fmt.Sprintf("198.51.100.%d", i), testSecret, []byte("blob"))
-		if c := wis("203.0.113.3", testSecret); c != 204 {
+		if c := wis("203.0.113.3", "/v1/profile/"+id, testSecret); c != 204 {
 			t.Fatalf("gelukt wissen %d: status %d", i, c)
 		}
+	}
+}
+
+// Een opslag die faalt, laat het id niet in de log: de fout draagt het pad van
+// het bestand.
+func TestProfielWissenLogtGeenId(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	id := "b1b2c3d4e5f6a7b8"
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	if err := os.Mkdir(s.profilePath(id), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if c := do(t, s, "DELETE", "/v1/profile/"+id, testSecret, nil).Code; c != 500 {
+		t.Fatalf("een opslag die niet te lezen is: status %d, wil 500", c)
+	}
+	if buf.Len() == 0 {
+		t.Fatal("testopzet: er staat niets in de log")
+	}
+	if strings.Contains(buf.String(), id) {
+		t.Errorf("de log noemt het id: %q", buf.String())
 	}
 }
 

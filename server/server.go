@@ -847,18 +847,18 @@ func (s *server) handleToegang(w http.ResponseWriter, r *http.Request) {
 
 // handleProfileDelete wist een profiel voor wie de sleutel van nu toont en
 // geeft zijn plek in de tabel vrij. Zonder dat de sleutel klopt verandert er
-// niets, en een mislukte poging telt in het venster van de nieuwe profielen,
-// zodat een adres geen sleutels kan blijven proberen.
+// niets, en een mislukte poging telt in een grens van zichzelf: een adres dat
+// die op heeft krijgt 429 nog voor het id bekeken wordt.
 func (s *server) handleProfileDelete(w http.ResponseWriter, r *http.Request) {
+	adres, now := clientAdres(r), s.cfg.now()
+	if !s.adressen.past(quotaWissen, adres, now) {
+		s.m.quota.plus("wissen")
+		http.Error(w, "te druk", http.StatusTooManyRequests)
+		return
+	}
 	id := r.PathValue("id")
 	hash, ok := bearerHash(r)
 	if !ok || !idRe.MatchString(id) {
-		notFound(w)
-		return
-	}
-	adres, now := clientAdres(r), s.cfg.now()
-	if !s.adressen.past(quotaProfielen, adres, now) {
-		s.m.quota.plus("accounts")
 		notFound(w)
 		return
 	}
@@ -871,19 +871,19 @@ func (s *server) handleProfileDelete(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	pf, exists, err := s.loadStored(id)
 	if err != nil {
-		log.Printf("profiel lezen: %v", err)
+		log.Printf("profiel lezen: %v", zonderPad(err))
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
 	exists = exists && profielLeeft(pf, now)
 	if !secretOK(pf, exists, hash) {
-		s.adressen.tel(quotaProfielen, adres, now)
+		s.adressen.tel(quotaWissen, adres, now)
 		notFound(w)
 		return
 	}
 	if err := os.Remove(s.profilePath(id)); err != nil {
 		s.m.opslag.plus("write")
-		log.Printf("profiel wissen: %v", err)
+		log.Printf("profiel wissen: %v", zonderPad(err))
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}

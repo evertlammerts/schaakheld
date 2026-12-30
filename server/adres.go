@@ -21,6 +21,7 @@ const (
 	quotaPotjes
 	quotaKoppelcodes
 	quotaProfielen
+	quotaWissen
 	aantalQuota
 )
 
@@ -32,6 +33,7 @@ var quotaVenster = [aantalQuota]time.Duration{
 	quotaPotjes:      24 * time.Hour,
 	quotaKoppelcodes: linkTTL,
 	quotaProfielen:   24 * time.Hour,
+	quotaWissen:      24 * time.Hour,
 }
 
 const (
@@ -41,12 +43,14 @@ const (
 	standaardPotjesPerDag       = 50
 	standaardKoppelcodesPer10   = 30
 	standaardProfielenPerDag    = 20
+	standaardWissenPerDag       = 20 // mislukte pogingen om een profiel te wissen
 	standaardVerbindingenPerAdr = 32
 	adresVeegElke               = time.Minute
 )
 
 type adresLimieten struct {
 	Kamers, Halven, Bussen, Potjes, Koppelcodes, Profielen int // nieuwe entries per venster
+	Wissen                                                 int // mislukte pogingen om een profiel te wissen per venster
 	Verbindingen                                           int // open relayverbindingen tegelijk
 }
 
@@ -62,6 +66,7 @@ func (l adresLimieten) metStandaard() adresLimieten {
 	vul(&l.Potjes, standaardPotjesPerDag)
 	vul(&l.Koppelcodes, standaardKoppelcodesPer10)
 	vul(&l.Profielen, standaardProfielenPerDag)
+	vul(&l.Wissen, standaardWissenPerDag)
 	vul(&l.Verbindingen, standaardVerbindingenPerAdr)
 	return l
 }
@@ -90,7 +95,7 @@ func nieuweAdressen(l adresLimieten) *adressen {
 	return &adressen{
 		limiet: [aantalQuota]int{
 			quotaKamers: l.Kamers, quotaHalven: l.Halven, quotaBussen: l.Bussen, quotaPotjes: l.Potjes,
-			quotaKoppelcodes: l.Koppelcodes, quotaProfielen: l.Profielen,
+			quotaKoppelcodes: l.Koppelcodes, quotaProfielen: l.Profielen, quotaWissen: l.Wissen,
 		},
 		maxVerb:   l.Verbindingen,
 		tellers:   map[quotaSleutel]*quotaVensterTeller{},

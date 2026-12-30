@@ -1635,8 +1635,8 @@ async function orakelTwee() {
     await wacht();
     check('het profiel staat nog op de server', !!__server.profiles[id]);
     check('het apparaat is gewist', mees.get('ACC') === null && mees.get('P.xp') === 0);
-    check('de melding zegt dat het profiel een jaar na de laatste wijziging blijft (' + toastTekst(mees) + ')',
-      /op de server/.test(toastTekst(mees)) && /een jaar/.test(toastTekst(mees)));
+    check('de melding zegt dat het profiel een jaar na de laatste wijziging blijft, en staat in beeld (' + mees.scherm() + ')',
+      /op de server/.test(mees.scherm()) && /een jaar/.test(mees.scherm()));
   });
 
   await regel('[3.12] een server die het wissen weigert met een fout, telt als niet gelukt: het apparaat wist zichzelf en de zin zegt dat het profiel blijft', async function (check) {
@@ -1649,30 +1649,104 @@ async function orakelTwee() {
     };
     try { tikTekst(mees, 'Wis ook het profiel op de server'); await wacht(); } finally { fetch = echt; }
     check('het profiel staat nog op de server', !!__server.profiles[id]);
-    check('de melding zegt dat het profiel blijft (' + toastTekst(mees) + ')', /een jaar/.test(toastTekst(mees)));
+    check('de melding zegt dat het profiel blijft, en staat in beeld (' + mees.scherm() + ')', /een jaar/.test(mees.scherm()));
   });
 
-  await regel('[3.12] een profiel dat al weg is op de server (404), telt als gewist', async function (check) {
+  await regel('[3.12] een profiel dat al weg is op de server (404), telt als gewist bij een account met de toegangssleutel', async function (check) {
     const { mees, id } = await metProfiel(false);
     delete __server.profiles[id];
     await openWissen(mees);
     tikTekst(mees, 'Wis ook het profiel op de server');
     await wacht();
-    check('het apparaat is gewist en de melding zegt niets over een jaar (' + toastTekst(mees) + ')', mees.get('ACC') === null && !/een jaar/.test(toastTekst(mees)));
+    check('het apparaat is gewist en de melding zegt niets over een jaar (' + mees.scherm() + ')', mees.get('ACC') === null && !/een jaar/.test(mees.scherm()));
   });
 
-  await regel('[3.12] een account van de vorige versie, dat nog onder het geheim op de server staat, wist het profiel ook, en de DELETE draagt dan het geheim hoogstens één keer', async function (check) {
+  /* een antwoord van een DELETE, met wat het kind daarna leest */
+  const wisMetAntwoord = async function (antwoord) {
+    const { mees, id } = await metProfiel(false);
+    await openWissen(mees);
+    const echt = fetch;
+    fetch = function (url, o) {
+      if (o && o.method === 'DELETE') return antwoord();
+      return echt(url, o);
+    };
+    try { tikTekst(mees, 'Wis ook het profiel op de server'); await wacht(12000); } finally { fetch = echt; }
+    return { mees, id };
+  };
+  const status = function (n) { return function () { return Promise.resolve({ status: n, json: function () { return Promise.resolve({}); } }); }; };
+
+  await regel('[3.12] een 429 van het wissen telt als niet gelukt: het apparaat wist zichzelf en de zin zegt dat het profiel blijft', async function (check) {
+    const { mees, id } = await wisMetAntwoord(status(429));
+    check('het profiel staat nog op de server', !!__server.profiles[id]);
+    check('het apparaat is gewist', mees.get('ACC') === null);
+    check('de melding zegt dat het profiel blijft (' + mees.scherm() + ')', /een jaar/.test(mees.scherm()));
+  });
+
+  await regel('[3.12] een verzoek dat nooit antwoordt, geeft na tien seconden op: het apparaat wist zichzelf en de zin zegt dat het profiel blijft', async function (check) {
+    const { mees } = await wisMetAntwoord(function () { return new Promise(function () {}); });
+    check('het apparaat is gewist', mees.get('ACC') === null);
+    check('de melding zegt dat het profiel blijft (' + mees.scherm() + ')', /een jaar/.test(mees.scherm()));
+    const { mees: eerder, id } = await metProfiel(false);
+    await openWissen(eerder);
+    const echt = fetch;
+    fetch = function (url, o) { return o && o.method === 'DELETE' ? new Promise(function () {}) : echt(url, o); };
+    try {
+      tikTekst(eerder, 'Wis ook het profiel op de server');
+      await tel(9);
+      check('na negen seconden wacht het nog', eerder.get('ACC') !== null && /Alles wissen/.test(eerder.scherm()));
+      await tel(2);
+      check('na elf seconden is het klaar', eerder.get('ACC') === null);
+    } finally { fetch = echt; }
+  });
+
+  await regel('[3.12] een 404 van een oud account dat niet is overgezet, telt als niet gelukt, en de app stuurt het geheim niet mee op een DELETE', async function (check) {
     const mees = maakApparaat('Mees');
     await oudAccount(mees);
     const id = mees.get('ACC.id'), geheim = mees.get('ACC.secret');
-    const oor = afluisteren();
+    const echt = fetch, delen = [];
+    fetch = function (url, o) {
+      if (o && o.method === 'DELETE') delen.push((o.headers || {}).Authorization);
+      if (/\/toegang$/.test(url)) return Promise.resolve({ status: 404, json: function () { return Promise.resolve({}); } });
+      return echt(url, o);
+    };
     try {
-      await openWissen(mees);
-      tikTekst(mees, 'Wis ook het profiel op de server');
+      geenNetwerk(mees);
+      const tel = herlaad(mees);
       await wacht();
-    } finally { oor.stop(); }
-    check('het profiel is van de server', !__server.profiles[id]);
-    check('hoogstens een verzoek met het geheim', oor.gezien.filter(function (v) { return v.split('\n')[1] === 'Bearer ' + geheim; }).length <= 1);
+      weerNetwerk(tel);
+      await openWissen(tel);
+      tikTekst(tel, 'Wis ook het profiel op de server');
+      await wacht();
+      check('er ging een DELETE uit, nooit met het geheim (' + delen.length + ')', delen.length === 1 && delen[0] !== 'Bearer ' + geheim);
+      check('het profiel staat nog onder het geheim op de server', !!__server.profiles[id] && __server.profiles[id].secret === geheim);
+      check('de melding zegt dat het profiel blijft (' + tel.scherm() + ')', /een jaar/.test(tel.scherm()));
+      check('het apparaat is gewist', tel.get('ACC') === null);
+    } finally { fetch = echt; }
+  });
+
+  await regel('[3.12] zolang het wissen op de server loopt, sluit niets het venster: geen knop, geen melding, geen ander venster; daarna wel', async function (check) {
+    const { mees } = await metProfiel(false);
+    await openWissen(mees);
+    const echt = fetch;
+    let antwoord;
+    fetch = function (url, o) {
+      if (o && o.method === 'DELETE') return new Promise(function (r) { antwoord = r; });
+      return echt(url, o);
+    };
+    try {
+      tikTekst(mees, 'Wis ook het profiel op de server');
+      await wacht(1000);
+      check('testopzet: het verzoek loopt', !!antwoord);
+      check('Nee, bewaren kan niet getikt worden', !kanTikken(mees, 'Nee, bewaren!'));
+      mees.ev('closeModal()');
+      mees.ev('goHome("spelen")');
+      mees.ev('meldInPlaats("<p>Een melding</p>", function () {})');
+      await wacht(500);
+      check('het venster staat er nog (' + mees.scherm() + ')', /Alles wissen/.test(mees.scherm()) && !/Een melding/.test(mees.scherm()));
+      antwoord({ status: 204, json: function () { return Promise.resolve({}); } });
+      await wacht();
+      check('na het antwoord is het apparaat gewist', mees.get('ACC') === null);
+    } finally { fetch = echt; }
   });
 
   await regel('[3.13] een oud account waarvan het overzetten blijft falen, stuurt het geheim in hoogstens drie syncs, ook over een herlading, en blijft daarna onder de toegangssleutel', async function (check) {
@@ -1739,6 +1813,34 @@ async function orakelTwee() {
     check('geen verzoek met een van de twee geheimen', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0 || v.indexOf(geheimNieuw) >= 0; }));
   });
 
+  await regel('[3.13] twee rondes tegelijk (een sync en een lezing) tellen elk één keer, ook als het overzetten faalt', async function (check) {
+    const mees = maakApparaat('Mees');
+    await oudAccount(mees);
+    geenNetwerk(mees);
+    const tel = herlaad(mees);
+    await wacht();
+    weerNetwerk(tel);
+    const echt = fetch;
+    fetch = function (url, o) {
+      if (/\/toegang$/.test(url)) return Promise.resolve({ status: 404, json: function () { return Promise.resolve({}); } });
+      return echt(url, o);
+    };
+    try {
+      check('testopzet: nog niets geteld', !tel.get('ACC.geheimGestuurd'));
+      await tel.ev('Promise.all([syncNow(), leesProfiel()])');
+      check('twee rondes, dus twee (' + tel.get('ACC.geheimGestuurd') + ')', tel.get('ACC.geheimGestuurd') === 2);
+    } finally { fetch = echt; }
+  });
+
+  await regel('[3.13] de telling is van het apparaat: een apparaat dat een account overneemt, begint zelf bij nul', async function (check) {
+    const ipad = maakApparaat(null);
+    geenNetwerk(ipad);
+    ipad.ev('finishLink({ id: "accountwissen0002", secret: "geheimwissen0000000002", geheimGestuurd: 2 }, null)');
+    await wacht();
+    check('het account is overgenomen', ipad.get('ACC.id') === 'accountwissen0002');
+    check('de telling begint bij nul (' + ipad.get('ACC.geheimGestuurd') + ')', !ipad.get('ACC.geheimGestuurd'));
+  });
+
   await regel('[3.13] compat: een account zoals de huidige versie het bewaart, laadt, en zijn telling begint bij nul', async function (check) {
     const mees = maakApparaat('Mees');
     await oudAccount(mees);
@@ -1775,6 +1877,13 @@ async function orakelTwee() {
       (await vraag('DELETE', '/v1/profile/' + id, sleutel)).status === 404);
     check('het id is vrij voor een nieuw profiel', (await vraag('PUT', '/v1/profile/' + id, geheim, new Uint8Array([4]))).status === 204);
     delete __server.profiles[id];
+    __server.wisFout = 0;
+    for (let i = 0; i < 20; i++) await vraag('DELETE', '/v1/profile/wissenonbekend1', sleutel);
+    check('na twintig mislukte pogingen 429, ook met de sleutel die erstaat en voor een onbekend id', (await vraag('DELETE', '/v1/profile/' + id, sleutel)).status === 429 &&
+      (await vraag('DELETE', '/v1/profile/wissenonbekend1', sleutel)).status === 429);
+    check('nieuwe profielen kunnen nog', (await vraag('PUT', '/v1/profile/' + id, geheim, new Uint8Array([5]))).status === 204);
+    delete __server.profiles[id];
+    __server.wisFout = 0;
   });
 
   await regel('[4.1] een revanche die de ander niet meer vraagt, telt bij een groet niet meer: dan begint er geen potje', async function (check) {

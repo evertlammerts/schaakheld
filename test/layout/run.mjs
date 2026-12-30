@@ -1949,6 +1949,23 @@ for (const [W, H] of [[360, 640], [375, 553], [768, 1004]]) {
       await foto('wissen-${W}x${H}');` });
 }
 
+/* Na Alles wissen zonder dat het profiel van de server weg kon: de vraag naar de naam draagt de melding, en het
+   invoerveld en Start! blijven heel en in beeld. */
+for (const [W, H] of [[360, 640], [375, 553], [768, 1004]]) {
+  const n = '[3.12] ' + W + 'x' + H + ': de vraag naar de naam na Alles wissen draagt de melding over de server, met het veld en Start! in beeld';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H});
+      await page.evaluate(() => askName('Het profiel op de server kon nu niet weg. Het blijft daar een jaar na je laatste wijziging staan.'));
+      await page.waitForTimeout(500);
+      const tekst = await page.evaluate(() => document.getElementById('modalBox').textContent);
+      check(n, 'de melding staat in het venster', /een jaar na je laatste wijziging/.test(tekst));
+      const veld = await rect('#nameInp'), start = await rect('#nameGo'), doos = await rect('#modalBox');
+      check(n, 'het veld en Start! in beeld', binnen(veld, ${W}, ${H}) && binnen(start, ${W}, ${H}));
+      check(n, 'het venster binnen het scherm, en niets scrolt zijwaarts', binnen(doos, ${W}, ${H}) && (await pagina()).sw <= ${W});
+      await foto('naam-melding-${W}x${H}');` });
+}
+
 /* het blad: elke rij is minstens 56 hoog, de titel staat boven waar het ding staat, en niets is breder dan het scherm */
 for (const [W, H] of [[360, 640], [375, 553]]) {
   const n = '[6.9] ' + W + 'x' + H + ': het blad Wat nog bezig is heeft per ding een rij van minstens 56 hoog, met de titel boven de plek';

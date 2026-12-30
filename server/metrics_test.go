@@ -144,7 +144,7 @@ func wachtOp(t *testing.T, s *server, sleutel string, waarde float64) meting {
 var (
 	meetTabellen = []string{"accounts", "buses", "links", "pending", "potjes", "rooms", "websockets"}
 	meetVol      = []string{"accounts", "buses", "links", "potjes", "rooms", "websockets"}
-	meetQuota    = []string{"accounts", "buses", "halves", "links", "potjes", "rooms", "websockets"}
+	meetQuota    = []string{"accounts", "buses", "halves", "links", "potjes", "rooms", "websockets", "wissen"}
 	meetWeg      = []string{"accounts", "pending", "potjes", "rooms"}
 	meetWachtrij = []string{"bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"}
 )

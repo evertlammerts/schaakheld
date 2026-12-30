@@ -494,6 +494,8 @@ var BUS_TTL = 10 * 60000, MAX_BUSES = 512, MAX_BUS_BLOB = 4 << 10, MAX_BUS_CHECK
 var POTJE_TTL = 30 * 24 * 3600000, MAX_POTJES = 1024;
 var LINK_TTL = 10 * 60000, MAX_LINKS = 8192;
 var PROFIEL_TTL = 365 * 24 * 3600000, ONBEVESTIGD_TTL = 24 * 3600000, MAX_PROFIELEN = 65536;
+/* standaardWissenPerDag in adres.go: de nep-server kent maar een adres */
+var WIS_FOUT_MAX = 20;
 var KAMER_STILTE = 12 * 3600000, KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000;
 function __busNu() { return (typeof __datumBasis !== 'undefined' && __datumBasis !== null ? Date.now() : __klok) + __server.klok; }
 function __veegBussen() {
@@ -734,8 +736,9 @@ var fetch = function (url, opts) {
       const prof = __server.profiles[id] && __server.profiles[id].tot > __busNu() ? __server.profiles[id] : undefined;
       if (m === 'DELETE') {
         /* zoals handleProfileDelete in server.go: alleen met de sleutel die erstaat; het bestand en zijn plek zijn dan weg */
+        if ((__server.wisFout || 0) >= WIS_FOUT_MAX) return res(429);
         if (!/^[A-Za-z0-9_-]{8,64}$/.test(id) || secret.length < 16 || secret.length > 128) return res(404);
-        if (!prof || prof.secret !== secret) return res(404);
+        if (!prof || prof.secret !== secret) { __server.wisFout = (__server.wisFout || 0) + 1; return res(404); }
         delete __server.profiles[id];
         res(204);
       } else if (m === 'PUT') {

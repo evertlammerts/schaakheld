@@ -62,7 +62,7 @@ func newMetrics() *metrics {
 		rev:   rev, aangepast: aangepast, goversie: goversie,
 		vol:       nieuweTeller("accounts", "buses", "links", "potjes", "rooms", "websockets"),
 		plaats:    nieuweTeller("accounts", "pending", "potjes", "rooms"),
-		quota:     nieuweTeller("accounts", "buses", "halves", "links", "potjes", "rooms", "websockets"),
+		quota:     nieuweTeller("accounts", "buses", "halves", "links", "potjes", "rooms", "websockets", "wissen"),
 		druk:      nieuweTeller("bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"),
 		opslag:    nieuweTeller("read", "write", "handover-read"),
 		verzoeken: map[[2]string]int64{},
