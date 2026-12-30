@@ -589,6 +589,8 @@ async function lookupCode(domein, words) {
    stand terugzetten. Elk falen is stil; offline is gewoon een dag zonder
    sync, nooit een kapotte app. */
 let syncTimer = 0, syncBusy = false, syncKlaar = Promise.resolve();
+/* de status waarmee de server het laatste schrijven van het profiel weigerde; 0 als het lukte of niet aankwam */
+let syncGeweigerd = 0;
 const SYNC_WACHT_MS = 5000;
 function netAvailable() { return typeof fetch === 'function'; }
 /* De server krijgt het geheim van het account nooit, want het profiel is met dat geheim versleuteld: hij krijgt een
@@ -630,6 +632,7 @@ async function syncNow() {
   let klaar;
   syncKlaar = new Promise(r => { klaar = r; });
   let ok = false;
+  syncGeweigerd = 0;
   try {
     const vrienden = Object.keys(P.friends).join();
     if (await haalProfiel()) {
@@ -645,6 +648,7 @@ async function syncNow() {
     /* het overzetten lukte nog niet (een server zonder de route, of een verzoek dat faalde): zo'n account schrijft zoals voorheen */
     else if (status === 404 && !acc.toegang) status = await schrijf(acc.secret);
     ok = status === 204;
+    if (!ok && (status === 404 || status === 429 || status >= 500)) syncGeweigerd = status;
   } catch (e) {}
   syncBusy = false;
   klaar();
@@ -709,7 +713,18 @@ async function linkShareFlow() {
     } catch (e) {}
   }
   /* een server die een verzoek niet afmaakt, mag de code niet voor altijd tegenhouden */
-  await Promise.race([gesynct, new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
+  const gesyncOk = await Promise.race([gesynct, new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
+  /* weigert de server het profiel, dan vindt het andere apparaat niets: dan geen code, hoe goed de code zelf ook aankwam */
+  if (gesyncOk === false && syncGeweigerd) {
+    showModal('<div class="m-emoji">🔑</div><h2>Nieuw apparaat koppelen</h2>' +
+      '<p id="linkUitleg">De server is nu even druk, dus ik kan nog geen code maken. Probeer het straks nog eens!</p>' +
+      '<div class="m-btns"><button class="btn sun" id="linkNieuw">Opnieuw proberen</button>' +
+      '<button class="btn plain" id="linkDone">Klaar</button></div>', () => {
+        $('linkDone').addEventListener('click', () => closeModal());
+        $('linkNieuw').addEventListener('click', () => { closeModal(); linkShareFlow(); });
+      });
+    return;
+  }
   const tot = Date.now() + LINK_MS;
   showModal('<div class="m-emoji">🔑</div><h2>Nieuw apparaat koppelen</h2>' +
     (serverOk
@@ -3646,11 +3661,14 @@ async function inviteFriend(fid) {
   /* tijdens het wachten op de server kan het kind al op een binnengekomen
      uitnodiging zijn ingegaan; dan is onze eigen niet meer aan de orde */
   if (bezet()) return;
+  let weg = true;
   try {
-    await fetch(SYNC_URL + '/v1/bus', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const r = await fetch(SYNC_URL + '/v1/bus', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bus: to.bus, bewijs: to.bewijs, blob }) });
+    weg = r.status === 204;
   } catch (e) {}
   if (bezet()) return;
+  if (!weg) { showToast('Je uitnodiging is niet verstuurd: de server is druk. Probeer het zo nog eens! 🛜'); return; }
   INV = { fid, id: invId, bus: to.bus, bewijs: to.bewijs, tot: Date.now() + INVITE_TTL };
   laterTimer = setTimeout(() => {
     INV.laterKan = true;

@@ -493,7 +493,7 @@ var __server = { links: {}, profiles: {}, wsrooms: {}, pending: {}, buses: {}, p
 var BUS_TTL = 10 * 60000, MAX_BUSES = 512, MAX_BUS_BLOB = 4 << 10, MAX_BUS_CHECK = 64;
 var POTJE_TTL = 30 * 24 * 3600000, MAX_POTJES = 1024;
 var LINK_TTL = 10 * 60000, MAX_LINKS = 8192;
-var PROFIEL_TTL = 365 * 24 * 3600000;
+var PROFIEL_TTL = 365 * 24 * 3600000, MAX_PROFIELEN = 65536;
 var KAMER_STILTE = 12 * 3600000, KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000;
 function __busNu() { return (typeof __datumBasis !== 'undefined' && __datumBasis !== null ? Date.now() : __klok) + __server.klok; }
 function __veegBussen() {
@@ -735,6 +735,8 @@ var fetch = function (url, opts) {
         /* zoals maxBlob in server.go: een profiel boven 64 KB krijgt 413 */
         if ((body == null ? 0 : body.byteLength != null ? body.byteLength : body.length) > 65536) return res(413);
         if (prof && prof.secret !== secret) return res(404);
+        /* een volle tabel weigert een nieuw id met hetzelfde 404 als elk ander falen */
+        if (!prof && Object.keys(__server.profiles).length >= MAX_PROFIELEN) return res(404);
         __server.profiles[id] = { secret, blob: new Uint8Array(body), tot: __busNu() + PROFIEL_TTL };
         res(204);
       } else {

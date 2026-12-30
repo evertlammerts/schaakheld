@@ -75,6 +75,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if vrij, err := vrijeSchijfruimte(*data); err == nil && schijfTeKlein(vrij, *maxAccounts) {
+		log.Printf("waarschuwing: onder %s is %d MB vrij, minder dan -max-accounts %d profielen van de grootste soort nodig hebben (%d MB)",
+			*data, vrij>>20, *maxAccounts, uint64(*maxAccounts)*profielBytesMax>>20)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	log.Printf("schaakheld-server luistert op %s", app.Addr())

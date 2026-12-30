@@ -188,6 +188,9 @@ func TestPotjeOverleeftHerstart(t *testing.T) {
 	if c := do(t, s1, "PUT", "/v1/profile/a1b2c3d4e5f6a7b8", testSecret, []byte("profiel")).Code; c != 204 {
 		t.Fatalf("profiel bewaren: %d", c)
 	}
+	if c := do(t, s1, "PUT", "/v1/profile/a1b2c3d4e5f6a7b8", testSecret, []byte("profiel")).Code; c != 204 {
+		t.Fatalf("profiel bevestigen: %d", c)
+	}
 	clk.advance(20 * 24 * time.Hour)
 	s2, _ := newTestServer(t, opSchijf(dir, clk.now))
 	if g := leesPotjes(s2, busA, busB); g.Blobs[busA] != "staat-a" || g.Blobs[busB] != "staat-b" {

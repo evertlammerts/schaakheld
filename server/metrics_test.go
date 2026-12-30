@@ -145,7 +145,7 @@ var (
 	meetTabellen = []string{"accounts", "buses", "links", "pending", "potjes", "rooms", "websockets"}
 	meetVol      = []string{"accounts", "buses", "links", "potjes", "rooms", "websockets"}
 	meetQuota    = []string{"accounts", "buses", "halves", "links", "potjes", "rooms", "websockets"}
-	meetWeg      = []string{"pending", "potjes", "rooms"}
+	meetWeg      = []string{"accounts", "pending", "potjes", "rooms"}
 	meetWachtrij = []string{"bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"}
 )
 
@@ -272,6 +272,7 @@ func TestMetricsVerseServer(t *testing.T) {
 	m.wil(t, meetSleutel("schaakheld_storage_errors_total", "op", "read"), 0)
 	m.wil(t, meetSleutel("schaakheld_storage_errors_total", "op", "write"), 0)
 	m.wil(t, "schaakheld_origin_refused_total", 0)
+	m.wil(t, "schaakheld_profiles_expired_unconfirmed_total", 0)
 	if n := len(m.familie("schaakheld_requests_total")); n != 0 {
 		t.Errorf("requests heeft %d labelsets op een verse server, wil 0", n)
 	}
@@ -405,6 +406,10 @@ func TestMetricsVol(t *testing.T) {
 		for _, id := range []string{"a1b2c3d4e5f6a7b8", "b1b2c3d4e5f6a7b8"} {
 			if c := do(t, s, "PUT", "/v1/profile/"+id, testSecret, []byte("p")).Code; c != 204 {
 				t.Fatalf("profiel %s: %d", id, c)
+			}
+			// een tweede schrijven bevestigt: alleen bevestigde profielen houden een nieuw id tegen
+			if c := do(t, s, "PUT", "/v1/profile/"+id, testSecret, []byte("p")).Code; c != 204 {
+				t.Fatalf("profiel %s bevestigen: %d", id, c)
 			}
 		}
 		if c := do(t, s, "PUT", "/v1/profile/a1b2c3d4e5f6a7b8", testSecret, []byte("q")).Code; c != 204 {
@@ -882,7 +887,7 @@ func TestMetricsFamiliesPreciesEnGetypeerd(t *testing.T) {
 		"go_memstats_heap_alloc_bytes": "gauge", "schaakheld_entries": "gauge", "schaakheld_capacity": "gauge",
 		"schaakheld_full_total": "counter", "schaakheld_evictions_total": "counter", "schaakheld_busy_total": "counter",
 		"schaakheld_quota_refused_total": "counter", "schaakheld_requests_total": "counter", "schaakheld_origin_refused_total": "counter",
-		"schaakheld_storage_errors_total": "counter",
+		"schaakheld_storage_errors_total": "counter", "schaakheld_profiles_expired_unconfirmed_total": "counter",
 	}
 	if len(m.typen) != len(soorten) {
 		t.Errorf("%d families, wil er %d: %v", len(m.typen), len(soorten), m.volgorde)

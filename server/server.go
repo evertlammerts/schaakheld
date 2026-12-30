@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,6 +41,14 @@ const (
 	profielVeegElke = 24 * time.Hour
 	maxPayload      = 4 << 10  // versleutelde credentials in een koppelcode
 	maxBlob         = 64 << 10 // versleuteld profielblob
+	// een profiel dat nog niet twee keer geschreven is en geen andere sleutel
+	// kreeg, leeft kort: een verzonnen profiel krijgt zelden een tweede write
+	onbevestigdTTL = 24 * time.Hour
+	// een volle tabel zonder iets te vinden zoekt pas na deze tijd opnieuw
+	ruimteZoekPauze  = time.Minute
+	ruimteKandidaten = 256
+	// base64 van maxBlob plus de JSON eromheen
+	profielBytesMax = (maxBlob+2)/3*4 + 512
 )
 
 // Registreren gaat door defaultSlots plekken die elk defaultDelay bezet
@@ -53,7 +62,7 @@ const (
 )
 
 const (
-	defaultMaxAccounts = 2048
+	defaultMaxAccounts = 65536
 	defaultMaxRooms    = 1024
 	defaultMaxWs       = 2048
 	defaultMaxPending  = 1024
@@ -143,14 +152,16 @@ type server struct {
 	mux *http.ServeMux
 	m   *metrics
 
-	mu          sync.Mutex // beschermt alle tabellen hieronder en hun bestanden op schijf
-	links       map[string]linkEntry
-	accounts    int       // aantal profielbestanden, begrensd door maxAccounts
-	profielVeeg time.Time // wanneer veegProfielenLocked het laatst liep
-	rooms       map[string]*room
-	pending     map[string]*pendingPair
-	buses       map[string]busEntry
-	potjes      map[string]potjeEntry
+	mu            sync.Mutex // beschermt alle tabellen hieronder en hun bestanden op schijf
+	links         map[string]linkEntry
+	accounts      int               // aantal profielbestanden, begrensd door maxAccounts
+	ruimte        []ruimteKandidaat // oudste onbevestigde profielen, van de laatste veeg
+	ruimteGezocht time.Time
+	profielVeeg   time.Time // wanneer veegProfielenLocked het laatst liep
+	rooms         map[string]*room
+	pending       map[string]*pendingPair
+	buses         map[string]busEntry
+	potjes        map[string]potjeEntry
 
 	// losse semaforen (elk cfg.redeemSlots breed) voor de
 	// onge-authenticeerde schrijfpaden, zodat een vloed op het ene pad
@@ -449,11 +460,16 @@ func (s *server) sweepLocked() {
 /* ---------- profielblobs (endpoint 3) ---------- */
 
 func profielLeeft(pf profileFile, now time.Time) bool {
-	return now.Before(time.Unix(pf.Updated, 0).Add(profielTTL))
+	ttl := profielTTL
+	if pf.Onbevestigd {
+		ttl = onbevestigdTTL
+	}
+	return now.Before(time.Unix(pf.Updated, 0).Add(ttl))
 }
 
-// veegProfielenLocked haalt verlopen profielen van de schijf en telt de rest
-// opnieuw; een bestand dat niet te lezen is, blijft staan en telt mee.
+// veegProfielenLocked haalt verlopen profielen van de schijf, telt de rest
+// opnieuw en onthoudt de oudste onbevestigde profielen als kandidaat om plaats
+// te maken; een bestand dat niet te lezen is, blijft staan en telt mee.
 func (s *server) veegProfielenLocked() {
 	now := s.cfg.now()
 	s.profielVeeg = now
@@ -462,6 +478,7 @@ func (s *server) veegProfielenLocked() {
 		return
 	}
 	n := 0
+	var kandidaten []ruimteKandidaat
 	for _, e := range entries {
 		id, isJSON := strings.CutSuffix(e.Name(), ".json")
 		if !isJSON || e.IsDir() {
@@ -469,17 +486,81 @@ func (s *server) veegProfielenLocked() {
 		}
 		pf, exists, err := s.loadStored(id)
 		if err == nil && exists && !profielLeeft(pf, now) && os.Remove(s.profilePath(id)) == nil {
+			if pf.Onbevestigd {
+				s.m.onbevestigdVerlopen.Add(1)
+			}
 			continue
+		}
+		if err == nil && exists && pf.Onbevestigd {
+			kandidaten = append(kandidaten, ruimteKandidaat{id, pf.Updated})
 		}
 		n++
 	}
 	s.accounts = n
+	sort.Slice(kandidaten, func(i, j int) bool { return kandidaten[i].updated < kandidaten[j].updated })
+	if len(kandidaten) > ruimteKandidaten {
+		kandidaten = kandidaten[:ruimteKandidaten]
+	}
+	s.ruimte = kandidaten
+}
+
+type ruimteKandidaat struct {
+	id      string
+	updated int64
+}
+
+// maakRuimteLocked geeft een plek vrij in een volle tabel: eerst wat verlopen
+// is, dan het onbevestigde profiel dat het langst geleden schreef; een
+// bevestigd profiel blijft altijd staan. De kandidaten komen van een veeg over
+// de map, en een veeg die niets vond, wacht ruimteZoekPauze, zodat een
+// spuiter de map niet bij elk verzoek laat doorlopen.
+func (s *server) maakRuimteLocked() bool {
+	now := s.cfg.now()
+	for {
+		for len(s.ruimte) > 0 {
+			k := s.ruimte[0]
+			s.ruimte = s.ruimte[1:]
+			pf, exists, err := s.loadStored(k.id)
+			if err != nil || !exists || !pf.Onbevestigd || pf.Updated != k.updated {
+				continue
+			}
+			if os.Remove(s.profilePath(k.id)) != nil {
+				continue
+			}
+			s.accounts--
+			if profielLeeft(pf, now) {
+				s.m.plaats.plus("accounts")
+			} else {
+				s.m.onbevestigdVerlopen.Add(1)
+			}
+			return true
+		}
+		if s.accounts < s.cfg.maxAccounts {
+			return true
+		}
+		if !s.ruimteGezocht.IsZero() && now.Sub(s.ruimteGezocht) < ruimteZoekPauze {
+			return false
+		}
+		s.ruimteGezocht = now
+		// de dagelijkse veeg houdt zijn eigen tijd
+		veeg := s.profielVeeg
+		s.veegProfielenLocked()
+		s.profielVeeg = veeg
+		if s.accounts < s.cfg.maxAccounts {
+			return true
+		}
+		if len(s.ruimte) == 0 {
+			return false
+		}
+	}
 }
 
 type profileFile struct {
 	SecretHash string `json:"secret_hash"`
 	Blob       string `json:"blob"`
 	Updated    int64  `json:"updated"`
+	// ontbreekt in een bestand van voor de bevestiging: dat telt als bevestigd
+	Onbevestigd bool `json:"onbevestigd,omitempty"`
 }
 
 // bearerHash haalt het accountSecret uit de Authorization-header en hasht
@@ -623,7 +704,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	// begrensd: anders schrijft een spuiter met verzonnen ids de schijf
 	// vol. Zelfde antwoord als elk ander falen, dus geen vol-orakel; dat
 	// het echt vol raakt ziet de monitoring op de homelab, niet de klant.
-	if !exists && !verlopen && s.accounts >= s.cfg.maxAccounts {
+	if !exists && !verlopen && s.accounts >= s.cfg.maxAccounts && !s.maakRuimteLocked() {
 		s.m.vol.plus("accounts")
 		notFound(w)
 		return
@@ -639,6 +720,8 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 		SecretHash: hash,
 		Blob:       base64.StdEncoding.EncodeToString(body),
 		Updated:    s.cfg.now().Unix(),
+		// een tweede schrijven met het juiste secret bevestigt
+		Onbevestigd: !exists,
 	}
 	if err := s.writeFileAtomic(s.profilePath(id), out); err != nil {
 		log.Printf("profiel schrijven: %v", zonderPad(err))
@@ -697,6 +780,7 @@ func (s *server) handleToegang(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256([]byte(nieuw))
 	pf.SecretHash = hex.EncodeToString(sum[:])
 	pf.Updated = s.cfg.now().Unix()
+	pf.Onbevestigd = false
 	if err := s.writeFileAtomic(s.profilePath(id), pf); err != nil {
 		log.Printf("profiel schrijven: %v", zonderPad(err))
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)

@@ -394,6 +394,10 @@ func TestProfielAccountsBegrensd(t *testing.T) {
 		if w.Code != 204 {
 			t.Fatalf("aanmaken %s: status %d", id, w.Code)
 		}
+		// een tweede schrijven bevestigt: alleen bevestigde profielen houden een nieuw id tegen
+		if w := do(t, s, "PUT", "/v1/profile/"+id, testSecret, []byte("blob")); w.Code != 204 {
+			t.Fatalf("bevestigen %s: status %d", id, w.Code)
+		}
 	}
 	// vol geeft hetzelfde 404 als elk ander falen: geen vol-orakel
 	w := do(t, s, "PUT", "/v1/profile/d1b2c3d4e5f6a7b8", testSecret, []byte("blob"))
@@ -442,9 +446,15 @@ func TestProfielVerlooptNaEenJaarZonderSchrijven(t *testing.T) {
 	if w := do(t, s, "PUT", "/v1/profile/"+oud, testSecret, []byte("oud-blob")); w.Code != 204 {
 		t.Fatalf("aanmaken: status %d", w.Code)
 	}
+	if w := do(t, s, "PUT", "/v1/profile/"+oud, testSecret, []byte("oud-blob")); w.Code != 204 {
+		t.Fatalf("bevestigen: status %d", w.Code)
+	}
 	klok.advance(200 * 24 * time.Hour)
 	if w := do(t, s, "PUT", "/v1/profile/"+vers, testSecret, []byte("vers-blob")); w.Code != 204 {
 		t.Fatalf("tweede aanmaken: status %d", w.Code)
+	}
+	if w := do(t, s, "PUT", "/v1/profile/"+vers, testSecret, []byte("vers-blob")); w.Code != 204 {
+		t.Fatalf("tweede bevestigen: status %d", w.Code)
 	}
 
 	// lezen houdt een profiel niet in leven: alleen schrijven telt
@@ -527,6 +537,8 @@ func TestProfielVerlopenTussenTweeKeerOpruimen(t *testing.T) {
 		t.Helper()
 		if w := do(t, s, "PUT", "/v1/profile/"+id, secret, []byte("blob")); w.Code != wil {
 			t.Errorf("%s: status %d, wil %d", wat, w.Code, wil)
+		} else if wil == 204 {
+			do(t, s, "PUT", "/v1/profile/"+id, secret, []byte("blob")) // bevestigt
 		}
 	}
 	put(a, testSecret, "a aanmaken", 204)
@@ -585,6 +597,9 @@ func TestProfielKrijgtEenAndereSleutel(t *testing.T) {
 	pad := "/v1/profile/" + id + "/toegang"
 	if w := do(t, s, "PUT", "/v1/profile/"+id, testSecret, []byte("blob")); w.Code != 204 {
 		t.Fatalf("aanmaken: status %d", w.Code)
+	}
+	if w := do(t, s, "PUT", "/v1/profile/"+id, testSecret, []byte("blob")); w.Code != 204 {
+		t.Fatalf("bevestigen: status %d", w.Code)
 	}
 	nogOud := func(wat string) {
 		t.Helper()

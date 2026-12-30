@@ -47,6 +47,7 @@ type metrics struct {
 	druk                     teller
 	opslag                   teller
 	origin                   atomic.Int64
+	onbevestigdVerlopen      atomic.Int64
 	mu                       sync.Mutex
 	verzoeken                map[[2]string]int64
 }
@@ -60,7 +61,7 @@ func newMetrics() *metrics {
 		start: time.Now(),
 		rev:   rev, aangepast: aangepast, goversie: goversie,
 		vol:       nieuweTeller("accounts", "buses", "links", "potjes", "rooms", "websockets"),
-		plaats:    nieuweTeller("pending", "potjes", "rooms"),
+		plaats:    nieuweTeller("accounts", "pending", "potjes", "rooms"),
 		quota:     nieuweTeller("accounts", "buses", "halves", "links", "potjes", "rooms", "websockets"),
 		druk:      nieuweTeller("bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"),
 		opslag:    nieuweTeller("read", "write", "handover-read"),
@@ -234,6 +235,8 @@ func (s *server) verzamel() []familie {
 	voeg("schaakheld_full_total", "Verzoeken die een volle tabel weigerde.", "counter", uitTeller(m.vol, "table")...)
 	voeg("schaakheld_quota_refused_total", "Verzoeken die een adres over zijn grens weigerde, per soort.", "counter", uitTeller(m.quota, "kind")...)
 	voeg("schaakheld_evictions_total", "Entries weggegooid om plaats te maken.", "counter", uitTeller(m.plaats, "table")...)
+	voeg("schaakheld_profiles_expired_unconfirmed_total", "Profielen die onbevestigd verliepen.", "counter",
+		monster{"", getal(m.onbevestigdVerlopen.Load())})
 	voeg("schaakheld_busy_total", "Verzoeken die na het wachten op een plek 429 kregen.", "counter", uitTeller(m.druk, "queue")...)
 
 	var vz []monster
