@@ -92,7 +92,8 @@ de zojuist gebouwde commit melden en dat elke bewaarde naam die naar de machine
 wijst op `https://NAAM/healthz` `ok` zegt, met een gecontroleerd certificaat en
 vastgepind op het adres van de machine. Voor `schaakheld.app` controleert hij
 in plaats daarvan dat `/` en `/privacy.html` byte voor byte de `privacy.html`
-van de commit zijn, als html in utf-8, en dat `/healthz` er 404 is.
+van de commit zijn, als html in utf-8, en dat `/healthz`, `/v1/room` en
+`/metrics` er 404 zijn.
 
 Breek een uitrol niet af. Gebeurt het toch (Ctrl-C), dan loopt het werk op de
 machine door en zet het bij een nieuwe binary die niet start de vorige terug,

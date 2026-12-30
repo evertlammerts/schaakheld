@@ -99,8 +99,10 @@ for naam in $HIERNAMEN; do
         [ "$soort" = "text/html; charset=utf-8" ] || { echo "https://$naam$pad is $soort, geen html in utf-8" >&2; exit 1; }
         cmp -s "$TMP/pagina" "$BRON/privacy.html" || { echo "https://$naam$pad is niet de privacy.html van $REVISIE" >&2; exit 1; }
       done
-      code=$(curl -sS --resolve "$naam:443:$HOST" -o /dev/null -w '%{http_code}' "https://$naam/healthz")
-      [ "$code" = 404 ] || { echo "https://$naam/healthz geeft $code, geen 404" >&2; exit 1; }
+      for pad in /healthz /v1/room /metrics; do
+        code=$(curl -sS --resolve "$naam:443:$HOST" -o /dev/null -w '%{http_code}' "https://$naam$pad")
+        [ "$code" = 404 ] || { echo "https://$naam$pad geeft $code, geen 404" >&2; exit 1; }
+      done
       echo "https://$naam/: de privacypagina van deze commit, en de API is er niet" ;;
     *)
       [ "$(curl -fsS --resolve "$naam:443:$HOST" "https://$naam/healthz")" = ok ] || { echo "https://$naam/healthz antwoordt niet ok" >&2; exit 1; }
