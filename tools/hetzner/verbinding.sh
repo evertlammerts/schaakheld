@@ -30,7 +30,9 @@ verbinding_opruimen() {
 # shellcheck disable=SC2086
 ssh_() {
   ssh -4 -p "$POORT" -o BatchMode=yes -o ConnectTimeout=10 -o SetEnv=LC_ALL=C \
-    -o StrictHostKeyChecking=yes ${KENNIS:+-o "UserKnownHostsFile=$KENNIS" -o GlobalKnownHostsFile=/dev/null} \
+    -o StrictHostKeyChecking=yes \
+    -o ForwardAgent=no -o ForwardX11=no -o ClearAllForwardings=yes -o PermitLocalCommand=no \
+    ${KENNIS:+-o "UserKnownHostsFile=$KENNIS" -o GlobalKnownHostsFile=/dev/null} \
     ${SCHAAK_SSH_OPTIES:-} "$GEBRUIKER@$HOST" "$@"
 }
 

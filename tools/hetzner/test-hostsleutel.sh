@@ -52,7 +52,7 @@ hostsleutel_gebruikersdata "$GEHEIM" "$HIER" > "$T/data.sh"
 sh -n "$T/data.sh" || fout "de gebruikersdata is geen geldig script"
 gelijk "eerste regel" "$(sed -n 1p "$T/data.sh")" "#!/bin/sh"
 gelijk "geheim" "$(sed -n 2p "$T/data.sh")" "SCHAAK_GEHEIM=$GEHEIM"
-[ "$(grep -n '^hostsleutel_schrijf()' "$T/data.sh" | cut -d: -f1)" -lt "$(grep -n '^  hostsleutel_schrijf ' "$T/data.sh" | cut -d: -f1)" ] || fout "de functie staat na het blok dat hem gebruikt"
+[ "$(grep -n '^hostsleutel_eerste_start()' "$T/data.sh" | cut -d: -f1)" -lt "$(grep -n '^\[ -z .*hostsleutel_eerste_start ' "$T/data.sh" | cut -d: -f1)" ] || fout "de functie staat na het blok dat hem gebruikt"
 ! grep -q "$GEHEIM" "$HIER/eerste-start.sh" || fout "het geheim staat in eerste-start.sh"
 
 # verbinding.sh: aanroepen met ssh als stub, in een eigen kopie van de map.
@@ -88,11 +88,118 @@ env PATH="$T/bin:$PATH" SSH_LOG="$T/ssh.log" HIER="$T/kit" SCHAAK_DOEL=evert@192
 grep -qF StrictHostKeyChecking=yes "$T/ssh.log" || fout "SCHAAK_DOEL zonder strikte controle"
 ! grep -q UserKnownHostsFile "$T/ssh.log" || fout "SCHAAK_DOEL gebruikt niet de known_hosts van de gebruiker"
 
-# Alleen de wachtlus van maak.sh mag een sleutel zonder controle aannemen.
-for f in "$HIER"/*.sh; do
-  case "$f" in */maak.sh|*/test-hostsleutel.sh) continue ;; esac
-  ! grep -q accept-new "$f" || fout "$f gebruikt accept-new"
+# ssh_ zet elke doorgifte uit.
+for optie in ForwardAgent=no ForwardX11=no ClearAllForwardings=yes PermitLocalCommand=no; do
+  grep -qxF -- "$optie" "$T/ssh.log" || fout "ssh_ gaf $optie niet mee"
 done
+
+# Het blok van de eerste start, op tijdelijke paden.
+( SCHAAK_GEHEIM=$GEHEIM; hostsleutel_eerste_start "$T/b.pub" "$T/b.hmac" ) || fout "eerste start faalde met een goede sleutel"
+gelijk "eerste start schrijft" "$(cat "$T/b.hmac")" "$(hostsleutel_hmac "$GEHEIM" < "$T/b.pub")"
+( SCHAAK_GEHEIM=$GEHEIM; hostsleutel_eerste_start "$T/r.pub" "$T/r.hmac" ) 2> "$T/eerste.err" && fout "eerste start slaagde met een rsa-sleutel"
+[ ! -e "$T/r.hmac" ] || fout "eerste start schreef een bewijs voor een rsa-sleutel"
+[ -s "$T/eerste.err" ] || fout "eerste start meldde niets op de standaardfout"
+( unset SCHAAK_GEHEIM; hostsleutel_eerste_start "$T/b.pub" "$T/c.hmac" ) || fout "zonder geheim moet de eerste start niets doen"
+[ ! -e "$T/c.hmac" ] || fout "zonder geheim kwam er toch een bewijs"
+# Een mislukking mag de rest van een script onder set -eu niet stoppen.
+sh -c 'set -eu; . "$1"; SCHAAK_GEHEIM=x; [ -z "${SCHAAK_GEHEIM:-}" ] || hostsleutel_eerste_start "$2" "$3" || true; echo door' sh "$HIER/hostsleutel-hmac.sh" "$T/r.pub" "$T/r2.hmac" 2>/dev/null | grep -qx door || fout "de eerste start stopte het script"
+grep -qF 'hostsleutel_eerste_start /etc/ssh/ssh_host_ed25519_key.pub /root/schaak-hostsleutel.hmac' "$HIER/eerste-start.sh" || fout "eerste-start.sh roept het blok niet met de echte paden aan"
+
+# hostsleutel_bevestig met een ssh-stub die een known_hosts-regel schrijft en
+# een bewijs geeft. BEWIJZEN: een regel per poging, "-" betekent dat ssh faalt.
+cat > "$T/bin/ssh" <<'STUB'
+#!/bin/sh
+n=$(cat "$TELLER" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > "$TELLER"
+printf '%s\n' "$@" > "$SSH_LOG"
+bewijs=$(sed -n "${n}p" "$BEWIJZEN")
+[ "$bewijs" != "-" ] || exit 255
+for a in "$@"; do
+  case "$a" in UserKnownHostsFile=*) kh=${a#UserKnownHostsFile=} ;; esac
+done
+printf '203.0.113.7 %s\n' "$SLEUTEL_REGEL" >> "$kh"
+[ "$bewijs" = "LEEG" ] || printf '%s\n' "$bewijs"
+STUB
+chmod +x "$T/bin/ssh"
+SLEUTEL_REGEL=$(awk '{print $1, $2}' "$T/b.pub")
+GOED=$(printf '%s\n' "$SLEUTEL_REGEL" | hostsleutel_hmac "$GEHEIM")
+FOUT=$(printf '%s\n' "$SLEUTEL_REGEL" | hostsleutel_hmac "$ANDER")
+bevestig() {
+  # $1: de bewijzen, een per regel
+  rm -rf "$T/map"; mkdir "$T/map"; rm -f "$T/teller"
+  printf '%s\n' "$1" > "$T/bewijzen"
+  env PATH="$T/bin:$PATH" SSH_LOG="$T/ssh.log" TELLER="$T/teller" BEWIJZEN="$T/bewijzen" SLEUTEL_REGEL="$SLEUTEL_REGEL" \
+    HOSTSLEUTEL_WACHT=0 HOSTSLEUTEL_POGINGEN="${2:-4}" sh -c '. "$1/hostsleutel-hmac.sh"; hostsleutel_bevestig 203.0.113.7 "$2" "$3"' sh "$HIER" "$GEHEIM" "$T/map" > /dev/null 2> "$T/uit"
+}
+bevestig "$GOED" || fout "een goed bewijs werd geweigerd: $(cat "$T/uit")"
+gelijk "hostsleutel na goed bewijs" "$(cat "$T/map/hostsleutel" 2>/dev/null)" "203.0.113.7 $SLEUTEL_REGEL"
+for optie in ForwardAgent=no ForwardX11=no ClearAllForwardings=yes PermitLocalCommand=no StrictHostKeyChecking=accept-new HostKeyAlgorithms=ssh-ed25519; do
+  grep -qxF -- "$optie" "$T/ssh.log" || fout "eerste contact gaf $optie niet mee"
+done
+
+if bevestig "$FOUT
+$FOUT
+$FOUT"; then fout "drie foute bewijzen werden geaccepteerd"; fi
+[ ! -e "$T/map/hostsleutel" ] || fout "hostsleutel geschreven na drie foute bewijzen"
+grep -q "tussen" "$T/uit" || fout "geen melding over iemand ertussen"
+gelijk "pogingen bij een fout bewijs" "$(cat "$T/teller")" 3
+
+bevestig "$FOUT
+$FOUT
+$GOED" || fout "een goed bewijs op de derde poging werd geweigerd: $(cat "$T/uit")"
+[ -s "$T/map/hostsleutel" ] || fout "geen hostsleutel na een goed bewijs op de derde poging"
+
+if bevestig "LEEG
+LEEG
+LEEG"; then fout "een leeg bewijs werd geaccepteerd"; fi
+[ ! -e "$T/map/hostsleutel" ] || fout "hostsleutel geschreven bij een leeg bewijs"
+
+# openssl faalt lokaal: een leeg bewijs mag niet gelijk zijn aan een lege lokale HMAC.
+mkdir "$T/stuk"
+printf '#!/bin/sh\nexit 1\n' > "$T/stuk/openssl"; chmod +x "$T/stuk/openssl"
+PATH="$T/stuk:$PATH"
+if bevestig "LEEG
+LEEG
+LEEG"; then fout "een leeg bewijs met falende openssl werd geaccepteerd"; fi
+[ ! -e "$T/map/hostsleutel" ] || fout "hostsleutel geschreven bij falende openssl"
+if bevestig "$GOED
+$GOED
+$GOED"; then fout "een bewijs werd geaccepteerd terwijl openssl lokaal faalt"; fi
+PATH=${PATH#"$T/stuk:"}
+
+# Zonder bewijs: de poging gaat door tot de grens, en de melding noemt hem.
+if bevestig "-
+-
+-
+-" 3; then fout "geen bewijs werd geaccepteerd"; fi
+grep -q "na 3 pogingen" "$T/uit" || fout "de melding noemt de grens niet: $(cat "$T/uit")"
+bevestig "-
+-
+$GOED" 5 || fout "een bewijs na twee mislukte verbindingen werd geweigerd"
+
+# Hoofdletters tellen niet als bewijs.
+HOOG=$(printf '%s' "$GOED" | tr a-f A-F)
+if bevestig "$HOOG
+$HOOG
+$HOOG"; then fout "een bewijs met hoofdletters werd geaccepteerd"; fi
+
+# Elke ssh, scp en rsync van de kit gaat door ssh_ of is streng; alleen het
+# eerste contact in hostsleutel-hmac.sh neemt een sleutel aan.
+for f in "$HIER"/*.sh; do
+  case "$f" in */test-hostsleutel.sh) continue ;; esac
+  ! grep -q 'StrictHostKeyChecking=no' "$f" || fout "$f zet de controle uit"
+  sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' "$f" | grep -vE '^[[:space:]]*#' \
+    | grep -E '(^|[|;&({`]|\$\()[[:space:]]*(ssh|scp|rsync)[[:space:]]' > "$T/aanroepen" || true
+  while IFS= read -r regel; do
+    case "$regel" in
+      *StrictHostKeyChecking=yes*) ;;
+      *StrictHostKeyChecking=accept-new*) case "$f" in */hostsleutel-hmac.sh) ;; *) fout "$f neemt een sleutel aan: $regel" ;; esac ;;
+      *) fout "$f: ssh zonder strenge controle: $regel" ;;
+    esac
+  done < "$T/aanroepen"
+done
+gelijk "accept-new in het eerste contact" "$(grep -c 'StrictHostKeyChecking=accept-new' "$HIER/hostsleutel-hmac.sh")" "1"
 
 [ "$FOUTEN" = 0 ] || exit 1
 echo "hostsleutel-tests ok"

@@ -20,7 +20,7 @@ KOPIE=$(mktemp)
 OP_MACHINE=""
 BRON_MAP_TMP=""
 # shellcheck disable=SC2086,SC2029
-bron_ssh() { ssh ${SCHAAK_BRON_OPTIES:-} "$BRON" "$@"; }
+bron_ssh() { ssh -o StrictHostKeyChecking=yes ${SCHAAK_BRON_OPTIES:-} "$BRON" "$@"; }
 opruimen_data() {
   rm -f "$KOPIE"
   [ -z "$BRON_MAP_TMP" ] || bron_ssh "rm -rf $BRON_MAP_TMP" >/dev/null 2>&1 || true
@@ -38,7 +38,7 @@ trap opruimen_data EXIT
 # dit script het nooit ziet. Daarna haalt een gewone ssh het bestand op.
 BRON_MAP_TMP=$(bron_ssh 'mktemp -d /tmp/schaak-data.XXXXXX')
 # shellcheck disable=SC2086,SC2029
-ssh -t ${SCHAAK_BRON_OPTIES:-} "$BRON" "sudo sh -c 'tar -C $BRON_MAP -cf $BRON_MAP_TMP/data.tar . && chown \$SUDO_UID:\$SUDO_GID $BRON_MAP_TMP/data.tar'"
+ssh -t -o StrictHostKeyChecking=yes ${SCHAAK_BRON_OPTIES:-} "$BRON" "sudo sh -c 'tar -C $BRON_MAP -cf $BRON_MAP_TMP/data.tar . && chown \$SUDO_UID:\$SUDO_GID $BRON_MAP_TMP/data.tar'"
 # shellcheck disable=SC2029
 bron_ssh "cat $BRON_MAP_TMP/data.tar" > "$KOPIE"
 tar -tf "$KOPIE" >/dev/null

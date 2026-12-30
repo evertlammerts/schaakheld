@@ -17,14 +17,20 @@ bestand of de regel voor het adres, dan stopt het. Met `SCHAAK_DOEL` geldt de
 `known_hosts` van de gebruiker, ook streng.
 
 `maak.sh` schrijft het bestand alleen voor een server die het zelf maakt. Het
-zet een eenmalig geheim in de gebruikersdata (alleen in het geheugen en in een
-pipe naar `hcloud`); `eerste-start.sh` zet daarmee een HMAC over de ed25519-
+zet een eenmalig geheim in de gebruikersdata (via een pipe naar `hcloud`, niet
+in een bestand); `eerste-start.sh` zet daarmee een HMAC over de ed25519-
 hostsleutel in `/root/schaak-hostsleutel.hmac`, en `maak.sh` leest die over de
 ssh-verbinding en vergelijkt hem met zijn eigen HMAC over de sleutel die ssh
-zag. Wie tussen de Mac en de machine zit kan niet inloggen om de echte HMAC te
-lezen en kent het geheim niet; bij een verschil schrijft `maak.sh` niets. Het
-geheim blijft wel in de cloud-init-bestanden op de machine staan, alleen te
-lezen voor root. De HMAC-functies staan in `hostsleutel-hmac.sh` en worden door
+zag, beide 64 kleine hex tekens. Wie tussen de Mac en de machine zit kan niet
+inloggen om de echte HMAC te lezen en kent het geheim niet; een bewijs dat drie
+keer niet klopt stopt `maak.sh` zonder iets te schrijven, en de server blijft
+dan onbeschermd, zodat je hem kunt verwijderen (`hcloud server delete schaak`)
+en `maak.sh` opnieuw draait. Het geheim staat een moment op de opdrachtregel
+van `openssl`, op de Mac en op de machine, en blijft in de kopie van cloud-init
+en in de metadata van Hetzner staan. Dat mag: het is alleen tijdens het eerste
+contact iets waard, voor wie op geen van beide machines zit. De eerste
+verbinding zet elke doorgifte uit (agent, X11, poorten, `PermitLocalCommand`),
+net als `ssh_`. De HMAC-functies staan in `hostsleutel-hmac.sh` en worden door
 beide kanten gebruikt; `test-hostsleutel.sh` test ze en `verbinding.sh`.
 
 Een server die al bestond kan zo'n bewijs niet meer geven. Dan moet

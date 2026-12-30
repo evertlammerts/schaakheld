@@ -9,12 +9,9 @@ APT="apt-get -y -qq -o DPkg::Lock::Timeout=300"
 
 # Alleen in de gebruikersdata van de eerste start, die maak.sh met een
 # eenmalig geheim en hostsleutel-hmac.sh samenstelt: het bewijs dat deze
-# hostsleutel van deze machine is. Een uitrol heeft het geheim niet.
-if [ -n "${SCHAAK_GEHEIM:-}" ]; then
-  [ -s /etc/ssh/ssh_host_ed25519_key.pub ] || ssh-keygen -A
-  hostsleutel_schrijf "$SCHAAK_GEHEIM" /etc/ssh/ssh_host_ed25519_key.pub /root/schaak-hostsleutel.hmac
-  unset SCHAAK_GEHEIM
-fi
+# hostsleutel van deze machine is. Een uitrol heeft het geheim niet; een
+# mislukking hier stopt de rest van de eerste start niet.
+[ -z "${SCHAAK_GEHEIM:-}" ] || hostsleutel_eerste_start /etc/ssh/ssh_host_ed25519_key.pub /root/schaak-hostsleutel.hmac || true
 
 # De uitrol zet eigen versies van configbestanden van nginx, crowdsec en
 # node-exporter. Zonder --force-confold slaat unattended-upgrades een update
