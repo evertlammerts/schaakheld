@@ -10,8 +10,13 @@ set -e
 OUT=$(cd "${1:-$(dirname "$0")}" && pwd)
 cd "$(dirname "$0")"
 n=$(grep -n '</style>' src/head.html | head -1 | cut -d: -f1)
+s=$(grep -n '^<script>$' src/head.html | cut -d: -f1)
+# De hash in het beleid is die van de tekst tussen <script> en </script>, byte voor byte.
+HASHSCRIPT=$({ printf '\n'; tail -n +"$((s + 1))" src/head.html; cat src/engine.js src/koning.js src/trucs.js src/words.js src/qr.js src/jsqr.js; sed '$d' src/tail.html; } | openssl dgst -sha256 -binary | openssl base64 -A)
+POLICY="default-src 'none'; script-src 'sha256-$HASHSCRIPT'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'"
 {
   printf '<!doctype html>\n<html lang="nl">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
+  printf '<meta http-equiv="Content-Security-Policy" content="%s">\n' "$POLICY"
   printf '<link rel="manifest" href="manifest.webmanifest">\n'
   printf '<meta name="theme-color" content="#BCE4F6">\n'
   printf '<meta name="color-scheme" content="light">\n'

@@ -2903,10 +2903,32 @@ for (const [W, H] of KLEIN.concat([[1024, 748]])) {
       }` });
 }
 
+/* [V10] de pagina die dev.sh serveert krijgt zijn eigen script en zijn lokale server in het beleid, en bereikt die server zonder schending */
+GEVALLEN.push({ regels: ['[V10] dev.sh: het beleid van de pagina noemt het eigen script en de lokale server, en de pagina bereikt die server'],
+  code: `
+    const n = '[V10] dev.sh: het beleid van de pagina noemt het eigen script en de lokale server, en de pagina bereikt die server';
+    await vers(390, 844);
+    const nu = await page.evaluate(async () => {
+      const m = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+      const adres = localStorage.getItem('schaakheld-server');
+      let status = 0;
+      try { status = (await fetch(adres + '/healthz')).status; } catch (e) {}
+      return { beleid: m ? m.content : '', adres, status };
+    });
+    const lokaal = 'http://127.0.0.1:' + (${POORT} + 1000);
+    check(n, 'de pagina wijst naar de lokale server (' + nu.adres + ')', nu.adres === lokaal);
+    check(n, 'connect-src noemt de lokale server en de gepubliceerde server blijft staan', nu.beleid.includes('connect-src ' + lokaal.replace('http', 'http') + ' ws://127.0.0.1:' + (${POORT} + 1000)) &&
+      nu.beleid.includes('https://schaak.bottledbits.com'));
+    check(n, 'script-src heeft twee hashes: het ingespoten script en de app', (nu.beleid.match(/script-src ('sha256-[^']+' ?){2}/) || []).length > 0);
+    check(n, 'de lokale server antwoordt op /healthz (' + nu.status + ')', nu.status === 200);
+  ` });
+
 function draai(geval) {
-  const code = 'async page => {' + HELPERS + '\ntry {' + geval.code + '\n} catch (e) { for (const r of ' +
+  /* een melding van de browser over het beleid van de pagina (een geweigerd script, stijl of verbinding) laat elke regel van het geval falen */
+  const code = 'async page => {' + HELPERS + '\nconst beleid = [], luister = m => { const t = m.text(); if (/Content Security Policy|violates the following|Refused to /i.test(t)) beleid.push(t.slice(0, 200)); };' +
+    '\npage.on("console", luister);\ntry {' + geval.code + '\n} catch (e) { for (const r of ' +
     JSON.stringify(geval.regels) + ') check(r, "uitzondering: " + (e && e.message ? e.message.split("\\n")[0] : e), false); }\n' +
-    'return JSON.stringify(fouten); }';
+    'page.off("console", luister);\nif (beleid.length) fouten.__beleid = beleid;\nreturn JSON.stringify(fouten); }';
   const r = pw('--raw', 'run-code', code);
   let uit = null;
   try { uit = JSON.parse(JSON.parse(r.stdout.trim())); } catch (e) { uit = null; }
@@ -2914,6 +2936,7 @@ function draai(geval) {
      een fout van de meting, ook voor een regel die nog niet gebouwd is */
   const fouten = {}, kapot = {};
   for (const regel of geval.regels) {
+    if (uit && uit.__beleid) { kapot[regel] = 'schending van het Content-Security-Policy: ' + uit.__beleid[0]; continue; }
     if (!uit) { kapot[regel] = 'de browser gaf geen antwoord: ' + (r.stderr || r.stdout || '').trim().split('\n')[0]; continue; }
     if (!uit[regel]) { kapot[regel] = 'geen enkele controle gedaan'; continue; }
     fouten[regel] = uit[regel];

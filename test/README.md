@@ -8,6 +8,7 @@
 | flow | `flow-test.js`, `orakel-flow.js`, `orakel-flow-5.js`, `orakel-flow-6.js`, `orakel-versies.js` | jsc, DOM-shim |
 | twee apparaten | `twee-apparaten.js`, `orakel-twee.js`, `orakel-twee-6.js`, `orakel-paar.js` | jsc, DOM-shim, gedeelde nep-server |
 | server | `server/*_test.go`, ook `orakel_test.go` en `potje_test.go` | go |
+| beleid en cache | `csp.mjs`, `sw-test.mjs` | node |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
 | nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh` | nginx en openssl, sh |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
@@ -70,7 +71,12 @@ geladen is.
   blijft staan, en een willekeurige reeks handelingen op vier apparaten.
 - `server/orakel_test.go` en `server/potje_test.go`: de server, met het
   schrijven met een versie, twee schrijvers tegelijk en de schijf.
-- `layout/run.mjs`: alles wat op schermmaten hangt.
+- `csp.mjs`: het Content-Security-Policy in `index.html`: de hash van het ene
+  script, geen ander script, geen handler, en de lijst directieven.
+  `sw-test.mjs`: `sw.js` met een nep-cache: een foutantwoord komt in de cache
+  nooit, een goed antwoord wel.
+- `layout/run.mjs`: alles wat op schermmaten hangt. Elke melding van de
+  browser over het beleid van de pagina laat het geval falen.
 
 ## Het orakel: gedrag dat nog niet gebouwd is
 

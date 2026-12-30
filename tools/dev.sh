@@ -79,17 +79,26 @@ start_app() {
   # no-cache zodat een herladen na ./build.sh altijd de nieuwe build ziet.
   # Elk html-document krijgt vooraan de lokale server als schaakheld-server,
   # zodat ook een browser zonder Playwright-initscript (de iOS-simulator) de
-  # lokale server gebruikt. De Content-Security-Policy is het vangnet: de
+  # lokale server gebruikt. Het beleid in de meta-tag van de pagina krijgt
+  # daarbij de hash van dat ene script en de lokale server erbij, zodat het
+  # gepubliceerde beleid streng blijft. De Content-Security-Policy is het vangnet: de
   # browser zelf weigert elke verbinding (fetch, WebSocket) buiten 127.0.0.1,
   # ook als die instelling ontbreekt of de app hem niet meer leest.
   nohup "$py" -c '
-import os, re, sys, functools, http.server
+import os, re, sys, base64, hashlib, functools, http.server
 port, root = int(sys.argv[1]), sys.argv[2]
 pin = ("<script>try{localStorage.setItem(\"schaakheld-server\","
        "\"http://127.0.0.1:%d\")}catch(e){}</script>" % (port + 1000)).encode()
 csp = ("default-src \x27self\x27 \x27unsafe-inline\x27 data: blob: mediastream:; "
        "connect-src http://127.0.0.1:* ws://127.0.0.1:*; form-action \x27self\x27")
 head = re.compile(rb"<head(\s[^>]*)?>", re.I)
+meta = re.compile(rb"(<meta http-equiv=\"Content-Security-Policy\" content=\")([^\"]*)(\">)")
+pinhash = base64.b64encode(hashlib.sha256(pin[8:-9]).digest())
+local = ("http://127.0.0.1:%d ws://127.0.0.1:%d" % (port + 1000, port + 1000)).encode()
+def beleid(m):
+    b = m.group(2).replace(b"script-src ", b"script-src \x27sha256-" + pinhash + b"\x27 ", 1)
+    b = b.replace(b"connect-src ", b"connect-src " + local + b" ", 1)
+    return m.group(1) + b + m.group(3)
 class H(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map,
                       ".webmanifest": "application/manifest+json"}
@@ -111,7 +120,7 @@ class H(http.server.SimpleHTTPRequestHandler):
         if not m:
             self.send_error(500, "html zonder <head>")
             return
-        body = body[:m.end()] + pin + body[m.end():]
+        body = meta.sub(beleid, body[:m.end()] + pin + body[m.end():], count=1)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

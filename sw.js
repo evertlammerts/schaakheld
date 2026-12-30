@@ -2,7 +2,7 @@
    internet is), cache als vangnet (vliegtuigstand). VERSION wordt door
    build.sh gevuld met een hash van index.html, dus elke release krijgt
    vanzelf een nieuwe cache; een vergeten versie-bump kan niet. */
-const VERSION = 'schaakheld-bbccd0f45ce4';
+const VERSION = 'schaakheld-69ba0ade55fe';
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
   './icon-180.png', './icon-192.png', './icon-512.png', './icon-512-mask.png'];
 
@@ -23,8 +23,11 @@ self.addEventListener('fetch', e => {
   if (new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     fetch(e.request).then(resp => {
-      const copy = resp.clone();
-      caches.open(VERSION).then(c => c.put(e.request, copy)).catch(() => {});
+      /* Een foutantwoord gaat naar de pagina maar nooit in de cache: offline komt dan de laatste goede kopie terug. */
+      if (resp.ok && resp.type !== 'opaque') {
+        const copy = resp.clone();
+        caches.open(VERSION).then(c => c.put(e.request, copy)).catch(() => {});
+      }
       return resp;
     }).catch(() => caches.match(e.request).then(hit =>
       hit || (e.request.mode === 'navigate'

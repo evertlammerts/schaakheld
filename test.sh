@@ -57,6 +57,13 @@ assert w == h and w in (180, 192, 512), 'gekke maat: %dx%d' % (w, h)
 done
 echo "PWA-checks ok"
 
+# Het beleid in index.html (hash van het ene script, geen handlers) en wat
+# sw.js wel en niet bewaart. Zonder node faalt de compatibiliteitspoort
+# hieronder ook, dus hier dezelfde eis.
+command -v node >/dev/null 2>&1 || { echo "FAIL csp: node ontbreekt"; exit 1; }
+node test/csp.mjs || { echo "FAIL csp"; exit 1; }
+node test/sw-test.mjs || { echo "FAIL sw-test"; exit 1; }
+
 # Woordlijst voor koppel- en speelcodes: precies 1024 unieke, gesorteerde
 # woorden van 4-8 kleine letters zonder de telefoonvalkuilen (c, x, y, q,
 # ei/ij, au/ou), en zonder twee woorden die hetzelfde klinken (zelfde
