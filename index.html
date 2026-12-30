@@ -4533,10 +4533,21 @@ function finishLink(acc, remote) {
   syncNow();
 }
 
+/* een apparaat dat al een profiel heeft: naam, XP, een vriend, of een ander apparaat in zijn account; een code die
+   alleen open stond telt niet */
+function eigenProfielNu() {
+  return !!(P.name || P.xp || Object.keys(P.friends || {}).length || anderApparaat());
+}
+
 /* de app zegt eerst wat er gaat gebeuren, pas daarna koppelt hij */
 async function confirmLinkFlow(acc) {
   const remote = await fetchRemoteProfile(acc);
   const naam = remote && remote.lww && remote.lww.name && remote.lww.name.v ? String(remote.lww.name.v) : '';
+  const klaar = () => {
+    finishLink(acc, remote);
+    closeModal();
+    showToast('Gekoppeld! ✨', true);
+  };
   showModal('<div class="m-emoji">🔑</div><h2>Profiel gevonden!</h2>' +
     '<p>Dit wordt een apparaat van <b>' + (naam ? escHtml(naam) : 'dit profiel') + '</b>.' +
     (P.name || P.xp ? '<br>De voortgang die al op dit apparaat staat komt erbij.' : '') +
@@ -4544,14 +4555,29 @@ async function confirmLinkFlow(acc) {
     '<div class="m-btns"><button class="btn sun" id="linkYes">Ja, koppel! 🔑</button>' +
     '<button class="btn plain" id="linkNo">Nee</button></div>', () => {
       $('linkYes').addEventListener('click', () => {
-        finishLink(acc, remote);
+        if (!eigenProfielNu()) { klaar(); return; }
         closeModal();
-        showToast('Gekoppeld! ✨', true);
+        vraagEigenProfiel(klaar);
       });
       $('linkNo').addEventListener('click', () => {
         closeModal();
         if (!P.name && !ACC) askWelcome();
       });
+    });
+}
+
+/* wie koppelt, krijgt naam, voortgang en vrienden van dit kind te zien: dat vraagt een eigen keuze, met het veilige antwoord als grote knop */
+function vraagEigenProfiel(klaar) {
+  showModal('<div class="m-emoji">✋</div><h2>Even checken!</h2>' +
+    '<p>Dit apparaat heeft al een profiel' + (P.name ? ': <b>' + escHtml(P.name) + '</b>' : '') + '. ' +
+    'Koppel je, dan ziet het andere apparaat je naam, je voortgang en je vrienden. ' +
+    'Het kan je vrienden ook uitnodigen onder jouw naam.' +
+    (anderApparaat() ? '<br>Dit apparaat deelt dan niet meer met je andere apparaten.' : '') +
+    '<br>Doe dit alleen als dat apparaat van jou is, of van je ouders.</p>' +
+    '<div class="m-btns"><button class="btn leaf" id="linkNiet">Nee, niet koppelen</button>' +
+    '<button class="btn plain small" id="linkMijn">Ja, het is van mij</button></div>', () => {
+      $('linkNiet').addEventListener('click', closeModal);
+      $('linkMijn').addEventListener('click', klaar);
     });
 }
 
@@ -4577,12 +4603,24 @@ function checkLinkFragment() {
   if (h.indexOf('#' + LINK_PREFIX) !== 0) return false;
   const rest = h.slice(('#' + LINK_PREFIX).length);
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  if (eigenProfielNu()) { legUitLinkVanBuiten(); return true; }
   return handleLinkString(rest);
+}
+
+/* een link van buiten de app koppelt nooit een apparaat dat al een profiel heeft: wie hem opent, hoeft het kind niet te zijn */
+function legUitLinkVanBuiten() {
+  showModal('<div class="m-emoji">🔑</div><h2>Dit apparaat heeft al een profiel</h2>' +
+    '<p>Deze link koppelt dus niets. Wil je toch koppelen? Tik op ⚙️ en dan op 📲 Koppel met een code.</p>' +
+    '<div class="m-btns"><button class="btn sun" id="linkBegrepen">Oké</button></div>', () => {
+      $('linkBegrepen').addEventListener('click', closeModal);
+    });
 }
 
 /* woordroute: kiezer met suggesties uit de (publieke) lijst; dat kost
    geen entropie en voorkomt typefouten */
-function linkEntryFlow() {
+let koppelUitInstellingen = false;
+function linkEntryFlow(uitInstellingen) {
+  koppelUitInstellingen = uitInstellingen === true;
   showModal('<div class="m-emoji">🔑</div><h2>Profiel ophalen</h2>' +
     '<p class="bij-typen-weg">Vraag op het andere apparaat een koppelcode: tik daar op ⚙️ bovenaan, dan op Speel op een ander apparaat.</p>' +
     '<div id="wordChips" class="w-chips"></div>' + woordVeld('wordInp', 'typ de vier woorden') + '<div id="wordSugg" class="w-suggs"></div>' +
@@ -4606,7 +4644,8 @@ function linkEntryFlow() {
       });
       $('linkTerug').addEventListener('click', () => {
         closeModal();
-        if (!P.name && !ACC) askWelcome();
+        if (koppelUitInstellingen) openSettings();
+        else if (!P.name && !ACC) askWelcome();
       });
     });
 }
@@ -7722,7 +7761,7 @@ function openScanner(kind) {
   const prefix = kind === 'play' ? PLAY_PREFIX : LINK_PREFIX;
   const ander = kind === 'play' ? LINK_PREFIX : PLAY_PREFIX;
   const titel = kind === 'play' ? 'Scan de speel-QR 🤝' : 'Scan de koppel-QR 🔑';
-  const terug = kind === 'play' ? () => showHomeTab('vrienden') : linkEntryFlow;
+  const terug = kind === 'play' ? () => showHomeTab('vrienden') : () => linkEntryFlow(koppelUitInstellingen);
   const gum = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
     ? navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices) : null;
   showModal('<div class="m-emoji">📷</div><h2>' + titel + '</h2>' +
@@ -13190,6 +13229,7 @@ function openSettings() {
     schakelRij('tglGuard', '🛡️ Blunder-alarm in een potje') +
     schakelRij('tglPredict', '🔮 Voorspellen in een potje') +
     rij('setLink', '🔑 Speel op een ander apparaat', '<span class="set-pijl">›</span>') +
+    rij('setKoppel', '📲 Koppel met een code', '<span class="set-pijl">›</span>') +
     '</div><div class="danger-zone"><button class="btn plain" id="setReset">Alles wissen</button></div>', () => {
       const schakel = () => SCHAKELS.forEach(([id, f]) => {
         $(id + 'Sw').classList.toggle('on', !!P[f]);
@@ -13208,6 +13248,7 @@ function openSettings() {
       naam.addEventListener('keydown', e => { if (e.key === 'Enter') naam.blur(); });
       renderThemes();
       $('setLink').addEventListener('click', () => { closeModal(); linkShareFlow(); });
+      $('setKoppel').addEventListener('click', () => { closeModal(); linkEntryFlow(true); });
       $('setReset').addEventListener('click', () => { closeModal(); confirmReset(); });
     }, true);
 }

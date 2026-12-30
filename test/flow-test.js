@@ -1395,6 +1395,124 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   for (i = 0; i < 20; i++) await null;
   ok('link QR: gekoppeld na bevestiging', P.name === 'Oscar' && P.xp === xpA && !!ACC);
 
+  /* een apparaat met een eigen profiel: een code van een ander neemt het niet over */
+  var restA = urlA.slice(urlA.indexOf('#' + LINK_PREFIX) + 1 + LINK_PREFIX.length);
+  var eigenProfiel = function () {
+    localStorage.removeItem('schaakheld1');
+    clearAcc();
+    loadProfile();
+    setPref('name', 'Mees');
+    bump('xp', 50);
+  };
+  var stand = function () { return JSON.stringify([localStorage.getItem('schaakheld1'), localStorage.getItem('schaakheld-acc'), ACC]); };
+  var verzoeken = [], echteFetch = fetch;
+  fetch = function (u, o) { verzoeken.push(String(u)); return echteFetch(u, o); };
+  var serverA = String.fromCharCode.apply(null, __server.profiles[accA.id].blob);
+  eigenProfiel();
+  var voor = stand();
+  ok('eigen profiel: handleLinkString opent de bevestiging', handleLinkString(restA) === true);
+  for (i = 0; i < 20; i++) await null;
+  ok('eigen profiel: eerst de gewone vraag', __els.modalBox.innerHTML.indexOf('linkYes') >= 0 && __els.modalBox.innerHTML.indexOf('linkNiet') < 0);
+  verzoeken.length = 0;
+  fire(__els.linkYes, 'click');
+  ok('eigen profiel: Ja, koppel! stelt een tweede vraag en koppelt niets',
+    !!__els.linkNiet && !!__els.linkMijn && stand() === voor);
+  ok('eigen profiel: de tweede vraag noemt de naam, wat het andere apparaat ziet en de vrienden',
+    /Mees/.test(__els.modalBox.innerHTML) && /naam/.test(__els.modalBox.innerHTML) &&
+    /voortgang/.test(__els.modalBox.innerHTML) && /vrienden/.test(__els.modalBox.innerHTML));
+  ok('eigen profiel: zonder ander apparaat staat er niets over stoppen met delen',
+    __els.modalBox.innerHTML.indexOf('niet meer met je andere apparaten') < 0);
+  fire(__els.linkNiet, 'click');
+  for (i = 0; i < 20; i++) await null;
+  ok('eigen profiel: Nee, niet koppelen laat alles ongemoeid en sluit het venster',
+    stand() === voor && ACC === null && P.name === 'Mees' && P.xp === 50 && __els.overlay.classList.contains('hidden'));
+  ok('eigen profiel: na Nee ging er geen verzoek naar het andere account', verzoeken.length === 0);
+  ok('eigen profiel: het profiel op de server bleef zoals het was',
+    String.fromCharCode.apply(null, __server.profiles[accA.id].blob) === serverA);
+
+  /* dezelfde vraag, nu Ja: gekoppeld en samengevoegd zoals voorheen */
+  handleLinkString(restA);
+  for (i = 0; i < 20; i++) await null;
+  fire(__els.linkYes, 'click');
+  fire(__els.linkMijn, 'click');
+  for (i = 0; i < 20; i++) await null;
+  ok('eigen profiel: Ja, het is van mij koppelt en voegt samen',
+    !!ACC && ACC.id === accA.id && ACC.overgenomen === true && P.xp >= xpA && !!P.badges.vlam);
+
+  /* een eerder gekoppeld apparaat: de tweede vraag zegt dat het stopt met delen */
+  eigenProfiel();
+  ACC = { id: accB.id, secret: accB.secret, overgenomen: true };
+  handleLinkString(restA);
+  for (i = 0; i < 20; i++) await null;
+  fire(__els.linkYes, 'click');
+  ok('eigen profiel: met een ander apparaat zegt de tweede vraag dat dit apparaat stopt met delen',
+    __els.modalBox.innerHTML.indexOf('niet meer met je andere apparaten') >= 0);
+  fire(__els.linkNiet, 'click');
+
+  /* alleen een naam, alleen XP of alleen een vriend is al een eigen profiel; een leeg apparaat met een account niet */
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  ok('eigen profiel: leeg is niet eigen', eigenProfielNu() === false);
+  ACC = { id: accB.id, secret: accB.secret };
+  ok('eigen profiel: alleen een geopende koppelcode is niet eigen', eigenProfielNu() === false);
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  bump('xp', 1);
+  ok('eigen profiel: alleen XP is eigen', eigenProfielNu() === true);
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  setFriend('vriendje0123456789', { naam: 'Sam' });
+  ok('eigen profiel: alleen een vriend is eigen', eigenProfielNu() === true);
+
+  /* een koppelcode van buiten de app: geen vraag, wel uitleg, en het fragment is weg */
+  eigenProfiel();
+  var voorFragment = stand();
+  location.hash = urlA.slice(urlA.indexOf('#'));
+  verzoeken.length = 0;
+  checkLinkFragment();
+  for (i = 0; i < 20; i++) await null;
+  ok('fragment op eigen profiel: het adres is schoon', location.hash === '');
+  ok('fragment op eigen profiel: geen vraag, geen koppeling, geen verzoek',
+    __els.modalBox.innerHTML.indexOf('linkYes') < 0 && stand() === voorFragment && verzoeken.length === 0);
+  ok('fragment op eigen profiel: de uitleg noemt het profiel en de route',
+    /al een profiel/.test(__els.modalBox.innerHTML) && /Koppel met een code/.test(__els.modalBox.innerHTML) &&
+    !/Speel op een ander apparaat/.test(__els.modalBox.innerHTML));
+  fire(__els.linkBegrepen, 'click');
+  ok('fragment op eigen profiel: Oké sluit de uitleg', __els.overlay.classList.contains('hidden'));
+
+  /* koppelen met een code vanuit de instellingen, op een apparaat met een eigen profiel */
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  await linkShareFlow();
+  var vreemdeWoorden = (__els.modalBox.innerHTML.match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
+  ok('instellingen: testopzet: de vreemde laat vier woorden zien', vreemdeWoorden.length === 4);
+  fire(__els.linkDone, 'click');
+  eigenProfiel();
+  var voorInst = stand();
+  fire(__els.setBtn, 'click');
+  ok('instellingen: de rij Koppel met een code staat onder Speel op een ander apparaat',
+    /id="setLink"[\s\S]*id="setKoppel"[\s\S]*Koppel met een code/.test(__els.modalBox.innerHTML));
+  fire(__els.setKoppel, 'click');
+  ok('instellingen: de rij opent de woordkiezer zonder account of code', !!__els.wordInp && stand() === voorInst);
+  $('wordInp').value = vreemdeWoorden[0].slice(0, 3);
+  fire(__els.wordInp, 'input');
+  vreemdeWoorden.forEach(function (w) { fire(__els.wordSugg, 'click', { target: { dataset: { w: w } } }); });
+  fire(__els.linkGo, 'click');
+  for (i = 0; i < 80; i++) await null;
+  ok('instellingen: een code van een vreemde geeft eerst de gewone vraag', __els.modalBox.innerHTML.indexOf('linkYes') >= 0);
+  fire(__els.linkYes, 'click');
+  ok('instellingen: dan de tweede vraag, en nog niets veranderd', __els.modalBox.innerHTML.indexOf('linkNiet') >= 0 && stand() === voorInst);
+  fire(__els.linkNiet, 'click');
+  for (i = 0; i < 20; i++) await null;
+  ok('instellingen: Nee, niet koppelen laat ACC en localStorage ongemoeid', stand() === voorInst && ACC === null &&
+    __els.overlay.classList.contains('hidden'));
+  fire(__els.setBtn, 'click');
+  fire(__els.setKoppel, 'click');
+  fire(__els.linkTerug, 'click');
+  ok('instellingen: Terug uit de woordkiezer brengt de instellingen terug', !!__els.setKoppel && __els.modalBox.innerHTML.indexOf('Instellingen') >= 0);
+  closeModal();
+
+  fetch = echteFetch;
+  localStorage.removeItem('schaakheld1');
+  clearAcc();
+  loadProfile();
+
   /* de woordkiezer: suggesties uit de lijst, vier woorden, nette fout */
   localStorage.removeItem('schaakheld1');
   clearAcc();

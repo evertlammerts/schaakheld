@@ -1876,6 +1876,42 @@ for (const [W, H] of [[360, 640], [375, 553]]) {
       check(n, 'de doos en Oké in beeld', binnen(doos, ${W}, ${H}) && binnen(ok, ${W}, ${H}));` });
 }
 
+/* de vragen en de uitleg bij koppelen met een eigen profiel: zin en knoppen in beeld, geen kruisje, de veilige knop is de grote */
+for (const [W, H] of [[360, 640], [375, 553]]) {
+  const n = '[3.5] ' + W + 'x' + H + ': koppelen met een eigen profiel: de tweede vraag en de uitleg staan helemaal in beeld, met de veilige knop groter dan de andere';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H}, ${JSON.stringify(BEZET)});
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => { vraagEigenProfiel(() => {}); });
+      await page.waitForTimeout(300);
+      const doos = await rect('#modalBox'), nee = await rect('#linkNiet'), ja = await rect('#linkMijn');
+      check(n, 'de tweede vraag met beide knoppen in beeld', !!nee && !!ja && binnen(doos, ${W}, ${H}) && binnen(nee, ${W}, ${H}) && binnen(ja, ${W}, ${H}));
+      check(n, 'de veilige knop is groter dan Ja, het is van mij', !!nee && !!ja && nee.bottom - nee.top > ja.bottom - ja.top);
+      await page.evaluate(() => { closeModal(); legUitLinkVanBuiten(); });
+      await page.waitForTimeout(300);
+      const uitleg = await rect('#modalBox'), oke = await rect('#linkBegrepen');
+      check(n, 'de uitleg met Oké in beeld', !!oke && binnen(uitleg, ${W}, ${H}) && binnen(oke, ${W}, ${H}));` });
+}
+
+/* de instellingen met de rij Koppel met een code: het hele venster in beeld, de rijen onder elkaar */
+for (const [W, H] of [[360, 640], [375, 553]]) {
+  const n = '[3.5] ' + W + 'x' + H + ': de instellingen met Koppel met een code: de rij staat onder Speel op een ander apparaat en alles staat in beeld';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H}, ${JSON.stringify(BEZET)});
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => openSettings());
+      await page.waitForTimeout(300);
+      const doos = await rect('#modalBox'), speel = await rect('#setLink'), koppel = await rect('#setKoppel'), wis = await rect('#setReset');
+      check(n, 'de rij Koppel met een code bestaat', !!koppel && !!speel);
+      check(n, 'de rij staat onder Speel op een ander apparaat', !!koppel && !!speel && koppel.top >= speel.bottom - 0.5);
+      await page.evaluate(() => { document.getElementById('setReset').scrollIntoView({ block: 'end' }); });
+      const doos2 = await rect('#modalBox'), koppel2 = await rect('#setKoppel'), wis2 = await rect('#setReset');
+      check(n, 'de doos is niet breder dan het scherm en Alles wissen is te bereiken', !!doos2 && doos2.left >= 0 && doos2.right <= ${W} + 0.5 && !!wis2 && wis2.top >= 0 && wis2.bottom <= ${H} + 0.5);
+      check(n, 'de rij is minstens 44 hoog en niet breder dan het scherm', !!koppel2 && koppel2.bottom - koppel2.top >= 44 && koppel2.left >= 0 && koppel2.right <= ${W} + 0.5);` });
+}
+
 /* het blad: elke rij is minstens 56 hoog, de titel staat boven waar het ding staat, en niets is breder dan het scherm */
 for (const [W, H] of [[360, 640], [375, 553]]) {
   const n = '[6.9] ' + W + 'x' + H + ': het blad Wat nog bezig is heeft per ding een rij van minstens 56 hoog, met de titel boven de plek';

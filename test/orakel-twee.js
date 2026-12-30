@@ -4401,6 +4401,47 @@ async function orakelTwee() {
     check('wit leest dat de ander weg is, niet de regel (' + tekstVan(wit, 'bubble') + ')', /is er nu niet/.test(tekstVan(wit, 'bubble')));
   });
 
+  /* een code van een vreemde mag het profiel van een kind niet overnemen: pas na de tweede vraag koppelt het */
+  const koppelOpEigenProfiel = async function (check, tweedeAntwoord) {
+    const vreemde = maakApparaat(null), kind = maakApparaat('Mees');
+    kind.ev('bump("xp", 40)');
+    kind.ev('setFriend("vriendsam0123456789", { k: "geheimvansamenmees-xxxxxxxxxxxxxxxxxxxx", naam: "Sam", t: 5, weg: false, host: true, since: 1792324800351 })');
+    await vreemde.ev('linkShareFlow()');
+    await wacht();
+    const vier = (vreemde.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
+    check('testopzet: vier woorden', vier.length === 4);
+    vreemde.tik('linkDone');
+    const eigenAcc = kind.get('JSON.stringify(ACC)');
+    kind.ev('linkEntryFlow()');
+    typ(kind, 'wordInp', vier);
+    kind.tik('linkGo');
+    await wacht();
+    kind.tik('linkYes');
+    await wacht();
+    check('testopzet: de tweede vraag staat er', kind.ziet('id="linkNiet"') && kind.ziet('id="linkMijn"'));
+    kind.tik(tweedeAntwoord);
+    await wacht(3000);
+    await vreemde.ev('syncNow()');
+    await wacht(3000);
+    const opServer = await vreemde.ev('fetchRemoteProfile(ACC).then(function (r) { return JSON.stringify(r); })');
+    return { vreemde, kind, eigenAcc, opServer };
+  };
+
+  await regel('[3.5] een code van een vreemde: Nee op de tweede vraag laat het profiel van het kind en dat van de vreemde met rust', async function (check) {
+    const r = await koppelOpEigenProfiel(check, 'linkNiet');
+    check('het kind houdt zijn eigen account', r.kind.get('JSON.stringify(ACC)') === r.eigenAcc);
+    check('het kind houdt naam, XP en vriend', r.kind.get('P.name') === 'Mees' && r.kind.get('P.xp') === 40 && r.kind.get('!!P.friends.vriendsam0123456789'));
+    check('het profiel van de vreemde bevat niets van het kind', !/Mees|Sam/.test(r.opServer) && !/vriendsam/.test(r.opServer));
+    check('de vreemde ziet geen nieuw apparaat', r.vreemde.get('anderApparaat()') === false);
+  });
+
+  await regel('[3.5] een code van een vreemde: Ja, het is van mij op de tweede vraag voegt samen, zodat de vorige test iets onderscheidt', async function (check) {
+    const r = await koppelOpEigenProfiel(check, 'linkMijn');
+    check('het kind zit in het account van de vreemde', r.kind.get('ACC.id') === r.vreemde.get('ACC.id'));
+    check('het profiel van de vreemde bevat nu het kind', /Mees/.test(r.opServer) && /vriendsam/.test(r.opServer));
+    check('de vreemde ziet een nieuw apparaat', r.vreemde.get('anderApparaat()') === true);
+  });
+
   /* zelfde grenzen als de Go-test van 4.10: na 9,5 minuten nog wel, na 10,5 niet meer */
   await regel('[4.10] de nep-server: een koppelcode werkt tien minuten, daarna niet meer', async function (check) {
     const klok = __server.klok;
