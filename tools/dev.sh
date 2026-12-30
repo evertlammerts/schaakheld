@@ -85,25 +85,6 @@ start_app() {
   # schreef. De Content-Security-Policy in de header is het vangnet: de
   # browser zelf weigert elke verbinding (fetch, WebSocket) buiten 127.0.0.1,
   # ook als die instelling ontbreekt of de app hem niet meer leest.
-  nohup "$st/schaakheld-server" -addr "127.0.0.1:$sport" \
-    -origin "http://127.0.0.1:$port" -data "$st/data" \
-    > "$st/server.log" 2>&1 &
-  echo $! > "$st/server.pid"
-  wait_port "$sport" "$st/server.log" "$st/server.pid" || { kill_pid "$st/server.pid"; exit 1; }
-  started_server=1
-}
-
-start_app() {
-  port=$1 dir=$2 st=$(state_dir "$1")
-  ours "$st/app.pid" "$port" && return 0
-  # no-cache zodat een herladen na ./build.sh altijd de nieuwe build ziet.
-  # Elk html-document krijgt vooraan de lokale server als schaakheld-server,
-  # zodat ook een browser zonder Playwright-initscript (de iOS-simulator) de
-  # lokale server gebruikt. Het beleid in de meta-tag van de pagina krijgt
-  # daarbij de hash van dat ene script en de lokale server erbij, zodat het
-  # gepubliceerde beleid streng blijft. De Content-Security-Policy is het vangnet: de
-  # browser zelf weigert elke verbinding (fetch, WebSocket) buiten 127.0.0.1,
-  # ook als die instelling ontbreekt of de app hem niet meer leest.
   nohup "$py" -c '
 import os, re, sys, base64, hashlib, functools, http.server
 port, root = int(sys.argv[1]), sys.argv[2]

@@ -22,14 +22,41 @@ class PaginaTest: XCTestCase {
         }, true);
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
 
+    /* Een record dat niet te lezen is, laat de test falen: dan is niet gemeten of de pagina haar beleid hield. */
+    func beleidVan(_ web: WKWebView) async -> [String] {
+        do {
+            let record = try await web.callAsyncJavaScript("""
+                const t = sessionStorage.getItem('beleidSchendingen');
+                sessionStorage.removeItem('beleidSchendingen');
+                return JSON.parse(t || '[]');
+                """, arguments: [:], in: nil, contentWorld: .page)
+            if let lijst = record as? [String] { return lijst }
+            XCTFail("het record van schendingen is geen lijst: \(String(describing: record))")
+        } catch {
+            XCTFail("het record van schendingen is niet te lezen: \(error)")
+        }
+        return []
+    }
+
+    var beleidGezien: [String] = []
+
+    /* Een test die de pagina verlaat voor about:blank, leest haar record eerst: op about:blank is het er niet. */
+    func naarLeeg() async {
+        if web.url?.absoluteString != "about:blank" { beleidGezien += await beleidVan(web) }
+        web.load(URLRequest(url: URL(string: "about:blank")!))
+        await wacht(tot: "location.href === 'about:blank'")
+    }
+
+    /* De eerste lading van de app staat voor elke test: de herlading hier maakt dat elke test op een geregistreerde lading begint. */
     override func setUp() async throws {
         versScript()
+        if web.url == paginaAdres { web.reload() } else { web.load(URLRequest(url: paginaAdres)) }
+        await wacht(tot: "document.readyState === 'complete' && typeof P === 'object'")
     }
 
     override func tearDown() async throws {
-        let schendingen = (try? await pagina("return JSON.parse(sessionStorage.getItem('beleidSchendingen') || '[]');")) as? [String]
-        XCTAssertEqual(schendingen ?? [], [], "de pagina schond haar eigen beleid")
-        _ = try? await pagina("sessionStorage.removeItem('beleidSchendingen');")
+        beleidGezien += await beleidVan(web)
+        XCTAssertEqual(beleidGezien, [], "de pagina schond haar eigen beleid")
     }
 
     private func klopt(_ voorwaarde: String) async -> Bool {
@@ -57,8 +84,7 @@ class PaginaTest: XCTestCase {
 
     /* buiten de pagina om, zoals iOS het doet, en met geen pagina open */
     func startNadatIOSDeOpslagWiste() async throws {
-        web.load(URLRequest(url: URL(string: "about:blank")!))
-        await wacht(tot: "location.href === 'about:blank'")
+        await naarLeeg()
         await WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeLocalStorage], modifiedSince: .distantPast)
         web.load(URLRequest(url: paginaAdres))
         await wacht(tot: staatEr)
@@ -66,8 +92,7 @@ class PaginaTest: XCTestCase {
 
     /* het script draagt het teken van de telefoon, dus een nieuw teken vraagt een nieuw script */
     func startOpEenNieuweTelefoon(opslagKwamMee: Bool) async throws {
-        web.load(URLRequest(url: URL(string: "about:blank")!))
-        await wacht(tot: "location.href === 'about:blank'")
+        await naarLeeg()
         try FileManager.default.removeItem(at: Kopie.teken)
         versScript()
         if !opslagKwamMee { return try await startNadatIOSDeOpslagWiste() }
@@ -157,11 +182,15 @@ final class AppTests: PaginaTest {
             """
         vers.web.configuration.userContentController.addUserScript(
             WKUserScript(source: kijk, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        vers.web.configuration.userContentController.addUserScript(Self.beleidScript)
         scherm.rootViewController = vers
         defer { scherm.rootViewController = vorige }
         await wacht(tot: "window.eersteHoogte")
         let hoogte = try await pagina("return eersteHoogte;") as? Double
         XCTAssertEqual(hoogte, Double(scherm.bounds.height))
+        await wacht(tot: "document.readyState === 'complete'")
+        let schendingen = await beleidVan(vers.web)
+        XCTAssertEqual(schendingen, [], "de pagina schond haar eigen beleid")
     }
 
     func testScannerToontDeCameraInDePagina() async throws {
@@ -304,8 +333,7 @@ final class AppTests: PaginaTest {
         for kapot in [nil, "", "{\"schaakheld1\":"] {
             try await legeApp()
             _ = try await pagina("setPref('name', 'Mees'); bump('xp', 40);")
-            web.load(URLRequest(url: URL(string: "about:blank")!))
-            await wacht(tot: "location.href === 'about:blank'")
+            await naarLeeg()
             try FileManager.default.removeItem(at: Kopie.bestand)
             if let kapot { try Data(kapot.utf8).write(to: Kopie.bestand) }
             try await startNadatIOSDeOpslagWiste()

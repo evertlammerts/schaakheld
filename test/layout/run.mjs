@@ -2942,7 +2942,7 @@ await page.addInitScript(beleidScript);
 await page.evaluate(() => window.__beleidWis && window.__beleidWis('__beleid')).catch(() => {});
 try {` + geval.code + '\n} catch (e) { for (const r of ' +
     JSON.stringify(geval.regels) + ') check(r, "uitzondering: " + (e && e.message ? e.message.split("\\n")[0] : e), false); }\n' +
-    'const beleid = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__beleid") || "[]")).catch(() => []);\n' +
+    'let beleid = []; try { beleid = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__beleid") || "[]")); } catch (e) { fouten.__lees = String(e && e.message || e).split("\\n")[0]; }\n' +
     'if (beleid.length) fouten.__beleid = beleid;\nreturn JSON.stringify(fouten); }';
   const r = pw('--raw', 'run-code', code);
   let uit = null;
@@ -2951,6 +2951,7 @@ try {` + geval.code + '\n} catch (e) { for (const r of ' +
      een fout van de meting, ook voor een regel die nog niet gebouwd is */
   const fouten = {}, kapot = {};
   for (const regel of geval.regels) {
+    if (uit && uit.__lees) { kapot[regel] = 'het record van schendingen is niet te lezen: ' + uit.__lees; continue; }
     if (uit && uit.__beleid) { kapot[regel] = 'schending van het Content-Security-Policy: ' + uit.__beleid[0]; continue; }
     if (!uit) { kapot[regel] = 'de browser gaf geen antwoord: ' + (r.stderr || r.stdout || '').trim().split('\n')[0]; continue; }
     if (!uit[regel]) { kapot[regel] = 'geen enkele controle gedaan'; continue; }
