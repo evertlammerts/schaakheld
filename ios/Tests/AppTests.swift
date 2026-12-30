@@ -169,49 +169,62 @@ final class AppTests: PaginaTest {
 
     func testCameraAlleenVoorDeEigenPagina() {
         let geen: [WKMediaCaptureType] = [.microphone, .cameraAndMicrophone]
-        XCTAssertEqual(cameraBesluit(schema: "schaakheld", host: "app", soort: .camera), .grant)
+        XCTAssertEqual(cameraBesluit(schema: "schaakheld", host: "app", poort: 0, soort: .camera), .grant)
         for soort in geen {
-            XCTAssertEqual(cameraBesluit(schema: "schaakheld", host: "app", soort: soort), .deny)
+            XCTAssertEqual(cameraBesluit(schema: "schaakheld", host: "app", poort: 0, soort: soort), .deny)
         }
         let vreemd = [("https", "example.com"), ("https", "app"), ("http", "app"), ("schaakheld", "ander"),
                       ("schaakheld", ""), ("", "app"), ("schaakheld", "app.example.com"), ("SCHAAKHELD", "APP"), ("about", "app")]
         for (schema, host) in vreemd {
-            XCTAssertEqual(cameraBesluit(schema: schema, host: host, soort: .camera), .deny, "\(schema)://\(host)")
+            XCTAssertEqual(cameraBesluit(schema: schema, host: host, poort: 0, soort: .camera), .deny, "\(schema)://\(host)")
         }
+        XCTAssertEqual(cameraBesluit(schema: "schaakheld", host: "app", poort: 99, soort: .camera), .deny)
     }
 
     func testNavigatieBesluitKentAlleenDeEigenPagina() {
         let eigen = ["schaakheld://app/", "schaakheld://app/kopie", "about:blank"].map { URL(string: $0)! }
         for adres in eigen {
             for soort in [WKNavigationType.other, .linkActivated, .reload] {
-                XCTAssertEqual(navigatieBesluit(adres: adres, soort: soort), .toestaan, "\(adres) \(soort.rawValue)")
+                XCTAssertEqual(navigatieBesluit(adres: adres, soort: soort, hoofdvenster: true), .toestaan, "\(adres) \(soort.rawValue)")
             }
         }
         let https = URL(string: "https://example.com/")!
-        XCTAssertEqual(navigatieBesluit(adres: https, soort: .linkActivated), .openInSafari(https))
+        XCTAssertEqual(navigatieBesluit(adres: https, soort: .linkActivated, hoofdvenster: true), .openInSafari(https))
+        XCTAssertEqual(navigatieBesluit(adres: https, soort: .linkActivated, hoofdvenster: false), .annuleren)
         for soort in [WKNavigationType.other, .formSubmitted, .reload, .backForward] {
-            XCTAssertEqual(navigatieBesluit(adres: https, soort: soort), .annuleren, "\(soort.rawValue)")
+            XCTAssertEqual(navigatieBesluit(adres: https, soort: soort, hoofdvenster: true), .annuleren, "\(soort.rawValue)")
         }
         let overig = ["http://example.com/", "schaakheld://ander/", "file:///etc/hosts", "javascript:alert(1)",
-                      "about:srcdoc", "data:text/html,x", "mailto:a@b.nl", "tel:123"].map { URL(string: $0)! }
+                      "about:srcdoc", "data:text/html,x", "mailto:a@b.nl", "tel:123",
+                      "schaakheld://app:99/", "schaakheld://kind@app/"].map { URL(string: $0)! }
         for adres in overig {
-            XCTAssertEqual(navigatieBesluit(adres: adres, soort: .linkActivated), .annuleren, "\(adres)")
-            XCTAssertEqual(navigatieBesluit(adres: adres, soort: .other), .annuleren, "\(adres)")
+            XCTAssertEqual(navigatieBesluit(adres: adres, soort: .linkActivated, hoofdvenster: true), .annuleren, "\(adres)")
+            XCTAssertEqual(navigatieBesluit(adres: adres, soort: .other, hoofdvenster: true), .annuleren, "\(adres)")
         }
-        XCTAssertEqual(navigatieBesluit(adres: nil, soort: .linkActivated), .annuleren)
+        XCTAssertEqual(navigatieBesluit(adres: nil, soort: .linkActivated, hoofdvenster: true), .annuleren)
     }
 
+    /* schaakheld://ander/ laadt zonder netwerk: zonder het besluit staat de pagina daarna echt elders */
     func testPaginaBlijftOpEigenAdresBijNavigatieNaarBuiten() async throws {
         try await legeApp()
+        let controller = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).compactMap { $0.rootViewController as? PaginaController }.first!
+        var naarSafari: [URL] = []
+        let vorige = controller.naarSafari
+        controller.naarSafari = { naarSafari.append($0) }
+        defer { controller.naarSafari = vorige }
         _ = try await pagina("window.nietNaarBuiten = true;")
-        for code in ["location.href = 'https://example.com/';",
-                     "window.open('https://example.com/', '_blank');"] {
+        for code in ["location.href = 'schaakheld://ander/';", "location.href = 'schaakheld://app:99/';",
+                     "window.open('schaakheld://ander/', '_blank');"] {
             _ = try await pagina(code)
-            try await Task.sleep(nanoseconds: 1_500_000_000)
-            let adres = try await pagina("return [location.href, !!window.nietNaarBuiten];") as? [Any]
-            XCTAssertEqual(adres?.first as? String, "schaakheld://app/", code)
-            XCTAssertEqual(adres?.last as? Bool, true, code)
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            await wacht(tot: "window.nietNaarBuiten === true && location.href === 'schaakheld://app/'")
         }
+        _ = try await pagina("const a = document.createElement('a'); a.href = 'https://example.com/'; document.body.appendChild(a); a.click(); a.remove();")
+        let eind = Date().addingTimeInterval(5)
+        while naarSafari.isEmpty && Date() < eind { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(naarSafari, [URL(string: "https://example.com/")!])
+        await wacht(tot: "window.nietNaarBuiten === true && location.href === 'schaakheld://app/'")
         XCTAssertEqual(web.url, paginaAdres)
     }
 

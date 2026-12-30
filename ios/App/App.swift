@@ -26,22 +26,27 @@ enum Navigatie: Equatable {
     case openInSafari(URL)
 }
 
-/* De camera is er alleen voor de eigen pagina: een pagina die elders belandt, vraagt hem vergeefs. */
-func cameraBesluit(schema: String, host: String, soort: WKMediaCaptureType) -> WKPermissionDecision {
-    soort == .camera && schema == paginaAdres.scheme && host == paginaAdres.host ? .grant : .deny
+/* Met een poort of een gebruiker erbij is het een andere origin, met een eigen, lege opslag. */
+func eigenPagina(_ adres: URL) -> Bool {
+    adres.scheme == paginaAdres.scheme && adres.host == paginaAdres.host
+        && adres.port == nil && adres.user == nil && adres.password == nil
 }
 
-/* Alleen de eigen pagina (en about:blank, dat de tests gebruiken) mag in de webview; een tik op een https-link gaat naar Safari. */
-func navigatieBesluit(adres: URL?, soort: WKNavigationType) -> Navigatie {
+func cameraBesluit(schema: String, host: String, poort: Int, soort: WKMediaCaptureType) -> WKPermissionDecision {
+    soort == .camera && schema == paginaAdres.scheme && host == paginaAdres.host && poort == 0 ? .grant : .deny
+}
+
+/* De tests laden about:blank. WebKit meldt ook een klik uit een script als linkActivated: Safari opent dan zonder tik, wat alleen een script in de eigen pagina kan. */
+func navigatieBesluit(adres: URL?, soort: WKNavigationType, hoofdvenster: Bool) -> Navigatie {
     guard let adres else { return .annuleren }
-    if adres.scheme == paginaAdres.scheme && adres.host == paginaAdres.host { return .toestaan }
-    if adres.absoluteString == "about:blank" { return .toestaan }
-    if adres.scheme == "https" && soort == .linkActivated { return .openInSafari(adres) }
+    if eigenPagina(adres) || adres.absoluteString == "about:blank" { return .toestaan }
+    if adres.scheme == "https" && soort == .linkActivated && hoofdvenster { return .openInSafari(adres) }
     return .annuleren
 }
 
 final class PaginaController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private(set) var web: WKWebView!
+    var naarSafari: (URL) -> Void = { UIApplication.shared.open($0) }
 
     override func loadView() {
         let instellingen = WKWebViewConfiguration()
@@ -73,25 +78,25 @@ final class PaginaController: UIViewController, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(cameraBesluit(schema: origin.`protocol`, host: origin.host, soort: type))
+        decisionHandler(cameraBesluit(schema: origin.`protocol`, host: origin.host, poort: origin.port, soort: type))
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor actie: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        switch navigatieBesluit(adres: actie.request.url, soort: actie.navigationType) {
+        switch navigatieBesluit(adres: actie.request.url, soort: actie.navigationType,
+                                hoofdvenster: actie.targetFrame?.isMainFrame ?? true) {
         case .toestaan: decisionHandler(.allow)
         case .annuleren: decisionHandler(.cancel)
         case .openInSafari(let adres):
-            UIApplication.shared.open(adres)
+            naarSafari(adres)
             decisionHandler(.cancel)
         }
     }
 
-    /* Een nieuw venster (_blank, window.open) komt er nooit; alleen een https-link gaat naar Safari. */
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for actie: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if case .openInSafari(let adres) = navigatieBesluit(adres: actie.request.url, soort: actie.navigationType) {
-            UIApplication.shared.open(adres)
+        if case .openInSafari(let adres) = navigatieBesluit(adres: actie.request.url, soort: actie.navigationType, hoofdvenster: true) {
+            naarSafari(adres)
         }
         return nil
     }
