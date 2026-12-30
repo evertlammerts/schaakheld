@@ -1,17 +1,26 @@
 [Unit]
 Description=SchaakHeld koppel- en syncserver
-After=network.target
+Requires=schaakheld.socket schaakheld-metrics.socket
+After=network.target schaakheld.socket schaakheld-metrics.socket
 
 [Service]
-ExecStart=/opt/schaakheld/schaakheld-server -addr 127.0.0.1:8484 -data /var/lib/schaakheld -metrics-addr 127.0.0.1:9484
+# Met de sockets van systemd gebruikt de server -addr en -metrics-addr niet;
+# zonder sockets mag hij nooit op elk adres luisteren.
+ExecStart=/opt/schaakheld/schaakheld-server -addr 127.0.0.1:8484 -data /var/lib/schaakheld -metrics-addr 127.0.0.1:9484 -overdracht /run/schaakheld/overdracht.json
+Sockets=schaakheld.socket schaakheld-metrics.socket
 User=schaakheld
 Group=schaakheld
 StateDirectory=schaakheld
+# /run is geheugen: de overdracht (stoeltokens, koppelcodes) komt nooit op de
+# schijf of in de reservekopieen, en alleen een herstart laat hem staan.
+RuntimeDirectory=schaakheld
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
 Restart=on-failure
 RestartSec=5
 
 # Strak dichtgezet, net als op de homelab: het proces praat alleen met nginx
-# op localhost en schrijft alleen in zijn StateDirectory.
+# op localhost en schrijft alleen in zijn StateDirectory en RuntimeDirectory.
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true

@@ -3,13 +3,24 @@
 // [--onveilig] [--met-profiel]. Stopt bij de eerste fout met wat er verwacht
 // werd en wat er kwam. Laat niets blijvends achter, behalve met --met-profiel:
 // dat zet een profiel onder een nieuw willekeurig id en neemt voorgoed een van
-// de 64 plekken.
+// de 2048 plekken.
+//
+// Met --herstart [SECONDEN] (standaard 60) controleert het alleen een herstart:
+// een kamer met beide stoeltjes verbonden, en gezondheidsverzoeken tot elk
+// stoeltje met 1012 dichtging en weer in de kamer zit. De herstart zelf doe je
+// terwijl het loopt.
+import http from 'node:http';
+import https from 'node:https';
 import { randomBytes } from 'node:crypto';
 
 const args = process.argv.slice(2);
+const herstartPlek = args.indexOf('--herstart');
+const herstart = herstartPlek >= 0;
+let seconden = 60;
+if (herstart && /^\d+$/.test(args[herstartPlek + 1] || '')) seconden = Number(args.splice(herstartPlek + 1, 1)[0]);
 const basis = (args.find((a) => !a.startsWith('--')) || '').replace(/\/$/, '');
-if (!basis) {
-  console.error('gebruik: node rook.mjs https://NAAM [--onveilig] [--met-profiel]');
+if (!basis || seconden < 1) {
+  console.error('gebruik: node rook.mjs https://NAAM [--onveilig] [--met-profiel | --herstart [SECONDEN]]');
   process.exit(2);
 }
 if (args.includes('--onveilig')) process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
@@ -31,35 +42,9 @@ const post = (pad, body) =>
     body: JSON.stringify(body),
   });
 
-const gezond = await fetch(basis + '/healthz');
-eis('GET /healthz', 'ok', (await gezond.text()).trim());
-
-for (const [origin, verwacht] of [
-  ['https://evert.lammerts.online', 'https://evert.lammerts.online'],
-  ['schaakheld://app', 'schaakheld://app'],
-  ['https://example.org', null],
-]) {
-  const r = await fetch(basis + '/v1/link', {
-    method: 'OPTIONS',
-    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST' },
-  });
-  eis(`preflight voor ${origin}`, String(verwacht), String(r.headers.get('access-control-allow-origin')));
-}
-
-const code = 'rook-' + hex(6);
-const payload = 'rook-' + hex(8);
-eis('koppelcode registreren', '204', String((await post('/v1/link', { code, payload })).status));
-const eerste = await post('/v1/link/redeem', { code });
-eis('koppelcode inwisselen', '200', String(eerste.status));
-eis('de payload komt terug', payload, (await eerste.json()).payload);
-eis('koppelcode een tweede keer', '404', String((await post('/v1/link/redeem', { code })).status));
-
-const kamerAntwoord = await post('/v1/room', {});
-eis('kamer maken', '200', String(kamerAntwoord.status));
-const kamer = await kamerAntwoord.json();
-
+const welkom = (b) => b.includes('"welkom"');
 const wsUrl = basis.replace(/^http/, 'ws') + '/v1/room/ws';
-function verbind(stoel) {
+function verbind(kamer, stoel) {
   const ws = new WebSocket(wsUrl);
   const berichten = [];
   const wachters = [];
@@ -89,12 +74,163 @@ function verbind(stoel) {
   return { ws, klaar, wacht };
 }
 
-const gastheer = verbind(kamer.seat);
-const gast = verbind(kamer.guest);
-await Promise.all([gastheer.klaar, gast.klaar]).catch((e) => faal('websocket verbinden', 'open', e.message));
-const welkom = (b) => b.includes('"welkom"');
-if (!(await gastheer.wacht(welkom, 5000))) faal('welkom voor de gastheer', 'een welkom', 'niets in 5 s');
-if (!(await gast.wacht(welkom, 5000))) faal('welkom voor de gast', 'een welkom', 'niets in 5 s');
+async function maakKamer() {
+  const antwoord = await post('/v1/room', {});
+  eis('kamer maken', '200', String(antwoord.status));
+  return antwoord.json();
+}
+
+async function verbindBeide(kamer) {
+  const gastheer = verbind(kamer, kamer.seat);
+  const gast = verbind(kamer, kamer.guest);
+  await Promise.all([gastheer.klaar, gast.klaar]).catch((e) => faal('websocket verbinden', 'open', e.message));
+  if (!(await gastheer.wacht(welkom, 5000))) faal('welkom voor de gastheer', 'een welkom', 'niets in 5 s');
+  if (!(await gast.wacht(welkom, 5000))) faal('welkom voor de gast', 'een welkom', 'niets in 5 s');
+  return [gastheer, gast];
+}
+
+// Elk verzoek een eigen verbinding, zoals nginx naar de server: zonder nginx
+// ertussen telt anders een keep-alive verbinding die de stoppende server
+// dichtdoet als fout.
+function gezondVerzoek() {
+  const begin = Date.now();
+  return new Promise((klaar) => {
+    let wekker;
+    const uit = (wat) => {
+      clearTimeout(wekker);
+      klaar({ wat, ms: Date.now() - begin });
+    };
+    const verzoek = (basis.startsWith('https:') ? https : http).get(basis + '/healthz', { agent: false, headers: { 'User-Agent': 'schaakheld-rook' } }, (r) => {
+      r.resume();
+      r.on('end', () => uit(String(r.statusCode)));
+      r.on('error', (e) => uit(e.code || e.message));
+    });
+    verzoek.on('error', (e) => uit(e.code || e.message));
+    wekker = setTimeout(() => verzoek.destroy(new Error('geen antwoord in 30 s')), 30000);
+  });
+}
+
+// Zoals de app: na elke sluiting behalve 1008 opnieuw, eerst na 1 s en dan
+// steeds langer.
+function houVast(kamer, naam, token, lijn, meld) {
+  const s = { naam, lijn, codes: [], herstart: false, terug: false, weg: '', klaar: false };
+  let wacht = 1000;
+  const volg = (l) => {
+    s.lijn = l;
+    l.klaar.catch(() => {});
+    l.ws.addEventListener('message', (e) => {
+      if (!s.herstart || s.terug || !welkom(String(e.data))) return;
+      s.terug = true;
+      wacht = 1000;
+      meld(`${naam}: weer in de kamer, met een welkom`);
+    });
+    l.ws.addEventListener('close', (e) => {
+      if (s.klaar) return;
+      s.terug = false;
+      s.codes.push(e.code);
+      if (e.code === 1012) s.herstart = true;
+      meld(`${naam}: dicht met ${e.code}${e.reason ? ` (${e.reason})` : ''}`);
+      if (e.code === 1008) {
+        s.weg = e.reason || 'zonder reden';
+        return;
+      }
+      setTimeout(() => {
+        if (!s.klaar) volg(verbind(kamer, token));
+      }, wacht);
+      wacht = Math.min(wacht * 2, 10000);
+    });
+  };
+  volg(lijn);
+  return s;
+}
+
+const keer = (lijst) => {
+  const n = new Map();
+  for (const x of lijst) n.set(x, (n.get(x) || 0) + 1);
+  return [...n].map(([x, k]) => `${x} ${k}x`).join(', ');
+};
+
+async function herstartControle() {
+  const kamer = await maakKamer();
+  const [gastheerLijn, gastLijn] = await verbindBeide(kamer);
+  const begin = Date.now();
+  const meld = (tekst) => console.log(`  ${((Date.now() - begin) / 1000).toFixed(1).replace('.', ',')} s: ${tekst}`);
+  const stoelen = [
+    houVast(kamer, 'gastheer', kamer.seat, gastheerLijn, meld),
+    houVast(kamer, 'gast', kamer.guest, gastLijn, meld),
+  ];
+  console.log(`de kamer is open met beide stoeltjes; herstart nu de server (ik wacht hoogstens ${seconden} s)`);
+  const verzoeken = [];
+  const tik = setInterval(() => verzoeken.push(gezondVerzoek()), 200);
+  const tot = begin + seconden * 1000;
+  while (Date.now() < tot && !stoelen.every((s) => s.terug || s.weg)) await new Promise((ok) => setTimeout(ok, 100));
+  clearInterval(tik);
+
+  let relay = 'niet geprobeerd: niet beide stoeltjes zitten weer in de kamer';
+  let aangekomen = false;
+  if (stoelen.every((s) => s.terug)) {
+    const bericht = 'rook-herstart-' + hex(4);
+    stoelen[0].lijn.ws.send(bericht);
+    aangekomen = (await stoelen[1].lijn.wacht((b) => b === bericht, 5000)) === bericht;
+    relay = aangekomen ? 'aangekomen' : 'niet aangekomen in 5 s';
+  }
+  for (const s of stoelen) {
+    s.klaar = true;
+    s.lijn.ws.close();
+  }
+
+  const uitkomsten = await Promise.all(verzoeken);
+  const mis = uitkomsten.filter((u) => u.wat !== '200');
+  console.log(`gezondheidsverzoeken: ${uitkomsten.length}`);
+  console.log(`zonder 200: ${mis.length}${mis.length ? ` (${keer(mis.map((u) => u.wat))})` : ''}`);
+  console.log(`het langste duurde: ${Math.max(0, ...uitkomsten.map((u) => u.ms))} ms`);
+  for (const s of stoelen) {
+    const anders = s.codes.filter((c) => c !== 1012 && !(s.weg && c === 1008));
+    const rest = anders.length ? `; verder dicht met ${keer(anders)}` : '';
+    if (!s.herstart) console.log(`${s.naam}: geen 1012 gekregen${rest}`);
+    else if (s.terug) console.log(`${s.naam}: 1012 gekregen en weer in de kamer met een welkom${rest}`);
+    else if (s.weg) console.log(`${s.naam}: 1012 gekregen, maar de kamer is weg (1008 ${s.weg})${rest}`);
+    else console.log(`${s.naam}: 1012 gekregen, maar niet weer in de kamer binnen ${seconden} s${rest}`);
+  }
+  console.log(`relaybericht na de herstart: ${relay}`);
+  const fouten = [];
+  if (mis.length) fouten.push(`${mis.length} gezondheidsverzoeken zonder 200`);
+  if (!stoelen.every((s) => s.terug)) fouten.push('niet beide stoeltjes weer in de kamer');
+  else if (!aangekomen) fouten.push('het relaybericht kwam niet aan');
+  if (fouten.length === 0) {
+    console.log('alles ok');
+    process.exit(0);
+  }
+  console.error(`MISLUKT: ${fouten.join('; ')}`);
+  process.exit(1);
+}
+
+if (herstart) await herstartControle();
+
+const gezond = await fetch(basis + '/healthz');
+eis('GET /healthz', 'ok', (await gezond.text()).trim());
+
+for (const [origin, verwacht] of [
+  ['https://evert.lammerts.online', 'https://evert.lammerts.online'],
+  ['schaakheld://app', 'schaakheld://app'],
+  ['https://example.org', null],
+]) {
+  const r = await fetch(basis + '/v1/link', {
+    method: 'OPTIONS',
+    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST' },
+  });
+  eis(`preflight voor ${origin}`, String(verwacht), String(r.headers.get('access-control-allow-origin')));
+}
+
+const code = 'rook-' + hex(6);
+const payload = 'rook-' + hex(8);
+eis('koppelcode registreren', '204', String((await post('/v1/link', { code, payload })).status));
+const eerste = await post('/v1/link/redeem', { code });
+eis('koppelcode inwisselen', '200', String(eerste.status));
+eis('de payload komt terug', payload, (await eerste.json()).payload);
+eis('koppelcode een tweede keer', '404', String((await post('/v1/link/redeem', { code })).status));
+
+const [gastheer, gast] = await verbindBeide(await maakKamer());
 
 const groet = 'rook-groet-' + hex(4);
 gastheer.ws.send(groet);

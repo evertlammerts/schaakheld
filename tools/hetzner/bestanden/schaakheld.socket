@@ -1,0 +1,12 @@
+[Unit]
+Description=SchaakHeld koppel- en syncserver, de poort voor nginx
+
+[Socket]
+ListenStream=127.0.0.1:8484
+FileDescriptorName=app
+# systemd past de adreslijsten van de service niet toe op een socket die hij doorgeeft.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=sockets.target

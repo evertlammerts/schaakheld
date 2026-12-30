@@ -178,10 +178,14 @@ De nep-server heeft de semantiek van `server/`: koppelcodes, profielen,
 kamers, paren, brievenbussen voor uitnodigingen, en de staten van een paar
 met hun versie (`POST /v1/potje`: schrijven met de gelezen versie, `409`
 met de staat van nu, dertig dagen, hoogstens 1024). `__server.klok`
-schuift de klok van de server vooruit, `__herstartServer()` gooit weg wat
-alleen in het geheugen staat en houdt de staten die op schijf staan, en
-`__potjesKwijt()` speelt een verloren map met staten na. Hou de nep-server
-gelijk met de Go-code.
+schuift de klok van de server vooruit, `__herstartServer()` is een crash of
+een herstart van de machine: het gooit weg wat alleen in het geheugen staat,
+breekt elke open lijn en houdt de staten die op schijf staan.
+`__herstartServerNetjes()` is een geplande herstart, zoals de stop en de
+overdracht in `server/overdracht.go`: elke open lijn van een kamer gaat dicht
+met 1012 en de reden `herstart`, en elke tabel blijft. `__potjesKwijt()`
+speelt een verloren map met staten na. Hou de nep-server gelijk met de
+Go-code.
 
 De nep-server sluit een lijn zoals `server/room.go`: een onbekende kamer of
 een fout stoeltje met 1008 en de reden `onbekend`, een kapotte join met

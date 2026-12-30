@@ -11,10 +11,17 @@ en het overzetten van de data hebben alleen de ssh-sleutel nodig.
 ## Wat er draait
 
 - `schaakheld` (systemd, eigen gebruiker, dezelfde afscherming als op de
-  homelab) op `127.0.0.1:8484`, de metrics op `127.0.0.1:9484`.
+  homelab) op `127.0.0.1:8484`, de metrics op `127.0.0.1:9484`. Die twee
+  poorten houdt systemd open in `schaakheld.socket` en
+  `schaakheld-metrics.socket`, ook terwijl de server herstart.
 - nginx op 80 en 443: certificaat van Let's Encrypt (certbot), HSTS, een
   limiet van gemiddeld 10 verzoeken per seconde per adres (uitschieters tot
-  30, daarboven 429), en de relay met een uur de tijd per verbinding.
+  30, daarboven 429), en de relay met een uur de tijd per verbinding. De kit
+  zet ook `/etc/nginx/nginx.conf`, dat van Debian met 8192 verbindingen per
+  worker: een kamerverbinding kost nginx er twee. Omdat de kit configbestanden
+  van nginx, crowdsec en node-exporter vervangt, zet `eerste-start.sh`
+  `--force-confold` voor dpkg: anders slaat unattended-upgrades hun updates
+  over.
 - `/metrics` (de server) en `/node-metrics` (node_exporter) alleen met
   `Authorization: Bearer <token>`; zonder token is het een gewone 404.
 - CrowdSec (de versie van Debian) leest de logs van nginx en de ssh-journal
@@ -62,8 +69,13 @@ van de machine en laat op de machine eerst `eerste-start.sh` lopen (een
 wijziging daarin bereikt zo ook een draaiende machine). Daarna gaan de nginx-
 bestanden erop en worden gecontroleerd; bij een fout staan de vorige terug.
 De vorige binary blijft bewaard: antwoordt de nieuwe niet binnen tien seconden
-op de metrics, dan staat de vorige terug. Elke dienst wordt herstart of
-herladen en moet daarna actief zijn. Tot slot controleert de Mac dat de metrics
+op de metrics, dan staan de vorige binary en units terug. Een uitrol herstart
+de server en laat de sockets open (zie "Wat een herstart houdt"). Alleen de
+eerste uitrol met de sockets stopt eerst de server die zelf op 8484 luistert
+en start dan de sockets; die ene keer zijn de vier tabellen in het geheugen
+weg. Start de nieuwe server dan niet, dan gaan de sockets weer uit en luistert
+de vorige weer zelf. Elke dienst wordt herstart of herladen en moet daarna
+actief zijn. Tot slot controleert de Mac dat de metrics
 de zojuist gebouwde commit melden en dat elke bewaarde naam die naar de machine
 wijst op `https://NAAM/healthz` `ok` zegt, met een gecontroleerd certificaat en
 vastgepind op het adres van de machine.
@@ -83,6 +95,52 @@ Op een machine zonder Hetzner, zoals een Lima-VM, werkt
 machine hoort bij hetzelfde adres een nieuwe hostsleutel: haal de oude weg met
 `ssh-keygen -R ADRES`.
 
+## Wat een herstart houdt
+
+Een geplande herstart (`systemctl restart schaakheld`, en dus elke uitrol)
+verandert geen antwoord van de server. De profielen en de potjes staan op
+schijf. De vier tabellen die alleen in het geheugen staan (koppelcodes,
+kamers, koppelingen met een woordcode en uitnodigingen) schrijft de stoppende
+server naar `/run/schaakheld/overdracht.json`, en de volgende start leest dat
+bestand en haalt het weg. `/run` is geheugen, dus het bestand komt nooit op de
+schijf of in de reservekopieen. De sockets blijven open: een verzoek tijdens
+de herstart wacht tot de nieuwe server het beantwoordt. Een stop wacht
+hoogstens tien seconden (`-stop-wacht`) op lopende verzoeken en sluit dan de
+kamerverbindingen.
+
+Wat een herstart niet houdt: een open kamerverbinding gaat dicht met 1012,
+de app verbindt na een seconde opnieuw en zit dan weer in dezelfde kamer. Na
+een crash, een `systemctl stop` of een herstart van de machine (ook die van
+04:00 na een update) zijn de vier tabellen weg, zoals vroeger bij elke
+herstart.
+
+Moet de server echt uit blijven, stop dan de sockets: zolang die open zijn,
+start elk verzoek de service weer, en met de sockets stopt ook de service.
+
+    tools/hetzner/ssh.sh systemctl stop schaakheld.socket schaakheld-metrics.socket
+
+`systemctl start schaakheld` zet alles weer aan.
+
+## Grenzen
+
+Elke tabel van de server heeft een grens, een instelling van de server. De
+unit zet er geen, dus deze standaarden gelden:
+
+- `-max-accounts 2048`: profielen op schijf;
+- `-max-rooms 1024`: kamers tegelijk;
+- `-max-ws 2048`: kamerverbindingen tegelijk;
+- `-max-pending 1024`: koppelingen met een woordcode tegelijk;
+- `-max-buses 4096`: uitnodigingen tegelijk;
+- `-max-potjes 4096`: staten van een paar;
+- `-max-links 8192`: openstaande koppelcodes.
+
+Een andere waarde zet je in `ExecStart` van `bestanden/schaakheld.service`, en
+dan rol je uit. De metrics melden de grenzen die gelden als
+`schaakheld_capacity`. Een grens geldt voor wat erbij komt: wat een herstart
+doorgaf boven een lagere grens, blijft tot het verloopt. Elke
+kamerverbinding kost nginx twee verbindingen, dus een hogere `-max-ws` vraagt
+misschien ook om meer `worker_connections` in `bestanden/nginx.conf`.
+
 ## Rooktest
 
     node tools/hetzner/rook.mjs https://NAAM [--onveilig] [--met-profiel]
@@ -90,8 +148,27 @@ machine hoort bij hetzelfde adres een nieuwe hostsleutel: haal de oude weg met
 Controleert healthz, de CORS-origins, een koppelcode, een kamer met twee
 websockets (ook na 70 seconden stilte) en dat `/metrics` zonder token 404 is.
 `--onveilig` accepteert een zelfondertekend certificaat. `--met-profiel` zet
-ook een profiel en leest het terug; dat neemt voorgoed een van de 64
+ook een profiel en leest het terug; dat neemt voorgoed een van de 2048
 accountplekken, dus gebruik het zuinig.
+
+### Een herstart controleren
+
+    node tools/hetzner/rook.mjs https://NAAM --herstart [SECONDEN]
+
+Maakt een kamer met beide stoeltjes verbonden en stuurt dan elke 200 ms
+`GET /healthz`, tot elk stoeltje met 1012 dichtging en weer in dezelfde kamer
+zit, of tot de seconden op zijn (standaard 60). Dan stuurt het een bericht van
+het ene stoeltje naar het andere. Het herstart zelf niets: herstart de server
+in een tweede terminal terwijl het loopt:
+
+    tools/hetzner/ssh.sh systemctl restart schaakheld
+
+Het drukt af hoeveel gezondheidsverzoeken er waren, hoeveel er geen 200
+kregen en wat ze wel kregen, hoe lang de langste duurde, of elk stoeltje 1012
+kreeg en weer in de kamer kwam, en of het bericht aankwam. Het eindigt met 0
+als elk verzoek 200 kreeg, beide stoeltjes terug zijn en het bericht aankwam.
+Net als bij de gewone rooktest blijft de kamer in het geheugen van de server
+tot ze verloopt; op schijf komt niets.
 
 ## ssh naar de machine
 
@@ -120,7 +197,8 @@ daarna raakt het de machine. De map is van de dienstgebruiker, dus de homelab
 vraagt een keer om het sudo-wachtwoord, in de terminal waar je het script
 startte; het script ziet het wachtwoord nooit. De tar komt in een eigen map op
 de homelab, wordt met gewone ssh opgehaald en daar weer weggehaald. Op de machine komt de kopie naast de data klaar
-terwijl de service draait; dan stopt de service, worden de mappen verwisseld
+terwijl de service draait; dan stoppen de service en zijn sockets (anders
+start een verzoek hem midden in het verwisselen), worden de mappen verwisseld
 en start de service weer, die actief moet zijn met het aantal accounts in de
 metrics. Mislukt er na de stop iets, dan komt de oude data terug, start de
 service en eindigt het script met een foutstatus. Blijft er na een mislukte poging `/var/lib/schaakheld.mislukt` (en soms
@@ -131,6 +209,19 @@ dan kan de service uit blijven met de oude data in `.oud`: zet die met
 succes is de oude map weg, en met haar alles wat alleen op de
 machine stond (de profielen van een rooktest, oefenpotjes). `SCHAAK_BRON` en `SCHAAK_BRON_MAP` wijzen een andere
 bron aan.
+
+## Terug naar een commit van voor de sockets
+
+De server van een commit van voor de sockets luistert zelf op 8484 en 9484,
+en zijn `op-de-machine.sh` kent de sockets niet: zolang ze open zijn, start
+hij niet. Zet ze daarom eerst uit en haal ze weg (dat stopt ook de service),
+en rol dan uit met die commit uitgecheckt:
+
+    tools/hetzner/ssh.sh 'systemctl disable --now schaakheld.socket schaakheld-metrics.socket && rm /etc/systemd/system/schaakheld.socket /etc/systemd/system/schaakheld-metrics.socket && systemctl daemon-reload'
+    tools/hetzner/uitrol.sh
+
+Tussen die twee stappen is de server uit, en de vier tabellen in het geheugen
+zijn weg. `/etc/nginx/nginx.conf` blijft zoals deze kit hem zette.
 
 ## Als de machine niet meer bereikbaar is
 

@@ -24,7 +24,9 @@ NAMEN=/etc/schaakheld/namen
 VORIG="$HIER/vorig"
 BIN=/opt/schaakheld/schaakheld-server
 UNIT=/etc/systemd/system/schaakheld.service
-NGINX_BESTANDEN="/etc/nginx/conf.d/schaak.conf /etc/nginx/schaak/token.conf /etc/nginx/schaak/cert.conf /etc/nginx/sites-enabled/default"
+SOCKETS="schaakheld.socket schaakheld-metrics.socket"
+UNITS="$UNIT /etc/systemd/system/schaakheld.socket /etc/systemd/system/schaakheld-metrics.socket"
+NGINX_BESTANDEN="/etc/nginx/nginx.conf /etc/nginx/conf.d/schaak.conf /etc/nginx/schaak/token.conf /etc/nginx/schaak/cert.conf /etc/nginx/sites-enabled/default"
 
 # Een bestand dat niet te installeren is, stopt de uitrol: niets mag lijken te
 # zijn gelukt dat niet gelukt is.
@@ -99,6 +101,7 @@ bewaar $NGINX_BESTANDEN
 chgrp www-data /etc/nginx/schaak/token.conf.nieuw
 mv -f /etc/nginx/schaak/token.conf.nieuw /etc/nginx/schaak/token.conf
 rm -f /etc/nginx/sites-enabled/default
+zet "$B/nginx.conf" /etc/nginx/nginx.conf 0644
 zet "$B/nginx-schaak.conf" /etc/nginx/conf.d/schaak.conf 0644
 schrijf_cert
 if ! nginx -t; then
@@ -108,8 +111,24 @@ if ! nginx -t; then
   exit 1
 fi
 
-# De vorige binary en unit blijven staan tot de nieuwe bewezen werken.
-bewaar "$UNIT"
+sockets_aan() {
+  systemctl is-active --quiet schaakheld.socket && systemctl is-active --quiet schaakheld-metrics.socket
+}
+
+# Op een socket van systemd wacht een poging tot -m 2 in plaats van meteen
+# geweigerd te worden, dus de tien seconden tellen op de klok.
+antwoordt() {
+  tot=$(($(date +%s) + 10))
+  until curl -fsS -m 2 http://127.0.0.1:9484/metrics >/dev/null 2>&1; do
+    [ "$(date +%s)" -lt "$tot" ] || return 1
+    sleep 1
+  done
+}
+
+# De vorige binary en units blijven staan tot de nieuwe bewezen werken.
+# shellcheck disable=SC2086
+bewaar $UNITS
+if sockets_aan; then SOCKETS_WAREN_AAN=1; else SOCKETS_WAREN_AAN=0; fi
 # De vorige kopie wordt alleen ververst van een binary die antwoordt: een
 # eerder afgebroken uitrol mag de laatste goede niet overschrijven.
 if curl -fsS -m 2 http://127.0.0.1:9484/metrics >/dev/null 2>&1; then
@@ -118,27 +137,45 @@ fi
 install -m 0755 -o root -g root "$HIER/schaakheld-server" "$BIN.nieuw"
 mv -f "$BIN.nieuw" "$BIN"
 zet "$B/schaakheld.service" "$UNIT" 0644
+zet "$B/schaakheld.socket" /etc/systemd/system/schaakheld.socket 0644
+zet "$B/schaakheld-metrics.socket" /etc/systemd/system/schaakheld-metrics.socket 0644
 systemctl daemon-reload
-systemctl enable schaakheld
+# shellcheck disable=SC2086
+systemctl enable $SOCKETS schaakheld
+# Zonder actieve sockets draait nog de server die 8484 en 9484 zelf
+# vasthoudt; met sockets blijven ze over de herstart open.
+if [ $SOCKETS_WAREN_AAN = 0 ]; then
+  systemctl stop schaakheld || true
+fi
+# shellcheck disable=SC2086
+systemctl start $SOCKETS || true
 systemctl restart schaakheld || true
-i=0
-until curl -fsS -m 2 http://127.0.0.1:9484/metrics >/dev/null 2>&1; do
-  i=$((i + 1))
-  if [ $i -gt 10 ]; then
-    echo "de nieuwe server antwoordt na tien seconden niet op de metrics" >&2
-    journalctl -u schaakheld -n 20 --no-pager >&2 || true
-    herstel "$UNIT"
-    if [ -e "$BIN.vorig" ]; then
-      cp -p "$BIN.vorig" "$BIN.nieuw"
-      mv -f "$BIN.nieuw" "$BIN"
-    fi
-    systemctl daemon-reload
-    systemctl restart schaakheld || true
-    echo "de vorige server staat terug" >&2
-    exit 1
+if ! antwoordt; then
+  echo "de nieuwe server antwoordt na tien seconden niet op de metrics" >&2
+  journalctl -u schaakheld -u schaakheld.socket -u schaakheld-metrics.socket -n 20 --no-pager >&2 || true
+  if [ $SOCKETS_WAREN_AAN = 0 ]; then
+    # shellcheck disable=SC2086
+    systemctl disable --now $SOCKETS || true
   fi
-  sleep 1
-done
+  # Verkeer op de sockets start een falende service telkens opnieuw, tot
+  # systemd elke start weigert.
+  # shellcheck disable=SC2086
+  systemctl reset-failed schaakheld $SOCKETS || true
+  # shellcheck disable=SC2086
+  herstel $UNITS
+  if [ -e "$BIN.vorig" ]; then
+    cp -p "$BIN.vorig" "$BIN.nieuw"
+    mv -f "$BIN.nieuw" "$BIN"
+  fi
+  systemctl daemon-reload
+  systemctl restart schaakheld || true
+  if antwoordt; then
+    echo "de vorige server staat terug" >&2
+  else
+    echo "ook de vorige server antwoordt niet op de metrics" >&2
+  fi
+  exit 1
+fi
 
 zet "$B/node-exporter" /etc/default/prometheus-node-exporter 0644
 zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644
@@ -165,7 +202,7 @@ cscli collections list -o raw | grep -q '^crowdsecurity/linux,"\{0,1\}enabled' |
 cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -qx 'mode: nftables' || mislukt "de bouncer van crowdsec werkt niet met nftables"
 
 # Een dienst die even moet opstarten krijgt een paar seconden.
-for dienst in schaakheld nginx prometheus-node-exporter crowdsec crowdsec-firewall-bouncer ssh; do
+for dienst in schaakheld.socket schaakheld-metrics.socket schaakheld nginx prometheus-node-exporter crowdsec crowdsec-firewall-bouncer ssh; do
   i=0
   until systemctl is-active --quiet "$dienst"; do
     i=$((i + 1))

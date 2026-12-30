@@ -1,6 +1,6 @@
 // SchaakHeld-server: koppelcodes en profiel-sync (endpoints 1-3 uit het
-// multiplayer-memo). Draait als statische binary, achter Traefik op de
-// homelab (die doet TLS en logging). Later ook als Nanos-unikernel.
+// multiplayer-memo). Draait als statische binary, achter nginx op de
+// Hetzner-machine (die doet TLS en logging). Later ook als Nanos-unikernel.
 package main
 
 import (

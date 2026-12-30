@@ -1,0 +1,14 @@
+[Unit]
+Description=SchaakHeld koppel- en syncserver, de poort voor de metrics
+
+[Socket]
+ListenStream=127.0.0.1:9484
+FileDescriptorName=metrics
+# Zonder Service= start verkeer hier schaakheld-metrics.service, die niet bestaat.
+Service=schaakheld.service
+# systemd past de adreslijsten van de service niet toe op een socket die hij doorgeeft.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=sockets.target

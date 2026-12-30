@@ -63,10 +63,14 @@ mkdir "$D.nieuw"
 tar -C "$D.nieuw" -xf "$KOPIE"
 chown -R schaakheld:schaakheld "$D.nieuw"
 
+# Zolang de sockets open zijn, start elk verzoek de service weer, ook midden
+# in het verwisselen; de start van de service zet ze weer open.
+stop_alles() { systemctl stop schaakheld.socket schaakheld-metrics.socket schaakheld; }
+
 terug() {
   trap - EXIT
   echo "de overzetting mislukte; de oude data komt terug" >&2
-  systemctl stop schaakheld || true
+  stop_alles || true
   if [ -e "$D.oud" ]; then
     [ ! -e "$D" ] || mv "$D" "$D.mislukt"
     mv "$D.oud" "$D"
@@ -76,7 +80,7 @@ terug() {
 }
 trap terug EXIT
 
-systemctl stop schaakheld
+stop_alles
 mv "$D" "$D.oud"
 mv "$D.nieuw" "$D"
 systemctl start schaakheld
