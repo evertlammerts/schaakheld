@@ -1813,6 +1813,62 @@ async function orakelTwee() {
     check('geen verzoek met een van de twee geheimen', !oor.gezien.some(function (v) { return v.indexOf(geheim) >= 0 || v.indexOf(geheimNieuw) >= 0; }));
   });
 
+  await regel('[3.12] een sync die nooit antwoordt houdt het wissen hoogstens tien seconden vanaf de tik tegen: dan is het niet gelukt, het venster los, en de sync houdt zijn eigen slot', async function (check) {
+    const { mees, id } = await metProfiel(false);
+    const echt = fetch;
+    let geef = null;
+    fetch = function (url, o) {
+      if (!geef && !(o && o.method === 'DELETE')) return new Promise(function (r) { geef = r; });
+      return echt(url, o);
+    };
+    try {
+      mees.ev('bump("xp", 1)');
+      mees.ev('syncNow()');
+      await wacht(100);
+      check('testopzet: een sync hangt en houdt het slot', !!geef && mees.get('syncBusy') === true);
+      await openWissen(mees);
+      tikTekst(mees, 'Wis ook het profiel op de server');
+      await tel(9);
+      check('na negen seconden wacht het venster nog', mees.get('ACC') !== null && /Alles wissen/.test(mees.scherm()));
+      await tel(2);
+      check('na elf seconden is het venster los, met de melding (' + mees.scherm() + ')', mees.get('ACC') === null && /een jaar/.test(mees.scherm()));
+      check('het profiel staat nog op de server', !!__server.profiles[id]);
+      check('het slot is nog van de sync die hangt', mees.get('syncBusy') === true);
+      geef({ status: 404, json: function () { return Promise.resolve({}); }, arrayBuffer: function () { return Promise.resolve(new ArrayBuffer(0)); } });
+      await wacht();
+      check('daarna is het slot vrij', mees.get('syncBusy') === false);
+    } finally { fetch = echt; }
+    const nieuw = maakApparaat('Fien');
+    nieuw.ev('bump("xp", 3)');
+    check('een latere sync werkt', await nieuw.ev('ensureAccount(); syncNow()') === true);
+  });
+
+  await regel('[3.12] een venster dat tijdens het wissen binnenkomt, wacht niet in de rij: na het wissen komt de vraag naar de naam met de melding, en daarna niets', async function (check) {
+    const { mees } = await metProfiel(false);
+    await openWissen(mees);
+    const echt = fetch;
+    let antwoord;
+    fetch = function (url, o) {
+      if (o && o.method === 'DELETE') return new Promise(function (r) { antwoord = r; });
+      return echt(url, o);
+    };
+    try {
+      tikTekst(mees, 'Wis ook het profiel op de server');
+      await wacht(1000);
+      mees.ev('showModal("<p>Een uitnodiging</p>", function () {}, false, "uitnodiging")');
+      mees.ev('meldInPlaats("<p>Een melding</p>", function () {})');
+      await wacht(300);
+      check('testopzet: het wissen loopt nog', !!antwoord && /Alles wissen/.test(mees.scherm()));
+      antwoord({ status: 500, json: function () { return Promise.resolve({}); } });
+      await wacht();
+      check('de vraag naar de naam met de melding is wat het kind leest (' + mees.scherm() + ')',
+        /Hoe heet jij/.test(mees.scherm()) && /een jaar/.test(mees.scherm()) && !/Een uitnodiging|Een melding/.test(mees.scherm()));
+      mees.tik('nameGo');
+      await wacht();
+      check('daarna komt er geen venster uit de rij (' + mees.scherm() + ')', !/Een uitnodiging|Een melding/.test(mees.scherm()));
+    } finally { fetch = echt; }
+  });
+
   await regel('[3.13] twee rondes tegelijk (een sync en een lezing) tellen elk één keer, ook als het overzetten faalt', async function (check) {
     const mees = maakApparaat('Mees');
     await oudAccount(mees);

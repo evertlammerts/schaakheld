@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fhk0GjkLNCWzMiWSPsjzk3KBn6kgxWWI0mlf4tUTvIQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-HJG83YC14n1BPKOlcWMH1E8kyyrnV6iWeakOQc3zh/o='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -4297,29 +4297,30 @@ async function syncPoging() {
 /* Haalt het profiel van de server weg, met de toegangssleutel en nooit met het geheim van het account. Een sync die loopt
    gaat eerst af, en geen nieuwe begint zolang dit loopt, anders zet hij het profiel terug. Geeft true bij 204, en bij 404
    alleen als het profiel onder de toegangssleutel staat (toegang): voor een oud account dat nog niet is overgezet zegt
-   een 404 niet of er een profiel is. Elk ander antwoord, geen netwerk en geen antwoord binnen WIS_MS geeft false. */
+   een 404 niet of er een profiel is. Elk ander antwoord, geen netwerk en geen tijd binnen WIS_MS vanaf de aanroep (het
+   wachten op een sync die loopt inbegrepen) geeft false. Een sync die dan nog loopt, houdt zijn slot. */
 const WIS_MS = 10000;
 async function wisProfielOpServer() {
   const acc = ACC;
   if (!acc) return true;
   clearTimeout(syncTimer);
-  while (syncBusy) await syncKlaar;
-  syncBusy = true;
-  let klaar;
-  syncKlaar = new Promise(r => { klaar = r; });
-  let weg = false, tijd;
+  let tijd, uit = false, slot = false, klaar, weg = false;
+  const op = new Promise(r => { tijd = setTimeout(() => { uit = true; r(0); }, WIS_MS); });
   try {
-    if (netAvailable()) {
-      const verzoek = (async () => (await fetch(SYNC_URL + '/v1/profile/' + acc.id,
-        { method: 'DELETE', headers: { Authorization: 'Bearer ' + await toegangVan(acc) } })).status)();
-      verzoek.catch(() => {});
-      const status = await Promise.race([verzoek, new Promise(r => { tijd = setTimeout(() => r(0), WIS_MS); })]);
-      weg = status === 204 || (status === 404 && acc.toegang === true);
-    }
-  } catch (e) {}
-  clearTimeout(tijd);
-  syncBusy = false;
-  klaar();
+    while (syncBusy && !uit) await Promise.race([syncKlaar, op]);
+    if (uit || !netAvailable()) return false;
+    syncBusy = slot = true;
+    syncKlaar = new Promise(r => { klaar = r; });
+    const verzoek = (async () => (await fetch(SYNC_URL + '/v1/profile/' + acc.id,
+      { method: 'DELETE', headers: { Authorization: 'Bearer ' + await toegangVan(acc) } })).status)();
+    verzoek.catch(() => {});
+    const status = await Promise.race([verzoek, op]);
+    weg = status === 204 || (status === 404 && acc.toegang === true);
+  } catch (e) {
+  } finally {
+    clearTimeout(tijd);
+    if (slot) { syncBusy = false; klaar(); }
+  }
   return weg;
 }
 /* wacht een sync die al loopt af en synct dan zelf */
@@ -13444,6 +13445,8 @@ function confirmReset() {
         P = viewFromDoc(DOC);
         saveP();
         applyTheme();
+        /* wat tijdens het wissen binnenkwam, gaat over een profiel dat er niet meer is */
+        modalQueue = [];
         goHome('spelen');
         askName(serverGewist === false ? 'Het profiel op de server kon nu niet weg. Het blijft daar een jaar na je laatste wijziging staan.' : '');
       };
