@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -206,5 +209,134 @@ func TestSchijfWaarschuwing(t *testing.T) {
 	}
 	if schijfTeKlein(0, 0) {
 		t.Errorf("een lege tabel past altijd")
+	}
+}
+
+func groteBlob() []byte { return bytes.Repeat([]byte("x"), 60<<10) }
+
+func TestVeegLeestAlleenDeKopVanElkBestand(t *testing.T) {
+	s, _ := newTestServer(t, func(c *config) { c.maxAccounts = 40 })
+	for n := 0; n < 20; n++ {
+		if w := do(t, s, "PUT", "/v1/profile/"+idN(n), testSecret, groteBlob()); w.Code != 204 {
+			t.Fatalf("PUT: %d", w.Code)
+		}
+	}
+	voor := s.gelezen.Load()
+	s.mu.Lock()
+	s.veegProfielenLocked()
+	s.mu.Unlock()
+	if gelezen := s.gelezen.Load() - voor; gelezen > 20*1024 {
+		t.Errorf("de veeg las %d bytes van 20 profielen met een blob van 60 KB, wil minder dan 20 KB", gelezen)
+	}
+	if s.accounts != 20 {
+		t.Errorf("de veeg telt %d profielen, wil 20", s.accounts)
+	}
+}
+
+func TestVolleTabelZonderKandidatenLeestDeMapNiet(t *testing.T) {
+	s, _ := newTestServer(t, func(c *config) { c.maxAccounts = 2 })
+	for _, n := range []int{1, 2} {
+		profielPut(t, s, idN(n), 204)
+		profielPut(t, s, idN(n), 204)
+	}
+	mapVoor, bytesVoor := s.mapLezingen.Load(), s.gelezen.Load()
+	profielPut(t, s, idN(3), 404)
+	if s.mapLezingen.Load() != mapVoor || s.gelezen.Load()-bytesVoor > 4*kopBytes {
+		t.Errorf("een volle tabel zonder kandidaten las de map (%d keer) of bestanden (%d bytes)",
+			s.mapLezingen.Load()-mapVoor, s.gelezen.Load()-bytesVoor)
+	}
+}
+
+func TestVeegLeestEenBestandMetDeBlobEerstEnHoudtHetGoed(t *testing.T) {
+	data, err := os.ReadFile("testdata/profiel-voor-bevestiging.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, idN(1)+".json"), data, 0o600)
+	s, klok := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 1 })
+	klok.advance(30 * 24 * time.Hour)
+	s.mu.Lock()
+	s.veegProfielenLocked()
+	s.mu.Unlock()
+	if !profielBestaatOpSchijf(t, dir, idN(1)) || s.accounts != 1 {
+		t.Errorf("een oud bestand ging weg of telt niet: %d profielen", s.accounts)
+	}
+	klok.advance(340 * 24 * time.Hour)
+	s.mu.Lock()
+	s.veegProfielenLocked()
+	s.mu.Unlock()
+	if profielBestaatOpSchijf(t, dir, idN(1)) || s.accounts != 0 {
+		t.Errorf("een oud verlopen bestand bleef staan: %d profielen", s.accounts)
+	}
+}
+
+func TestProfielBestandHoudtDeKleineVeldenVoorDeBlob(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := newTestServer(t, func(c *config) { c.dataDir = dir })
+	lees := func() string {
+		b, err := os.ReadFile(filepath.Join(dir, idN(1)+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	profielPut(t, s, idN(1), 204)
+	f := lees()
+	i := []int{strings.Index(f, `"updated"`), strings.Index(f, `"onbevestigd"`), strings.Index(f, `"secret_hash"`), strings.Index(f, `"blob"`)}
+	if !(0 <= i[0] && i[0] < i[1] && i[1] < i[2] && i[2] < i[3]) {
+		t.Errorf("volgorde van de velden in %s", f)
+	}
+	profielPut(t, s, idN(1), 204)
+	f = lees()
+	if strings.Contains(f, "onbevestigd") || !(strings.Index(f, `"updated"`) < strings.Index(f, `"secret_hash"`) && strings.Index(f, `"secret_hash"`) < strings.Index(f, `"blob"`)) {
+		t.Errorf("een bevestigd bestand: %s", f)
+	}
+}
+
+func TestEenAdresOverZijnGrensMaaktGeenPlaats(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 2; c.perAdres.Profielen = 2 })
+	profielPut(t, s, idN(1), 204)
+	profielPut(t, s, idN(2), 204)
+	profielPut(t, s, idN(3), 404)
+	for _, n := range []int{1, 2} {
+		if !profielBestaatOpSchijf(t, dir, idN(n)) {
+			t.Errorf("profiel %d is weggehaald voor een verzoek dat de grens van het adres weigerde", n)
+		}
+	}
+}
+
+func TestEenMisluktSchrijvenMaaktGeenPlaats(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 2 })
+	profielPut(t, s, idN(1), 204)
+	profielPut(t, s, idN(2), 204)
+	s.cfg.fsync = func(*os.File) error { return errors.New("schijf vol") }
+	profielPut(t, s, idN(3), 500)
+	for _, n := range []int{1, 2} {
+		if !profielBestaatOpSchijf(t, dir, idN(n)) {
+			t.Errorf("profiel %d is weggehaald voor een schrijven dat mislukte", n)
+		}
+	}
+	m := scrape(t, s)
+	m.wil(t, meetSleutel("schaakheld_evictions_total", "table", "accounts"), 0)
+}
+
+func TestNaEenHerstartKomenDeKandidatenUitDeBestanden(t *testing.T) {
+	dir := t.TempDir()
+	s1, klok := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 2 })
+	profielPut(t, s1, idN(1), 204)
+	klok.advance(time.Minute)
+	profielPut(t, s1, idN(2), 204)
+	nu := klok.now()
+	s2, err := newServer(config{dataDir: dir, origins: s1.cfg.origins, redeemSlots: 8, maxAccounts: 2,
+		perAdres: s1.cfg.perAdres, now: func() time.Time { return nu }, fsync: func(*os.File) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profielPut(t, s2, idN(3), 204)
+	if profielBestaatOpSchijf(t, dir, idN(1)) || !profielBestaatOpSchijf(t, dir, idN(2)) {
+		t.Errorf("na een herstart ging niet het oudste onbevestigde profiel weg")
 	}
 }

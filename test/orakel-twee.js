@@ -4551,47 +4551,105 @@ async function orakelTwee() {
     check('elke vreemde heeft zijn eigen teller (' + sleutels + ')', sleutels === 'naam:Tim1,naam:Tim2');
   });
 
-  await regel('[4.11] de nep-server: een volle profieltabel weigert een nieuw profiel met 404, en laat een bestaand profiel schrijven', async function (check) {
+  await regel('[4.11] de nep-server: een volle profieltabel met alleen bevestigde profielen weigert een nieuw profiel met 404, en laat een bestaand profiel schrijven', async function (check) {
+    const profielen = __server.profiles;
+    __server.profiles = {};
     const mees = maakApparaat('Mees');
     await mees.ev('ensureAccount(); syncNow()');
     await wacht();
+    await mees.ev('syncNow()');
+    await wacht();
+    check('testopzet: het profiel van Mees is bevestigd', Object.keys(__server.profiles).length === 1 && __server.profiles[mees.get('ACC.id')].onbevestigd === false);
     const voor = MAX_PROFIELEN;
     try {
       MAX_PROFIELEN = Object.keys(__server.profiles).length;
       const nieuw = maakApparaat('Fien');
       const ok = await nieuw.ev('ensureAccount(); syncNow()');
       check('een nieuw profiel bij een volle tabel: niet gelukt', ok === false);
-      check('en het staat niet op de server', Object.keys(__server.profiles).length === MAX_PROFIELEN);
+      check('en het staat niet op de server, en dat van Mees is er nog', Object.keys(__server.profiles).length === MAX_PROFIELEN && !!__server.profiles[mees.get('ACC.id')]);
       check('een bestaand profiel schrijft nog', (await mees.ev('syncNow()')) === true);
-    } finally { MAX_PROFIELEN = voor; }
+    } finally { MAX_PROFIELEN = voor; __server.profiles = profielen; }
   });
 
-  await regel('[3.6] de koppelcode: weigert de server het profiel, dan staat er geen code en zegt het venster dat de server druk is; Opnieuw proberen geeft de code zodra het weer kan', async function (check) {
-    const mees = maakApparaat('Mees');
-    const voor = MAX_PROFIELEN;
+  await regel('[5a.1] de nep-server: een volle tabel maakt plaats voor een nieuw gezin door het onbevestigde profiel weg te halen dat het langst geleden schreef, en pas als het nieuwe er staat; een profiel dat een dag onbevestigd bleef, is weg', async function (check) {
+    const voor = MAX_PROFIELEN, profielen = __server.profiles;
     try {
-      MAX_PROFIELEN = 0;
+      __server.profiles = {};
+      const oud = maakApparaat('Oud'), mees = maakApparaat('Mees'), vast = maakApparaat('Vast');
+      await oud.ev('ensureAccount(); syncNow()');
+      await wacht();
+      await mees.ev('ensureAccount(); syncNow()');
+      await wacht();
+      await vast.ev('ensureAccount(); syncNow()');
+      await wacht();
+      await vast.ev('syncNow()');
+      await wacht();
+      const idOud = oud.get('ACC.id'), idMees = mees.get('ACC.id'), idVast = vast.get('ACC.id');
+      check('testopzet: drie profielen, twee onbevestigd', Object.keys(__server.profiles).length === 3 &&
+        __server.profiles[idOud].onbevestigd && __server.profiles[idMees].onbevestigd && !__server.profiles[idVast].onbevestigd);
+      MAX_PROFIELEN = 3;
+      const fien = maakApparaat('Fien');
+      __server.profielAntwoord = 500;
+      check('een schrijven dat mislukt, haalt niets weg', (await fien.ev('ensureAccount(); syncNow()')) === false && Object.keys(__server.profiles).length === 3 && !!__server.profiles[idOud]);
+      __server.profielAntwoord = 0;
+      check('een nieuw gezin bij een volle tabel lukt', (await fien.ev('syncNow()')) === true);
+      check('het oudste onbevestigde profiel is weg, de rest staat er nog',
+        !__server.profiles[idOud] && !!__server.profiles[idMees] && !!__server.profiles[idVast] && !!__server.profiles[fien.get('ACC.id')] &&
+        Object.keys(__server.profiles).length === 3);
+      __server.klok += 25 * 3600000;
+      check('een dag later: het onbevestigde profiel van Mees is weg, het bevestigde van Vast niet',
+        (await vast.ev('syncNow()')) === true && (await mees.ev('leesProfiel()')) === false);
+    } finally { MAX_PROFIELEN = voor; __server.profiles = profielen; __server.profielAntwoord = 0; __server.klok = 0; }
+  });
+
+  await regel('[3.6] de koppelcode: weigert de server het profiel (404, 429 of 500), dan staat er geen code en zegt het venster dat de server druk is en dat het later kan; Opnieuw proberen geeft de code zodra het weer kan', async function (check) {
+    for (const status of [404, 429, 500]) {
+      const mees = maakApparaat('Mees');
+      try {
+        __server.profielAntwoord = status;
+        await mees.ev('linkShareFlow()');
+        await wacht();
+        check(status + ': geen woorden en geen QR', !zichtbaar(mees, 'linkWoorden') && !/<svg/.test(mees.get('__els.modalBox.innerHTML')));
+        check(status + ': het venster zegt dat de server druk is en dat het later kan', /server is nu druk/.test(mees.scherm()) && /later nog eens/.test(mees.scherm()) && !/straks|zo nog/.test(mees.scherm()));
+        check(status + ': Opnieuw proberen en Klaar staan er', kanTikken(mees, 'Opnieuw proberen') && kanTikken(mees, 'Klaar'));
+        __server.profielAntwoord = 0;
+        tikTekst(mees, 'Opnieuw proberen');
+        await wacht();
+        check(status + ': nu staat er wel een code', zichtbaar(mees, 'linkWoorden') && /Typ daar deze vier woorden/.test(mees.scherm()));
+      } finally { __server.profielAntwoord = 0; }
+    }
+  });
+
+  await regel('[3.6] de koppelcode: lukt het eigen schrijven en weigert de server een tweede sync daarna, dan staat de code er toch', async function (check) {
+    const mees = maakApparaat('Mees');
+    const echt = fetch;
+    let tweede = null;
+    fetch = function (url, o) {
+      const r = echt(url, o);
+      if (!tweede && o && o.method === 'PUT' && /\/v1\/profile\//.test(url)) {
+        tweede = r.then(function (x) {
+          if (x.status === 204) { __server.profielAntwoord = 500; mees.ev('syncNow()'); }
+          return x;
+        });
+        return tweede;
+      }
+      return r;
+    };
+    try {
       await mees.ev('linkShareFlow()');
       await wacht();
-      check('geen woorden en geen QR', !zichtbaar(mees, 'linkWoorden') && !/<svg/.test(mees.get('__els.modalBox.innerHTML')));
-      check('het venster zegt dat de server druk is en dat het later kan', /server is (nu )?(even )?druk/i.test(mees.scherm()) && /straks nog eens/.test(mees.scherm()));
-      check('niets over een nieuw apparaat tikken of typen', !/Typ daar deze vier woorden/.test(mees.scherm()));
-      check('Opnieuw proberen en Klaar staan er', kanTikken(mees, 'Opnieuw proberen') && kanTikken(mees, 'Klaar'));
-      MAX_PROFIELEN = voor;
-      tikTekst(mees, 'Opnieuw proberen');
-      await wacht();
-      check('nu staat er wel een code', zichtbaar(mees, 'linkWoorden') && /Typ daar deze vier woorden/.test(mees.scherm()));
-    } finally { MAX_PROFIELEN = voor; }
+      check('de code staat er', zichtbaar(mees, 'linkWoorden') && !/server is nu druk/.test(mees.scherm()));
+    } finally { fetch = echt; __server.profielAntwoord = 0; }
   });
 
-  await regel('[3.7] de koppelcode: zonder verbinding blijft de QR-uitleg staan zoals die was, en is de server alleen traag, dan staat de code er', async function (check) {
+  await regel('[3.7] de koppelcode: zonder verbinding blijft de QR-uitleg staan zoals die was', async function (check) {
     const mees = maakApparaat('Mees');
     await mees.ev('ensureAccount(); syncNow()');
     await wacht();
     geenNetwerk(mees);
     await mees.ev('linkShareFlow()');
     await wacht();
-    check('geen verbinding: de uitleg van de QR-route', /Geen verbinding met de server/.test(mees.scherm()) && !/server is (nu )?(even )?druk/i.test(mees.scherm()));
+    check('geen verbinding: de uitleg van de QR-route', /Geen verbinding met de server/.test(mees.scherm()) && !/server is nu druk/.test(mees.scherm()));
   });
 
   await regel('[5.7] uitnodigen: weigert de server het briefje, dan zegt de app dat het niet weg is en begint er geen wachten; daarna lukt het weer', async function (check) {
@@ -4605,12 +4663,24 @@ async function orakelTwee() {
       for (let j = 0; j < MAX_BUSES; j++) __server.buses[j.toString(16).padStart(64, '0')] = { blob: 'x', tot: __busNu() + BUS_TTL };
       await nodigUit(mees);
       const gezegd = mees.scherm() + ' ' + toastTekst(mees);
-      check('de app zegt dat de uitnodiging niet weg is', /uitnodiging (is )?niet (weg|verstuurd)|kon .* niet versturen/i.test(gezegd) && /zo nog eens|straks nog eens/.test(gezegd));
+      check('de app zegt dat de uitnodiging niet verstuurd is en dat het later kan', /uitnodiging is niet verstuurd/.test(gezegd) && /later nog eens/.test(gezegd) && !/straks|zo nog/.test(gezegd));
       check('er wordt niet gewacht', !/Wachten op/.test(mees.scherm()) && mees.get('INV === null && !MP'));
       __server.buses = {};
       await wacht();
       await nodigUit(mees);
       check('daarna lukt het weer: de uitnodiging ligt er en de app wacht', Object.keys(__server.buses).length === 1 && /Wachten op/.test(mees.scherm()));
     } finally { __server.buses = bussen; }
+  });
+
+  await regel('[5.8] uitnodigen: valt het netwerk weg bij het versturen van het briefje, dan zegt de app dat er geen verbinding is en dat de uitnodiging niet weg is', async function (check) {
+    const mees = maakApparaat('Mees'), fien = maakApparaat('Fien');
+    await wordenVrienden(mees, fien);
+    for (const x of [mees, fien]) x.ev('if (MP) mpStop(true); goHome()');
+    await wacht();
+    mees.ev('(function () { const echt = fetch; fetch = function (u, o) { return /\\/v1\\/bus$/.test(u) ? Promise.reject(new Error("net")) : echt(u, o); }; globalThis.__echtFetch = echt; })()');
+    await nodigUit(mees);
+    const gezegd = mees.scherm() + ' ' + toastTekst(mees);
+    check('de app zegt dat de uitnodiging niet verstuurd is, met woorden over de verbinding', /uitnodiging is niet verstuurd/.test(gezegd) && /geen verbinding/.test(gezegd) && /later nog eens/.test(gezegd));
+    check('er wordt niet gewacht en er ligt niets', !/Wachten op/.test(mees.scherm()) && mees.get('INV === null && !MP') && Object.keys(__server.buses).length === 0);
   });
 }

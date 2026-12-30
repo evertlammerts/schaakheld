@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-68DXvCuMr2G56ILMIjOTfxJk1OhHVaGhbm3aC+sb/B0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZpzmjitZNxuMpquggh8BdRqOxsj0zqz56VmCOJ3JJx4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -4213,8 +4213,6 @@ async function lookupCode(domein, words) {
    stand terugzetten. Elk falen is stil; offline is gewoon een dag zonder
    sync, nooit een kapotte app. */
 let syncTimer = 0, syncBusy = false, syncKlaar = Promise.resolve();
-/* de status waarmee de server het laatste schrijven van het profiel weigerde; 0 als het lukte of niet aankwam */
-let syncGeweigerd = 0;
 const SYNC_WACHT_MS = 5000;
 function netAvailable() { return typeof fetch === 'function'; }
 /* De server krijgt het geheim van het account nooit, want het profiel is met dat geheim versleuteld: hij krijgt een
@@ -4250,13 +4248,16 @@ async function haalProfiel() {
   if (JSON.stringify(DOC) !== voor) refreshAfterSync();
   return true;
 }
-async function syncNow() {
-  if (!ACC || !netAvailable() || syncBusy) return false;
+async function syncNow() { return (await syncPoging()).ok; }
+/* ok: het profiel staat op de server. geweigerd: de server gaf op het schrijven een antwoord dat niets te maken heeft
+   met dit apparaat (404, 429 of 5xx); bij geen antwoord is het false. Elke aanroep heeft zijn eigen uitkomst. */
+async function syncPoging() {
+  if (!ACC || !netAvailable() || syncBusy) return { ok: false, geweigerd: false };
   syncBusy = true;
   let klaar;
   syncKlaar = new Promise(r => { klaar = r; });
   let ok = false;
-  syncGeweigerd = 0;
+  let geweigerd = false;
   try {
     const vrienden = Object.keys(P.friends).join();
     if (await haalProfiel()) {
@@ -4272,16 +4273,16 @@ async function syncNow() {
     /* het overzetten lukte nog niet (een server zonder de route, of een verzoek dat faalde): zo'n account schrijft zoals voorheen */
     else if (status === 404 && !acc.toegang) status = await schrijf(acc.secret);
     ok = status === 204;
-    if (!ok && (status === 404 || status === 429 || status >= 500)) syncGeweigerd = status;
+    geweigerd = !ok && (status === 404 || status === 429 || status >= 500);
   } catch (e) {}
   syncBusy = false;
   klaar();
-  return ok;
+  return { ok, geweigerd };
 }
 /* wacht een sync die al loopt af en synct dan zelf */
 async function syncHelemaal() {
   while (syncBusy) await syncKlaar;
-  return syncNow();
+  return syncPoging();
 }
 /* alleen lezen: wat andere apparaten schreven erbij nemen, zonder het profiel terug te schrijven */
 async function leesProfiel() {
@@ -4337,11 +4338,11 @@ async function linkShareFlow() {
     } catch (e) {}
   }
   /* een server die een verzoek niet afmaakt, mag de code niet voor altijd tegenhouden */
-  const gesyncOk = await Promise.race([gesynct, new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
+  const poging = await Promise.race([gesynct, new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
   /* weigert de server het profiel, dan vindt het andere apparaat niets: dan geen code, hoe goed de code zelf ook aankwam */
-  if (gesyncOk === false && syncGeweigerd) {
+  if (poging && poging.geweigerd) {
     showModal('<div class="m-emoji">🔑</div><h2>Nieuw apparaat koppelen</h2>' +
-      '<p id="linkUitleg">De server is nu even druk, dus ik kan nog geen code maken. Probeer het straks nog eens!</p>' +
+      '<p id="linkUitleg">De server is nu druk, dus ik kan nog geen code maken. Probeer het later nog eens!</p>' +
       '<div class="m-btns"><button class="btn sun" id="linkNieuw">Opnieuw proberen</button>' +
       '<button class="btn plain" id="linkDone">Klaar</button></div>', () => {
         $('linkDone').addEventListener('click', () => closeModal());
@@ -7285,14 +7286,15 @@ async function inviteFriend(fid) {
   /* tijdens het wachten op de server kan het kind al op een binnengekomen
      uitnodiging zijn ingegaan; dan is onze eigen niet meer aan de orde */
   if (bezet()) return;
-  let weg = true;
+  let weg = true, netFout = false;
   try {
     const r = await fetch(SYNC_URL + '/v1/bus', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bus: to.bus, bewijs: to.bewijs, blob }) });
     weg = r.status === 204;
-  } catch (e) {}
+  } catch (e) { netFout = true; }
   if (bezet()) return;
-  if (!weg) { showToast('Je uitnodiging is niet verstuurd: de server is druk. Probeer het zo nog eens! 🛜'); return; }
+  if (netFout) { showToast('Je uitnodiging is niet verstuurd: er is geen verbinding. Probeer het later nog eens! 🛜'); return; }
+  if (!weg) { showToast('Je uitnodiging is niet verstuurd: de server is druk. Probeer het later nog eens! 🛜'); return; }
   INV = { fid, id: invId, bus: to.bus, bewijs: to.bewijs, tot: Date.now() + INVITE_TTL };
   laterTimer = setTimeout(() => {
     INV.laterKan = true;

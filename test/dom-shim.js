@@ -493,7 +493,7 @@ var __server = { links: {}, profiles: {}, wsrooms: {}, pending: {}, buses: {}, p
 var BUS_TTL = 10 * 60000, MAX_BUSES = 512, MAX_BUS_BLOB = 4 << 10, MAX_BUS_CHECK = 64;
 var POTJE_TTL = 30 * 24 * 3600000, MAX_POTJES = 1024;
 var LINK_TTL = 10 * 60000, MAX_LINKS = 8192;
-var PROFIEL_TTL = 365 * 24 * 3600000, MAX_PROFIELEN = 65536;
+var PROFIEL_TTL = 365 * 24 * 3600000, ONBEVESTIGD_TTL = 24 * 3600000, MAX_PROFIELEN = 65536;
 var KAMER_STILTE = 12 * 3600000, KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000;
 function __busNu() { return (typeof __datumBasis !== 'undefined' && __datumBasis !== null ? Date.now() : __klok) + __server.klok; }
 function __veegBussen() {
@@ -725,6 +725,7 @@ var fetch = function (url, opts) {
       const nieuw = typeof body.toegang === 'string' ? body.toegang.trim() : '';
       if (!prof || !(prof.tot > __busNu()) || prof.secret !== secret || nieuw.length < 16 || nieuw.length > 128) return res(404);
       prof.secret = nieuw;
+      prof.onbevestigd = false;
       prof.tot = __busNu() + PROFIEL_TTL;
       res(204);
     } else if (path.indexOf('/v1/profile/') === 0) {
@@ -735,9 +736,23 @@ var fetch = function (url, opts) {
         /* zoals maxBlob in server.go: een profiel boven 64 KB krijgt 413 */
         if ((body == null ? 0 : body.byteLength != null ? body.byteLength : body.length) > 65536) return res(413);
         if (prof && prof.secret !== secret) return res(404);
-        /* een volle tabel weigert een nieuw id met hetzelfde 404 als elk ander falen */
-        if (!prof && Object.keys(__server.profiles).length >= MAX_PROFIELEN) return res(404);
-        __server.profiles[id] = { secret, blob: new Uint8Array(body), tot: __busNu() + PROFIEL_TTL };
+        /* een test die de server een antwoord laat geven op elk schrijven: een weigering die niets met dit kind te maken heeft */
+        if (__server.profielAntwoord) return res(__server.profielAntwoord);
+        /* zoals handleProfilePut: een nieuw profiel is onbevestigd en leeft een dag, een tweede schrijven met het secret
+           bevestigt. Een volle tabel maakt plaats met het onbevestigde profiel dat het langst geleden schreef, en pas
+           als het nieuwe er staat; zijn er alleen bevestigde, dan weigert hij met hetzelfde 404 als elk ander falen */
+        let weg = null;
+        if (!prof && !(id in __server.profiles) && Object.keys(__server.profiles).length >= MAX_PROFIELEN) {
+          for (const k in __server.profiles) {
+            const p = __server.profiles[k];
+            if (p.onbevestigd && (weg === null || p.geschreven < __server.profiles[weg].geschreven)) weg = k;
+          }
+          if (weg === null) return res(404);
+        }
+        const nieuw = !prof;
+        __server.profiles[id] = { secret, blob: new Uint8Array(body), onbevestigd: nieuw, geschreven: (__server.schrijf = (__server.schrijf || 0) + 1),
+          tot: __busNu() + (nieuw ? ONBEVESTIGD_TTL : PROFIEL_TTL) };
+        if (weg !== null) delete __server.profiles[weg];
         res(204);
       } else {
         (!prof || prof.secret !== secret) ? res(404) : res(200, prof.blob);

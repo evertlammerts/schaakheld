@@ -44,9 +44,8 @@ const (
 	// een profiel dat nog niet twee keer geschreven is en geen andere sleutel
 	// kreeg, leeft kort: een verzonnen profiel krijgt zelden een tweede write
 	onbevestigdTTL = 24 * time.Hour
-	// een volle tabel zonder iets te vinden zoekt pas na deze tijd opnieuw
-	ruimteZoekPauze  = time.Minute
-	ruimteKandidaten = 256
+	// zo ver leest de veeg van een profielbestand: tot en met de kleine velden
+	kopBytes = 512
 	// base64 van maxBlob plus de JSON eromheen
 	profielBytesMax = (maxBlob+2)/3*4 + 512
 )
@@ -152,16 +151,17 @@ type server struct {
 	mux *http.ServeMux
 	m   *metrics
 
-	mu            sync.Mutex // beschermt alle tabellen hieronder en hun bestanden op schijf
-	links         map[string]linkEntry
-	accounts      int               // aantal profielbestanden, begrensd door maxAccounts
-	ruimte        []ruimteKandidaat // oudste onbevestigde profielen, van de laatste veeg
-	ruimteGezocht time.Time
-	profielVeeg   time.Time // wanneer veegProfielenLocked het laatst liep
-	rooms         map[string]*room
-	pending       map[string]*pendingPair
-	buses         map[string]busEntry
-	potjes        map[string]potjeEntry
+	mu          sync.Mutex // beschermt alle tabellen hieronder en hun bestanden op schijf
+	links       map[string]linkEntry
+	accounts    int               // aantal profielbestanden, begrensd door maxAccounts
+	kandidaten  []ruimteKandidaat // onbevestigde profielen, oudste eerst: wie plaats maakt in een volle tabel
+	gelezen     atomic.Int64      // bytes die profielbestanden lazen, voor de tests van wat de veeg leest
+	mapLezingen atomic.Int64      // keren dat de profielmap werd doorlopen
+	profielVeeg time.Time         // wanneer veegProfielenLocked het laatst liep
+	rooms       map[string]*room
+	pending     map[string]*pendingPair
+	buses       map[string]busEntry
+	potjes      map[string]potjeEntry
 
 	// losse semaforen (elk cfg.redeemSlots breed) voor de
 	// onge-authenticeerde schrijfpaden, zodat een vloed op het ene pad
@@ -467,12 +467,66 @@ func profielLeeft(pf profileFile, now time.Time) bool {
 	return now.Before(time.Unix(pf.Updated, 0).Add(ttl))
 }
 
+// leesKop leest van een profielbestand alleen de kleine velden die voor de
+// blob staan. Een bestand van voor die volgorde, of dat niet te lezen is,
+// leest hij helemaal.
+func (s *server) leesKop(id string) (pf profileFile, exists bool, err error) {
+	f, err := os.Open(s.profilePath(id))
+	if errors.Is(err, os.ErrNotExist) {
+		return pf, false, nil
+	}
+	if err != nil {
+		s.m.opslag.plus("read")
+		return pf, false, err
+	}
+	buf := make([]byte, kopBytes)
+	n, _ := io.ReadFull(f, buf)
+	f.Close()
+	s.gelezen.Add(int64(n))
+	if pf, ok := kopVan(buf[:n]); ok {
+		return pf, true, nil
+	}
+	return s.loadStored(id)
+}
+
+func kopVan(kop []byte) (pf profileFile, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(kop))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return pf, false
+	}
+	gezien := false
+	for dec.More() {
+		t, err := dec.Token()
+		sleutel, _ := t.(string)
+		if err != nil {
+			return pf, false
+		}
+		switch sleutel {
+		case "blob":
+			return pf, gezien
+		case "updated":
+			err = dec.Decode(&pf.Updated)
+			gezien = err == nil
+		case "onbevestigd":
+			err = dec.Decode(&pf.Onbevestigd)
+		default:
+			var weg json.RawMessage
+			err = dec.Decode(&weg)
+		}
+		if err != nil {
+			return pf, false
+		}
+	}
+	return pf, gezien
+}
+
 // veegProfielenLocked haalt verlopen profielen van de schijf, telt de rest
-// opnieuw en onthoudt de oudste onbevestigde profielen als kandidaat om plaats
-// te maken; een bestand dat niet te lezen is, blijft staan en telt mee.
+// opnieuw en bouwt de lijst op van onbevestigde profielen die plaats kunnen
+// maken; een bestand dat niet te lezen is, blijft staan en telt mee.
 func (s *server) veegProfielenLocked() {
 	now := s.cfg.now()
 	s.profielVeeg = now
+	s.mapLezingen.Add(1)
 	entries, err := os.ReadDir(s.cfg.dataDir)
 	if err != nil {
 		return
@@ -484,7 +538,7 @@ func (s *server) veegProfielenLocked() {
 		if !isJSON || e.IsDir() {
 			continue
 		}
-		pf, exists, err := s.loadStored(id)
+		pf, exists, err := s.leesKop(id)
 		if err == nil && exists && !profielLeeft(pf, now) && os.Remove(s.profilePath(id)) == nil {
 			if pf.Onbevestigd {
 				s.m.onbevestigdVerlopen.Add(1)
@@ -497,11 +551,8 @@ func (s *server) veegProfielenLocked() {
 		n++
 	}
 	s.accounts = n
-	sort.Slice(kandidaten, func(i, j int) bool { return kandidaten[i].updated < kandidaten[j].updated })
-	if len(kandidaten) > ruimteKandidaten {
-		kandidaten = kandidaten[:ruimteKandidaten]
-	}
-	s.ruimte = kandidaten
+	sort.SliceStable(kandidaten, func(i, j int) bool { return kandidaten[i].updated < kandidaten[j].updated })
+	s.kandidaten = kandidaten
 }
 
 type ruimteKandidaat struct {
@@ -509,58 +560,44 @@ type ruimteKandidaat struct {
 	updated int64
 }
 
-// maakRuimteLocked geeft een plek vrij in een volle tabel: eerst wat verlopen
-// is, dan het onbevestigde profiel dat het langst geleden schreef; een
-// bevestigd profiel blijft altijd staan. De kandidaten komen van een veeg over
-// de map, en een veeg die niets vond, wacht ruimteZoekPauze, zodat een
-// spuiter de map niet bij elk verzoek laat doorlopen.
-func (s *server) maakRuimteLocked() bool {
-	now := s.cfg.now()
-	for {
-		for len(s.ruimte) > 0 {
-			k := s.ruimte[0]
-			s.ruimte = s.ruimte[1:]
-			pf, exists, err := s.loadStored(k.id)
-			if err != nil || !exists || !pf.Onbevestigd || pf.Updated != k.updated {
-				continue
-			}
-			if os.Remove(s.profilePath(k.id)) != nil {
-				continue
-			}
-			s.accounts--
-			if profielLeeft(pf, now) {
-				s.m.plaats.plus("accounts")
-			} else {
-				s.m.onbevestigdVerlopen.Add(1)
-			}
-			return true
+// kiesPlaatsLocked geeft het oudste onbevestigde profiel dat nog zo op
+// schijf staat als de lijst zegt; wat intussen bevestigd of overschreven is,
+// gaat van de lijst. Het profiel blijft staan: het gaat pas weg als het
+// nieuwe bestand er is.
+func (s *server) kiesPlaatsLocked() (pf profileFile, ok bool) {
+	for len(s.kandidaten) > 0 {
+		k := s.kandidaten[0]
+		pf, exists, err := s.leesKop(k.id)
+		if err == nil && exists && pf.Onbevestigd && pf.Updated == k.updated {
+			return pf, true
 		}
-		if s.accounts < s.cfg.maxAccounts {
-			return true
-		}
-		if !s.ruimteGezocht.IsZero() && now.Sub(s.ruimteGezocht) < ruimteZoekPauze {
-			return false
-		}
-		s.ruimteGezocht = now
-		// de dagelijkse veeg houdt zijn eigen tijd
-		veeg := s.profielVeeg
-		s.veegProfielenLocked()
-		s.profielVeeg = veeg
-		if s.accounts < s.cfg.maxAccounts {
-			return true
-		}
-		if len(s.ruimte) == 0 {
-			return false
-		}
+		s.kandidaten = s.kandidaten[1:]
+	}
+	return pf, false
+}
+
+// maakPlaatsLocked haalt het profiel weg dat kiesPlaatsLocked gaf.
+func (s *server) maakPlaatsLocked(pf profileFile) {
+	if os.Remove(s.profilePath(s.kandidaten[0].id)) != nil {
+		return
+	}
+	s.kandidaten = s.kandidaten[1:]
+	s.accounts--
+	if profielLeeft(pf, s.cfg.now()) {
+		s.m.plaats.plus("accounts")
+	} else {
+		s.m.onbevestigdVerlopen.Add(1)
 	}
 }
 
+// De kleine velden staan voor de blob: de veeg leest alleen het begin van
+// het bestand.
 type profileFile struct {
-	SecretHash string `json:"secret_hash"`
-	Blob       string `json:"blob"`
-	Updated    int64  `json:"updated"`
+	Updated int64 `json:"updated"`
 	// ontbreekt in een bestand van voor de bevestiging: dat telt als bevestigd
-	Onbevestigd bool `json:"onbevestigd,omitempty"`
+	Onbevestigd bool   `json:"onbevestigd,omitempty"`
+	SecretHash  string `json:"secret_hash"`
+	Blob        string `json:"blob"`
 }
 
 // bearerHash haalt het accountSecret uit de Authorization-header en hasht
@@ -602,6 +639,7 @@ func (s *server) loadStored(id string) (pf profileFile, exists bool, err error) 
 		s.m.opslag.plus("read")
 		return pf, false, err
 	}
+	s.gelezen.Add(int64(len(data)))
 	if json.Unmarshal(data, &pf) != nil {
 		return pf, false, nil
 	}
@@ -701,20 +739,26 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	// begrensd: anders schrijft een spuiter met verzonnen ids de schijf
-	// vol. Zelfde antwoord als elk ander falen, dus geen vol-orakel; dat
-	// het echt vol raakt ziet de monitoring op de homelab, niet de klant.
-	if !exists && !verlopen && s.accounts >= s.cfg.maxAccounts && !s.maakRuimteLocked() {
-		s.m.vol.plus("accounts")
-		notFound(w)
-		return
-	}
 	// een adres dat zijn nieuwe profielen op heeft, krijgt hetzelfde antwoord
 	adres, now := clientAdres(r), s.cfg.now()
 	if !exists && !s.adressen.past(quotaProfielen, adres, now) {
 		s.m.quota.plus("accounts")
 		notFound(w)
 		return
+	}
+	// begrensd: anders schrijft een spuiter met verzonnen ids de schijf
+	// vol. Zelfde antwoord als elk ander falen, dus geen vol-orakel; dat
+	// het echt vol raakt ziet de monitoring op de homelab, niet de klant.
+	// Een volle tabel geeft een plek aan het oudste onbevestigde profiel,
+	// maar pas als het nieuwe bestand er staat.
+	var plaats profileFile
+	maaktPlaats := false
+	if !exists && !verlopen && s.accounts >= s.cfg.maxAccounts {
+		if plaats, maaktPlaats = s.kiesPlaatsLocked(); !maaktPlaats {
+			s.m.vol.plus("accounts")
+			notFound(w)
+			return
+		}
 	}
 	out := profileFile{
 		SecretHash: hash,
@@ -733,6 +777,10 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	}
 	if !exists {
 		s.adressen.tel(quotaProfielen, adres, now)
+		s.kandidaten = append(s.kandidaten, ruimteKandidaat{id, out.Updated})
+	}
+	if maaktPlaats {
+		s.maakPlaatsLocked(plaats)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
