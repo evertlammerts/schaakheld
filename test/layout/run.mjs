@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', 'V2', 'V9']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', 'V2', 'V9', 'V10']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -1910,6 +1910,22 @@ for (const [W, H] of [[360, 640], [375, 553]]) {
       const doos2 = await rect('#modalBox'), koppel2 = await rect('#setKoppel'), wis2 = await rect('#setReset');
       check(n, 'de doos is niet breder dan het scherm en Alles wissen is te bereiken', !!doos2 && doos2.left >= 0 && doos2.right <= ${W} + 0.5 && !!wis2 && wis2.top >= 0 && wis2.bottom <= ${H} + 0.5);
       check(n, 'de rij is minstens 44 hoog en niet breder dan het scherm', !!koppel2 && koppel2.bottom - koppel2.top >= 44 && koppel2.left >= 0 && koppel2.right <= ${W} + 0.5);` });
+}
+
+/* de vraag voor een speellink zegt dat de link van een vreemde kan komen, en past met beide knoppen in beeld */
+for (const [W, H] of KLEIN) {
+  const n = '[V10] ' + W + 'x' + H + ': de vraag voor een speellink met de waarschuwing: de doos, Ja en Nee staan in beeld en de zin past';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H}, {});
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => handlePlayString('zW_Mn7fF3mkK0q-UYDaVbw.G2brQ9_TwApaNNOCYGMTIw'));
+      await page.waitForTimeout(500);
+      const doos = await rect('#modalBox'), ja = await rect('#mpJa'), nee = await rect('#mpNee'), zin = await rect('#modalBox p');
+      check(n, 'het venster met de waarschuwing', !!zin && /kan ook van iemand komen die je niet kent/.test(await page.evaluate(() => document.getElementById('modalBox').textContent)));
+      check(n, 'de doos, Ja en Nee in beeld', binnen(doos, ${W}, ${H}) && binnen(ja, ${W}, ${H}) && binnen(nee, ${W}, ${H}));
+      check(n, 'de zin past in de doos', !!zin && !!doos && zin.left >= doos.left - 0.5 && zin.right <= doos.right + 0.5 && zin.bottom <= doos.bottom + 0.5);
+      check(n, 'niets in het venster scrolt', await page.evaluate(() => { const b = document.getElementById('modalBox'); return b.scrollHeight <= b.clientHeight + 1; }));` });
 }
 
 /* het blad: elke rij is minstens 56 hoog, de titel staat boven waar het ding staat, en niets is breder dan het scherm */

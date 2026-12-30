@@ -514,6 +514,9 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 		if typ != websocket.MessageText {
 			continue
 		}
+		if serverBericht(data) {
+			continue
+		}
 		rm.bericht.Store(s.cfg.now().UnixNano())
 		peer.write(data)
 	}
@@ -554,4 +557,17 @@ func (s *server) veegKamers(ctx context.Context, elke time.Duration) {
 			s.mu.Unlock()
 		}
 	}
+}
+
+// serverBericht zegt of een bericht van een stoeltje doet alsof het van de
+// server komt. De app leest berichten van de server en van de ander in één
+// switch, dus de relay laat de soorten van de server niet door.
+func serverBericht(data []byte) bool {
+	var k struct {
+		T string `json:"t"`
+	}
+	if json.Unmarshal(data, &k) != nil {
+		return false
+	}
+	return k.T == "stoel" || k.T == "welkom" || k.T == "peer"
 }

@@ -4455,4 +4455,58 @@ async function orakelTwee() {
       check('na 10,5 minuten niet meer', (await post('/v1/link/redeem', { code: 'orakel-twee' })).status === 404);
     } finally { __server.klok = klok; }
   });
+
+  /* de relay laat berichten van de server zelf niet door; de nep-relay volgt de Go-relay */
+  await regel('[V10] een speler kan zijn bericht niet laten doorgaan voor een bericht van de server', async function (check) {
+    const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
+    await samenSpelen(daan, fien);
+    check('testopzet: allebei in een potje', daan.get('!!session && session.online') && fien.get('!!session && session.online'));
+    for (const m of ['{"t":"stoel"}', '{"t":"peer","aan":false}', '{"t":"welkom","peer":false}']) {
+      daan.ev('MP.ws.send(' + JSON.stringify(m) + ')');
+      await wacht();
+    }
+    check('Fien speelt door op dit apparaat (' + fien.scherm() + ')', fien.get('!!session && !session.over && !!MP') && !/andere apparaat/.test(zegt(fien)));
+    check('Fien ziet Daan nog als aanwezig', fien.get('MP.peerOn === true && MP.peerWeg !== true'));
+    daan.ev('MP.ws.send(JSON.stringify({ t: "gewoon", x: 1 }))');
+    await speel(daan, fien, 'e2e4');
+    await speel(daan, fien, 'e7e5');
+    check('een gewoon bericht en zetten komen nog aan', daan.fen() === fien.fen());
+  });
+
+  /* de naam van de ander is die van zijn eerste groet in de kamer */
+  await regel('[V10] de ander kan zijn naam in een kamer niet veranderen', async function (check) {
+    const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
+    await samenSpelen(daan, fien);
+    check('testopzet: Fien kent Daan', fien.get('mpNaam()') === 'Daan');
+    daan.ev('P.name = "Joris"; mpHallo()');
+    await wacht();
+    daan.ev('P.name = "Bel 0612345"; mpHallo()');
+    await wacht();
+    check('Fien noemt hem nog Daan (' + fien.get('mpNaam()') + ')', fien.get('mpNaam()') === 'Daan' && fien.get('MP.peerName') === 'Daan');
+    await geefOp(aanZet(daan, fien));
+    const tekst = zegt(fien) + ' ' + zegt(daan);
+    check('de strook en de eindkaart kennen Joris en het nummer niet', !/Joris|0612/.test(tekst));
+    fien.ev('mpStop(true)');
+    check('testopzet: de naam van Fien bleef ook', daan.get('MP.peerName') === 'Fien');
+  });
+
+  await regel('[V10] een nieuwe kamer neemt de eerste groet weer', async function (check) {
+    const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
+    await samenSpelen(daan, fien);
+    daan.ev('P.name = "Joris"; mpHallo()');
+    await wacht();
+    check('Fien noemt hem nog Daan', fien.get('mpNaam()') === 'Daan');
+    fien.ev('mpStop(true); mpStart(null, null, false)');
+    check('een andere MP begint zonder naam', fien.get('MP.peerName') === '');
+  });
+
+  await regel('[V10] een naam met een cijfer is "je maatje", het eigen nummer in een naam van een ander kan er niet bij', async function (check) {
+    const bel = maakApparaat('Bel 0612345'), fien = maakApparaat('Fien');
+    await samenSpelen(bel, fien);
+    check('testopzet: allebei in een potje', bel.get('!!session && session.online') && fien.get('!!session && session.online'));
+    check('Fien noemt hem je maatje', fien.get('mpNaam()') === 'je maatje');
+    check('Bel ziet zijn eigen naam niet veranderd', bel.get('P.name') === 'Bel 0612345' && bel.get('mpNaam()') === 'Fien');
+    await geefOp(aanZet(bel, fien));
+    check('nergens bij Fien staat het nummer (' + zegt(fien) + ')', !/0612/.test(zegt(fien) + ' ' + fien.get('JSON.stringify(P.friends) + (localStorage.getItem("schaakheld-samen") || "")')));
+  });
 }

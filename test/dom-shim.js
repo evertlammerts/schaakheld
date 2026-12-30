@@ -561,6 +561,12 @@ function __wisKamer(id) {
     if (so && so.readyState === 1) so._sluit(1008, 'onbekend', true);
   }
 }
+function __serverBericht(data) {
+  let m;
+  try { m = JSON.parse(data); } catch (e) { return false; }
+  return !!m && typeof m === 'object' && (m.t === 'stoel' || m.t === 'welkom' || m.t === 'peer');
+}
+
 /* zoals room.go: een kamer heeft een potje zodra beide stoeltjes ooit
    verbonden waren; stil is pas stil als er niemand verbonden is */
 function __heeftPotje(rm) { return rm.order.every(tok => rm.joined[tok]); }
@@ -825,6 +831,8 @@ function WebSocket(url) {
       if (p) lever(p, '{"t":"peer","aan":true}');
       return;
     }
+    /* zoals room.go: een speler stuurt de berichten van de server zelf niet door */
+    if (__serverBericht(data)) return;
     self._rm.bericht = __busNu();
     const p = peer();
     if (p) lever(p, data);

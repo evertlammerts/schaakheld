@@ -1080,7 +1080,9 @@ function mpEmojiTrio(roomId) {
   return out.join(' ');
 }
 
-function mpNaam() { return (MP && MP.peerName) || 'je maatje'; }
+/* een naam met een cijfer kan een telefoonnummer dragen */
+function veiligeNaam(n) { return n && !/\p{Nd}/u.test(n) ? n : 'je maatje'; }
+function mpNaam() { return veiligeNaam(MP && MP.peerName); }
 
 /* ---------- een vriendenpotje bewaard: per apparaat, buiten het profiel ----------
    Een kaart van potjes per potje-id, zodat potjes die dagen doorlopen later
@@ -1373,7 +1375,7 @@ function toonOudEinde(gameId) {
   const b = leesSamenAlles().find(x => x.r.gameId === gameId);
   const u = b && geldigeUitslag(b.r.result);
   if (!u || (MP && MP.gameId === gameId)) { renderVerder(); return; }
-  const naam = b.r.peerName || 'je maatje';
+  const naam = veiligeNaam(b.r.peerName);
   session = { kind: 'game', online: true, S: b.S, level: 0, tips: 0, over: false, pending: null, myColor: b.r.myColor,
     oud: { naam, gameId, fid: b.r.fid || null, paar: b.r.paar || null, tel: typeof b.r.tel === 'string' ? b.r.tel : null, result: u },
     eerderAfgelopen: true };
@@ -1596,7 +1598,8 @@ function mpMsg(m) {
          innerHTML: strip alles waarmee je een tag of entity kunt bouwen
          (<, >, &) plus stuurtekens, hier bij de grens. Accenten (José,
          Zoë) blijven. Zo is mpNaam() overal veilig te gebruiken. */
-      MP.peerName = String(m.naam || '').replace(/[<>&\x00-\x1f]/g, '').trim().slice(0, 14);
+      /* de eerste groet met een naam beslist; een latere groet kan de naam niet meer veranderen */
+      if (!MP.peerName) MP.peerName = String(m.naam || '').replace(/[<>&\x00-\x1f]/g, '').trim().slice(0, 14);
       MP.peerOn = true;
       MP.peerWeg = false;
       /* elke groet zegt of de app vrienden worden als toestand kent, met het nummer van zijn sessie */
@@ -2278,7 +2281,7 @@ function handlePlayString(rest) {
   const room = rest.slice(0, dot), seat = rest.slice(dot + 1);
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(room) || !/^[A-Za-z0-9_-]{8,64}$/.test(seat)) return false;
   showModal('<div class="m-emoji">🤝</div><h2>Meespelen?</h2>' + samenKapotZin() +
-    '<p>Je maatje wil een potje schaken. Doe je mee?</p>' +
+    '<p>Je maatje wil een potje schaken. Een link kan ook van iemand komen die je niet kent. Speel alleen als jullie samen zijn of elkaar bellen.</p>' +
     '<div class="m-btns"><button class="btn sun" id="mpJa">Ja, spelen! 🤝</button>' +
     '<button class="btn plain" id="mpNee">Nee</button></div>', () => {
       $('mpJa').addEventListener('click', () => {
@@ -3744,7 +3747,7 @@ let jaWacht = null;
 function uitdagingJa(gameId) {
   const r = (samenRauw() || {})[gameId], fid = r && r.fid;
   if (!r || r.state !== 'uitdaging' || r.mijnUitdaging || !fid) { renderVerder(); return; }
-  const nr = b64url(randBytes(6)), naam = (P.friends[fid] || {}).naam || r.peerName;
+  const nr = b64url(randBytes(6)), naam = (P.friends[fid] || {}).naam || veiligeNaam(r.peerName);
   jaWacht = gameId;
   /* Stoppen: een ja dat nog niet weg is, vervalt; een ja dat onderweg is, kan niet terug, en het potje komt dan op de
      kaart zoals elk potje, nooit als bord dat vanzelf opengaat */
@@ -3793,7 +3796,7 @@ function uitdagingNee(gameId) {
   if (!r || !r.fid || r.state !== 'uitdaging' || r.mijnUitdaging) return;
   pasToe(r.fid, { soort: 'nee', id: gameId });
   thuisVerversen();
-  showToast('Oké. ' + ((P.friends[r.fid] || {}).naam || r.peerName) + ' ziet het bij het openen van SchaakHeld.');
+  showToast('Oké. ' + ((P.friends[r.fid] || {}).naam || veiligeNaam(r.peerName)) + ' ziet het bij het openen van SchaakHeld.');
 }
 /* het wachtscherm van een verstuurde uitnodiging; het gaat even opzij als er
    ondertussen zelf een uitnodiging binnenkomt, en komt dan hier weer terug */
@@ -5371,7 +5374,7 @@ function kiesOefening(P, st, now) {
    kaart), en wie uitdaagde hoort tot de eigen eerste zet dat de vriend meedoet. Een potje dat niet bewaard kon
    worden, belooft niet dat het blijft staan. */
 function samenItem(s) {
-  const naam = s.peerName || 'je maatje', n = (s.moves || []).length, ikWit = s.myColor !== 'b', beurt = (n % 2 === 0) === ikWit;
+  const naam = veiligeNaam(s.peerName), n = (s.moves || []).length, ikWit = s.myColor !== 'b', beurt = (n % 2 === 0) === ikWit;
   const actie = { go: 'samen', gameId: s.gameId }, titel = 'Je potje met ' + naam, tijd = +s.beurtT || 0;
   /* tussen vrienden staat een aanbod veertien dagen: de kaart zegt tot welke dag het kind kan antwoorden */
   if (s.bod) {
@@ -5506,7 +5509,7 @@ function vriendItems(alle) {
     if ((samenWeg && b.r.gameId === samenWeg.gameId) || b.r.nee || b.r.neeWacht || b.r.ingetrokken ||
       (b.r.fid && P.friends[b.r.fid] && P.friends[b.r.fid].weg)) continue;
     const hier = !!(MP && MP.S && MP.gameId === b.r.gameId), vriend = !!(hier ? MP.viaFriend : b.r.fid);
-    const S = hier ? MP.S : b.S, naam = (hier ? MP.peerName : b.r.peerName) || 'je maatje', kleur = hier ? MP.myColor : b.r.myColor;
+    const S = hier ? MP.S : b.S, naam = veiligeNaam(hier ? MP.peerName : b.r.peerName), kleur = hier ? MP.myColor : b.r.myColor;
     const fid = (hier ? MP.viaFriend : b.r.fid) || null;
     const uitslag = hier ? MP.result : b.r.result, gezien = hier ? MP.shown : b.r.shown === true;
     /* een potje waarvan dit kind het einde op een ander apparaat zag: niet meer op de kaart */
@@ -5628,9 +5631,9 @@ function bezigBlad(lijst) {
 /* wie wit heeft, begint: dat zegt de uitdaging meteen */
 function zinKleur(kleur, naam) { return kleur === 'w' ? 'Jij speelt met wit: jij begint.' : 'Jij speelt met zwart: ' + naam + ' begint.'; }
 function uitdagingVraag(gameId) {
-  const r = (samenRauw() || {})[gameId], naam = r ? escHtml(r.peerName || 'je maatje') : '';
+  const r = (samenRauw() || {})[gameId], naam = r ? escHtml(veiligeNaam(r.peerName)) : '';
   if (!r || r.state !== 'uitdaging' || r.mijnUitdaging) return;
-  showModal('<div class="m-emoji">♟️</div><h2>' + naam + ' daagt je uit</h2><p>' + escHtml(zinKleur(r.myColor, r.peerName || 'je maatje')) + '</p>' +
+  showModal('<div class="m-emoji">♟️</div><h2>' + naam + ' daagt je uit</h2><p>' + escHtml(zinKleur(r.myColor, veiligeNaam(r.peerName))) + '</p>' +
     '<div class="m-btns"><button class="btn sun" id="uvJa">Ja, spelen!</button><button class="btn plain" id="uvNee">Nu niet</button></div>', () => {
       $('uvJa').addEventListener('click', () => { closeModal(); uitdagingJa(gameId); });
       $('uvNee').addEventListener('click', () => { closeModal(); uitdagingNee(gameId); });
@@ -9699,7 +9702,7 @@ function confirmReset() {
   const lopend = Object.keys(g).map(k => g[k]).filter(r => samenVorm(r, r.gameId) && r.fid && !r.result && !r.nee && !r.ingetrokken && P.friends[r.fid]);
   const potjes = ander ? [] : lopend.filter(r => r.state !== 'uitdaging');
   const namen = potjes.map(r => P.friends[r.fid].naam);
-  if (!ander && sp && !sp.r.result && !sp.r.fid) namen.push(sp.r.peerName || 'je maatje');
+  if (!ander && sp && !sp.r.result && !sp.r.fid) namen.push(veiligeNaam(sp.r.peerName));
   const lijst = namen.length > 1 ? namen.slice(0, -1).map(escHtml).join(', ') + ' en ' + escHtml(namen[namen.length - 1]) : escHtml(namen[0] || '');
   showModal('<div class="m-emoji">🗑️</div><h2>Alles wissen?</h2>' +
     '<p>Je naam, je XP, je sterren, je level, je trofeeën en een potje dat bezig is gaan weg van dit apparaat.' +

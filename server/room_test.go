@@ -903,3 +903,60 @@ func TestRelayFoutToken(t *testing.T) {
 		t.Fatal("onbekende kamer hoort een gesloten verbinding te geven")
 	}
 }
+
+// Een speler mag niet doen alsof zijn bericht van de server komt: de relay
+// laat de drie soorten berichten van de server zelf niet door.
+func TestRelayLaatServerBerichtenNietDoor(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	w := do(t, s, "POST", "/v1/room", "", nil)
+	var rm struct{ Room, Seat, Guest string }
+	json.Unmarshal(w.Body.Bytes(), &rm)
+
+	host := wsDial(t, ctx, ts, rm.Room, rm.Seat)
+	if got := wsRead(t, ctx, host); !strings.Contains(got, "welkom") {
+		t.Fatalf("host verwacht welkom, kreeg %q", got)
+	}
+	gast := wsDial(t, ctx, ts, rm.Room, rm.Guest)
+	if got := wsRead(t, ctx, gast); !strings.Contains(got, "welkom") {
+		t.Fatalf("gast verwacht welkom, kreeg %q", got)
+	}
+	if got := wsRead(t, ctx, host); !strings.Contains(got, `"aan":true`) {
+		t.Fatalf("host verwacht peer-aan, kreeg %q", got)
+	}
+
+	nep := []string{
+		`{"t":"stoel"}`,
+		`{"t":"welkom","peer":true}`,
+		`{"t":"peer","aan":false}`,
+		`{"t":"peer","aan":true,"naam":"x"}`,
+		` { "t" : "stoel" } `,
+	}
+	for _, m := range nep {
+		if err := host.Write(ctx, websocket.MessageText, []byte(m)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	echt := []string{
+		`{"t":"zet","from":12,"to":28}`,
+		`geen json`,
+		`{"t":"hallo","naam":"Sem"}`,
+		`{"t":"stoelen"}`,
+		`{"t":["stoel"]}`,
+		`{"x":"stoel"}`,
+	}
+	for _, m := range echt {
+		if err := host.Write(ctx, websocket.MessageText, []byte(m)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range echt {
+		if got := wsRead(t, ctx, gast); got != m {
+			t.Fatalf("gast kreeg %q, wil %q", got, m)
+		}
+	}
+}
