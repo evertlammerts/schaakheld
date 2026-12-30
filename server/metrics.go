@@ -58,9 +58,9 @@ func newMetrics() *metrics {
 	return &metrics{
 		start: time.Now(),
 		rev:   rev, aangepast: aangepast, goversie: goversie,
-		vol:       nieuweTeller("accounts", "buses", "links", "rooms", "websockets"),
+		vol:       nieuweTeller("accounts", "buses", "links", "potjes", "rooms", "websockets"),
 		plaats:    nieuweTeller("pending", "potjes", "rooms"),
-		druk:      nieuweTeller("bus", "link", "pair", "potje", "put", "redeem", "room"),
+		druk:      nieuweTeller("bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"),
 		opslag:    nieuweTeller("read", "write", "handover-read"),
 		verzoeken: map[[2]string]int64{},
 	}

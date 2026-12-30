@@ -58,7 +58,10 @@ func newTestServer(t *testing.T, mut func(*config)) (*server, *fakeClock) {
 		maxPending:  maxPending,
 		maxBuses:    maxBuses,
 		maxPotjes:   maxPotjes,
-		now:         clk.now,
+		// de tests die een tabel vullen komen van een adres; de tests van de
+		// quota zetten kleine grenzen
+		perAdres: adresLimieten{1 << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20, 1 << 20},
+		now:      clk.now,
 		// op macOS kost een fsync zo'n 8 ms en de grenstests schrijven duizenden
 		// bestanden; de schijftests zetten hem weer aan met fsync nil
 		fsync: func(*os.File) error { return nil },

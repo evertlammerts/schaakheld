@@ -57,9 +57,10 @@ const (
 	defaultMaxRooms    = 1024
 	defaultMaxWs       = 2048
 	defaultMaxPending  = 1024
-	defaultMaxBuses    = 4096
+	defaultMaxBuses    = 8192
 	defaultMaxPotjes   = 4096
 	defaultStopWacht   = 10 * time.Second
+	defaultCheckSlots  = 64
 )
 
 // hoogstensInVenster: zoveel verzoeken kan een pad met slots plekken die
@@ -75,6 +76,15 @@ func linkTabelTeKlein(delay time.Duration, slots, maxLinks int) bool {
 		return true
 	}
 	return hoogstensInVenster(linkTTL, delay, slots) >= maxLinks
+}
+
+// busTabelTeKlein: kan iemand met de rem van POST /v1/bus de tabel met
+// uitnodigingen binnen hun leven vol zetten? Dan krijgt een echt kind 429.
+func busTabelTeKlein(delay time.Duration, slots, maxBuses int) bool {
+	if delay <= 0 {
+		return true
+	}
+	return hoogstensInVenster(busTTL, delay, slots) >= maxBuses
 }
 
 var (
@@ -114,6 +124,8 @@ type config struct {
 	maxPending  int                  // max helften en matches van woordcodes tegelijk
 	maxBuses    int                  // max uitnodigingen tegelijk
 	maxPotjes   int                  // max staten van een paar
+	checkSlots  int                  // gelijktijdige bus-checks
+	perAdres    adresLimieten        // nieuwe entries en verbindingen per client-adres
 	overdracht  string               // pad van het overdrachtsbestand; leeg is geen overdracht
 	stopWacht   time.Duration        // hoe lang een stop op lopende verzoeken wacht
 	queueWait   time.Duration        // hoe lang een verzoek op een slot wacht
@@ -149,7 +161,10 @@ type server struct {
 	roomC   chan struct{}
 	pairC   chan struct{}
 	busC    chan struct{}
+	checkC  chan struct{}
 	potjeC  chan struct{}
+
+	adressen *adressen
 
 	wsActive atomic.Int32 // gelijktijdige websocket-verbindingen, begrensd door cfg.maxWs
 
@@ -192,6 +207,10 @@ func newServer(cfg config) (*server, error) {
 	if cfg.maxPotjes <= 0 {
 		cfg.maxPotjes = defaultMaxPotjes
 	}
+	if cfg.checkSlots <= 0 {
+		cfg.checkSlots = defaultCheckSlots
+	}
+	cfg.perAdres = cfg.perAdres.metStandaard()
 	if cfg.stopWacht <= 0 {
 		cfg.stopWacht = defaultStopWacht
 	}
@@ -202,21 +221,23 @@ func newServer(cfg config) (*server, error) {
 		return nil, err
 	}
 	s := &server{
-		cfg:     cfg,
-		m:       newMetrics(),
-		links:   map[string]linkEntry{},
-		rooms:   map[string]*room{},
-		pending: map[string]*pendingPair{},
-		buses:   map[string]busEntry{},
-		potjes:  map[string]potjeEntry{},
-		wsConns: map[*websocket.Conn]struct{}{},
-		redeemC: make(chan struct{}, cfg.redeemSlots),
-		linkC:   make(chan struct{}, cfg.redeemSlots),
-		putC:    make(chan struct{}, cfg.redeemSlots),
-		roomC:   make(chan struct{}, cfg.redeemSlots),
-		pairC:   make(chan struct{}, cfg.redeemSlots),
-		busC:    make(chan struct{}, cfg.redeemSlots),
-		potjeC:  make(chan struct{}, cfg.redeemSlots),
+		cfg:      cfg,
+		m:        newMetrics(),
+		links:    map[string]linkEntry{},
+		rooms:    map[string]*room{},
+		pending:  map[string]*pendingPair{},
+		buses:    map[string]busEntry{},
+		potjes:   map[string]potjeEntry{},
+		wsConns:  map[*websocket.Conn]struct{}{},
+		adressen: nieuweAdressen(cfg.perAdres),
+		redeemC:  make(chan struct{}, cfg.redeemSlots),
+		linkC:    make(chan struct{}, cfg.redeemSlots),
+		putC:     make(chan struct{}, cfg.redeemSlots),
+		roomC:    make(chan struct{}, cfg.redeemSlots),
+		pairC:    make(chan struct{}, cfg.redeemSlots),
+		busC:     make(chan struct{}, cfg.redeemSlots),
+		checkC:   make(chan struct{}, cfg.checkSlots),
+		potjeC:   make(chan struct{}, cfg.redeemSlots),
 	}
 	entries, err := os.ReadDir(cfg.dataDir)
 	if err != nil {
@@ -254,7 +275,15 @@ func newServer(cfg config) (*server, error) {
 
 func (s *server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w := &statusWriter{ResponseWriter: rw}
-	s.cors(w, r)
+	if !s.cors(w, r) {
+		http.Error(w, "origin niet toegestaan", http.StatusForbidden)
+		_, route := s.mux.Handler(r)
+		if route == "" {
+			route = "other"
+		}
+		s.m.verzoek(route, w.code())
+		return
+	}
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		s.m.verzoek("OPTIONS", w.code())
@@ -268,23 +297,26 @@ func (s *server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	s.m.verzoek(route, w.code())
 }
 
-// cors staat alleen de origins van -origin toe. Zonder Origin-header (curl)
-// doen we niets: CORS is een browserhek, geen autorisatie.
-func (s *server) cors(w http.ResponseWriter, r *http.Request) {
+// cors staat alleen de origins van -origin toe en zegt false bij een andere:
+// die krijgt geen handler, want een webpagina van een ander kan anders de
+// browsers van zijn bezoekers kamers en uitnodigingen laten maken. Zonder
+// Origin-header (curl, de app zelf) doen we niets.
+func (s *server) cors(w http.ResponseWriter, r *http.Request) bool {
 	o := r.Header.Get("Origin")
 	if o == "" {
-		return
+		return true
 	}
 	w.Header().Add("Vary", "Origin")
 	if !slices.Contains(s.cfg.origins, o) {
 		s.m.origin.Add(1)
-		return
+		return false
 	}
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", o)
 	h.Set("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS")
 	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 	h.Set("Access-Control-Max-Age", "86400")
+	return true
 }
 
 /* ---------- koppelcodes (endpoint 1 en 2) ---------- */
@@ -317,6 +349,8 @@ func (s *server) wachtrijNaam(c chan struct{}) string {
 		return "pair"
 	case s.busC:
 		return "bus"
+	case s.checkC:
+		return "buscheck"
 	case s.potjeC:
 		return "potje"
 	}
@@ -349,12 +383,20 @@ func (s *server) handleLink(w http.ResponseWriter, r *http.Request) {
 	// begrensd: wie het endpoint bespuit met verzonnen codes vult anders
 	// onbeperkt geheugen binnen een TTL-venster
 	vol := len(s.links) >= s.cfg.maxLinks
-	if !vol {
-		s.links[in.Code] = linkEntry{payload: in.Payload, expires: s.cfg.now().Add(linkTTL)}
+	// een adres over zijn grens krijgt ook voor een bestaande code 429, net als bij een volle tabel
+	adres, now := clientAdres(r), s.cfg.now()
+	pas := s.adressen.past(quotaKoppelcodes, adres, now)
+	if !vol && pas {
+		if _, bestaat := s.links[in.Code]; !bestaat {
+			s.adressen.tel(quotaKoppelcodes, adres, now)
+		}
+		s.links[in.Code] = linkEntry{payload: in.Payload, expires: now.Add(linkTTL)}
 	}
 	s.mu.Unlock()
 	if vol {
 		s.m.vol.plus("links")
+	}
+	if vol || !pas {
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}
@@ -584,6 +626,12 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	// een adres dat zijn nieuwe profielen op heeft, krijgt hetzelfde antwoord
+	adres, now := clientAdres(r), s.cfg.now()
+	if !exists && !s.adressen.past(quotaProfielen, adres, now) {
+		notFound(w)
+		return
+	}
 	out := profileFile{
 		SecretHash: hash,
 		Blob:       base64.StdEncoding.EncodeToString(body),
@@ -596,6 +644,9 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	}
 	if !exists && !verlopen {
 		s.accounts++
+	}
+	if !exists {
+		s.adressen.tel(quotaProfielen, adres, now)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

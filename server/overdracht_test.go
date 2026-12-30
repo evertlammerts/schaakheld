@@ -579,6 +579,7 @@ func TestStopWritesHandover(t *testing.T) {
 	vertrek(t, s, stil, stilHost, stilC[0])
 	vertrek(t, s, stil, stilGast, stilC[1])
 	naar(stop.Add(-15 * time.Minute))
+	wakker(s, inGebruik)
 	nieuweKamer(s)
 	naar(stop.Add(-10 * time.Minute))
 	linkPost(t, s, "kort-code-een")
@@ -769,6 +770,7 @@ func TestHandoverRoundTrip(t *testing.T) {
 			t.Errorf("12 uur 10 na het vertrek: de kamer hoort weg te zijn, ook al is de herstart pas 11 uur 10 geleden")
 		}
 		clk.advance(begin.Add(47*time.Hour + 50*time.Minute).Sub(clk.now()))
+		wakker(s2, oudKamer)
 		veeg(t, s2)
 		if !kamerBestaat(s2, oudKamer) {
 			t.Errorf("47 uur 50 na het maken, met de host erin: de kamer met een potje hoort er nog te zijn")
@@ -854,6 +856,7 @@ func TestHandoverDropsExpired(t *testing.T) {
 	// bij de start 48 uur oud
 	teOud := potje(true)
 	naar(stop.Add(-11*time.Hour - 59*time.Minute))
+	wakker(s1, teOud)
 	teStil := potje(false)
 	naar(stop.Add(-time.Hour))
 	stilPotje := potje(false)
@@ -1178,7 +1181,7 @@ func TestCapacityIsTheSettings(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		capaciteit(t, s, map[string]float64{"rooms": 1024, "websockets": 2048, "pending": 1024, "buses": 4096,
+		capaciteit(t, s, map[string]float64{"rooms": 1024, "websockets": 2048, "pending": 1024, "buses": 8192,
 			"potjes": 4096, "accounts": 2048, "links": 8192})
 	})
 	t.Run("de instellingen", func(t *testing.T) {
@@ -1219,7 +1222,8 @@ func TestCapacityIsTheSettings(t *testing.T) {
 		m.wil(t, meetSleutel("schaakheld_entries", "table", "pending"), 2)
 		m.wil(t, meetSleutel("schaakheld_evictions_total", "table", "pending"), 1)
 		m.wil(t, meetSleutel("schaakheld_entries", "table", "potjes"), 2)
-		m.wil(t, meetSleutel("schaakheld_evictions_total", "table", "potjes"), 1)
+		m.wil(t, meetSleutel("schaakheld_evictions_total", "table", "potjes"), 0)
+		m.wil(t, meetSleutel("schaakheld_full_total", "table", "potjes"), 1)
 	})
 }
 
@@ -1330,5 +1334,30 @@ func TestSystemdListenerNames(t *testing.T) {
 		if got, err := systemdSockets(g.env, eigen); err == nil {
 			t.Errorf("%s: %v zonder fout, wil een fout", g.naam, got)
 		}
+	}
+}
+
+// de stilte van een kamer na een herstart telt vanaf het vertrek dat de overdracht kent, niet vanaf nul
+func TestHandoverKamerStilteTeltVanafVerlaten(t *testing.T) {
+	s1, d1, pad, clk := eersteServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	room, host, gast := nieuweKamer(s1)
+	c, _ := wsAan(t, ctx, d1.url, room, host)
+	vertrek(t, s1, room, host, c)
+	cg, _ := wsAan(t, ctx, d1.url, room, gast)
+	clk.advance(time.Hour)
+	vertrek(t, s1, room, gast, cg)
+	verlaten := clk.now()
+	clk.advance(2 * time.Hour)
+	s2, _ := herstart(t, d1, pad, clk)
+	s2.mu.Lock()
+	r := s2.rooms[room]
+	s2.mu.Unlock()
+	if r == nil {
+		t.Fatal("de kamer is niet geladen")
+	}
+	if got := time.Unix(0, r.bericht.Load()); !got.Equal(verlaten) {
+		t.Fatalf("laatste bericht na laden %s, wil het vertrek %s", got, verlaten)
 	}
 }

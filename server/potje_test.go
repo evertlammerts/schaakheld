@@ -289,11 +289,11 @@ func TestPotjeGrensNaLaden(t *testing.T) {
 		}
 	}
 	bewijs, nieuw := potjeBus("nieuw")
-	if a := schrijfPotjeAls(s, bewijs, nieuw, "x", ""); a.code != 204 || aantalPotjes(s) != maxPotjes {
-		t.Fatalf("een nieuwe staat bij een volle tabel: %+v, %d", a, aantalPotjes(s))
+	if a := schrijfPotjeAls(s, bewijs, nieuw, "x", ""); a.code != 429 || aantalPotjes(s) != maxPotjes {
+		t.Fatalf("een nieuwe staat bij een volle tabel: %+v, %d, wil 429", a, aantalPotjes(s))
 	}
-	if bestaat(potjeBestand(dir, bussen[6])) || !bestaat(potjeBestand(dir, nieuw)) {
-		t.Fatalf("wie plaatsmaakt hoort ook van schijf te gaan, de nieuwe erop")
+	if !bestaat(potjeBestand(dir, bussen[6])) || bestaat(potjeBestand(dir, nieuw)) {
+		t.Fatalf("een geweigerde staat komt niet op schijf en haalt er geen weg")
 	}
 }
 
@@ -379,7 +379,7 @@ func TestPotjeVerlengingOverleeftHerstart(t *testing.T) {
 	}
 }
 
-func TestPotjeSchijfWeigertBijVolleTabel(t *testing.T) {
+func TestPotjeVolleTabelWeigertVoorDeSchijf(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root schrijft ook in een map zonder schrijfrecht")
 	}
@@ -399,8 +399,8 @@ func TestPotjeSchijfWeigertBijVolleTabel(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	bewijs, nieuw := potjeBus("nieuw")
-	if a := schrijfPotjeAls(s, bewijs, nieuw, "x", ""); a.code != 500 {
-		t.Fatalf("een nieuwe staat bij een volle tabel op een schijf die weigert: %+v, wil 500", a)
+	if a := schrijfPotjeAls(s, bewijs, nieuw, "x", ""); a.code != 429 {
+		t.Fatalf("een nieuwe staat bij een volle tabel op een schijf die weigert: %+v, wil 429", a)
 	}
 	if g := leesPotjes(s, bussen[0], nieuw); aantalPotjes(s) != maxPotjes || g.Blobs[bussen[0]] != "x" || len(g.Blobs) != 1 {
 		t.Fatalf("na geweigerd opslaan: %d staten, %+v; wil de oudste nog en de nieuwe niet", aantalPotjes(s), g)

@@ -141,6 +141,7 @@ func (s *server) laadOverdracht(o overdrachtV1) (weg int) {
 		}
 		r := &room{id: k.ID, seats: [2]*seat{{token: k.Stoelen[0]}, {token: k.Stoelen[1]}},
 			created: k.Gemaakt, touched: k.Verlaten, joined: [2]bool{k.Verbonden[0], k.Verbonden[1]}}
+		r.bericht.Store(k.Verlaten.UnixNano())
 		idle, maxAge := r.lifetimes()
 		if now.Sub(r.created) >= maxAge || now.Sub(r.touched) >= idle {
 			weg++
@@ -259,6 +260,9 @@ func (s *server) serve(ctx context.Context, app, metrics net.Listener) error {
 		hs *http.Server
 		l  net.Listener
 	}
+	veeg, stopVeeg := context.WithCancel(ctx)
+	defer stopVeeg()
+	go s.veegKamers(veeg, kamerVeegElke)
 	servers := []bediend{{httpServer(s), app}}
 	if metrics != nil {
 		servers = append(servers, bediend{httpServer(s.metricsHandler()), metrics})

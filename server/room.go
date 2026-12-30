@@ -26,7 +26,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -47,17 +46,20 @@ func newToken() string {
 // onbeantwoorde uitnodiging, een ongebruikte speelcode) houdt het korte
 // leven, anders vullen die de kamertabel.
 const (
-	pairTTL     = 5 * time.Minute
-	roomIdle    = 15 * time.Minute
-	roomMaxAge  = 3 * time.Hour // harde bovengrens, ook voor een openbaar gehouden socket
-	gameIdle    = 12 * time.Hour
-	gameMaxAge  = 48 * time.Hour
-	evictMinAge = 3 * time.Second // een net uitgedeelde kamer wijkt niet voor zijn eerste stoel verbonden is
-	maxWsBytes  = 4 << 10
-	joinTimeout = 10 * time.Second
-	writeWait   = 10 * time.Second
-	pingEvery   = 30 * time.Second
-	pingWait    = 10 * time.Second
+	pairTTL      = 5 * time.Minute
+	roomIdle     = 15 * time.Minute
+	roomMaxAge   = 3 * time.Hour // harde bovengrens, ook voor een openbaar gehouden socket
+	gameIdle     = 12 * time.Hour
+	kamerStilMax = 12 * time.Hour // de privacypagina belooft dit
+	gameMaxAge   = 48 * time.Hour
+	evictMinAge  = 3 * time.Second // een net uitgedeelde kamer wijkt niet voor zijn eerste stoel verbonden is
+	maxWsBytes   = 4 << 10
+	joinTimeout  = 10 * time.Second
+	writeWait    = 10 * time.Second
+	pingEvery    = 30 * time.Second
+	pingWait     = 10 * time.Second
+
+	kamerVeegElke = time.Minute
 )
 
 type seat struct {
@@ -99,6 +101,8 @@ type room struct {
 	created time.Time
 	touched time.Time // aanmaak of laatste vertrek; stil telt alleen als er niemand in zit
 	joined  [2]bool   // per stoeltje: ooit verbonden geweest
+
+	bericht atomic.Int64 // unix-nanoseconden van het laatste doorgestuurde bericht; pings tellen niet
 }
 
 func (r *room) hasGame() bool { return r.joined[0] && r.joined[1] }
@@ -127,15 +131,53 @@ type pendingPair struct {
 
 func newSeat() *seat { return &seat{token: newToken()} }
 
-func (s *server) newRoomLocked() (*room, bool) {
+// de reden dat er geen kamer kwam
+type kamerWeigering int
+
+const (
+	kamerGemaakt kamerWeigering = iota
+	kamerTabelVol
+	kamerAdresVol
+)
+
+func (s *server) newRoomLocked(adres string) (*room, kamerWeigering) {
 	s.sweepRoomsLocked()
-	if len(s.rooms) >= s.cfg.maxRooms && !s.evictRoomLocked() {
-		return nil, false
-	}
 	now := s.cfg.now()
+	if !s.adressen.past(quotaKamers, adres, now) {
+		return nil, kamerAdresVol
+	}
+	if len(s.rooms) >= s.cfg.maxRooms && !s.evictRoomLocked() {
+		return nil, kamerTabelVol
+	}
+	s.adressen.tel(quotaKamers, adres, now)
 	r := &room{id: newToken(), seats: [2]*seat{newSeat(), newSeat()}, created: now, touched: now}
+	r.bericht.Store(now.UnixNano())
 	s.rooms[r.id] = r
-	return r, true
+	return r, kamerGemaakt
+}
+
+// verwijderKamerLocked haalt een kamer uit de tabel en sluit zijn verbindingen:
+// zonder kamer zou de relay anders blijven doorsturen. De stoelen laten hun
+// verbinding synchroon los, zodat er na de verwijdering geen bericht meer
+// aankomt; het sluiten zelf wacht op de handdruk en loopt dus apart.
+func (s *server) verwijderKamerLocked(r *room) {
+	delete(s.rooms, r.id)
+	for _, st := range r.seats {
+		st.mu.Lock()
+		c := st.conn
+		st.conn = nil
+		st.live.Store(false)
+		st.mu.Unlock()
+		if c != nil {
+			go c.Close(websocket.StatusPolicyViolation, "onbekend")
+		}
+	}
+}
+
+// een kamer met iemand erin waarin twaalf uur geen bericht doorging en niemand
+// verbond, is voorbij; zonder iemand erin telt de stilte vanaf het vertrek
+func (r *room) stil(now time.Time) bool {
+	return r.occupied() && now.Sub(time.Unix(0, r.bericht.Load())) >= kamerStilMax
 }
 
 // evictRoomLocked maakt plaats in een volle tabel. Weigeren zou bij kamers
@@ -156,7 +198,7 @@ func (s *server) evictRoomLocked() bool {
 	if weg == nil {
 		return false
 	}
-	delete(s.rooms, weg.id)
+	s.verwijderKamerLocked(weg)
 	s.m.plaats.plus("rooms")
 	return true
 }
@@ -183,20 +225,20 @@ func wijktEerder(a, b *room) bool {
 
 func (s *server) sweepRoomsLocked() {
 	now := s.cfg.now()
-	for id, r := range s.rooms {
+	for _, r := range s.rooms {
 		idle, maxAge := r.lifetimes()
 		// harde bovengrens ongeacht activiteit: anders houdt een
 		// opengehouden socket zijn kamer voor eeuwig bezet en is de
 		// kamer-cap uit te putten
-		if now.Sub(r.created) >= maxAge {
-			delete(s.rooms, id)
+		if now.Sub(r.created) >= maxAge || r.stil(now) {
+			s.verwijderKamerLocked(r)
 			continue
 		}
 		if now.Sub(r.touched) < idle {
 			continue
 		}
 		if !r.occupied() {
-			delete(s.rooms, id)
+			s.verwijderKamerLocked(r)
 		}
 	}
 	for k, p := range s.pending {
@@ -215,10 +257,12 @@ func (s *server) handleRoomCreate(w http.ResponseWriter, r *http.Request) {
 	defer func() { <-s.roomC }()
 	time.Sleep(s.cfg.redeemDelay)
 	s.mu.Lock()
-	rm, ok := s.newRoomLocked()
+	rm, weigering := s.newRoomLocked(clientAdres(r))
 	s.mu.Unlock()
-	if !ok {
-		s.m.vol.plus("rooms")
+	if weigering != kamerGemaakt {
+		if weigering == kamerTabelVol {
+			s.m.vol.plus("rooms")
+		}
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}
@@ -296,9 +340,11 @@ func (s *server) handlePair(w http.ResponseWriter, r *http.Request) {
 		// complementaire richting: wederzijds aangewezen, kamer maken.
 		// Beide stoelen blijven in de entry staan zodat een verloren
 		// antwoord idempotent opnieuw op te halen is.
-		rm, ok := s.newRoomLocked()
-		if !ok {
-			s.m.vol.plus("rooms")
+		rm, weigering := s.newRoomLocked(clientAdres(r))
+		if weigering != kamerGemaakt {
+			if weigering == kamerTabelVol {
+				s.m.vol.plus("rooms")
+			}
 			http.Error(w, "te druk", http.StatusTooManyRequests)
 			return
 		}
@@ -344,12 +390,16 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.wsActive.Add(-1)
 
-	// Dezelfde origins als CORS. De eigen controle van de bibliotheek staat
-	// uit: die laat ook een origin met de host van de server zelf toe.
-	if o := r.Header.Get("Origin"); o != "" && !slices.Contains(s.cfg.origins, o) {
-		http.Error(w, "origin niet toegestaan", http.StatusForbidden)
+	los, ok := s.adressen.verbind(clientAdres(r))
+	if !ok {
+		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}
+	defer los()
+
+	// De origin is al in ServeHTTP gecontroleerd. De eigen controle van de
+	// bibliotheek staat uit: die laat ook een origin met de host van de server
+	// zelf toe.
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -396,6 +446,7 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 		mine.conn = c
 		mine.live.Store(true)
 		mine.mu.Unlock()
+		rm.bericht.Store(s.cfg.now().UnixNano())
 		// onder s.mu gelezen, waar ook de ander zijn stoel inneemt: wie als tweede binnenkomt, ziet de eerste
 		peerLive = peer.live.Load()
 	}
@@ -455,6 +506,7 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 		if typ != websocket.MessageText {
 			continue
 		}
+		rm.bericht.Store(s.cfg.now().UnixNano())
 		peer.write(data)
 	}
 	close(stopPing)
@@ -477,4 +529,21 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 		peer.write([]byte(`{"t":"peer","aan":false}`))
 	}
 	c.CloseNow()
+}
+
+// veegKamers ruimt kamers ook op als geen verzoek dat doet, zodat een kamer
+// aan het eind van zijn leven zijn verbindingen sluit
+func (s *server) veegKamers(ctx context.Context, elke time.Duration) {
+	t := time.NewTicker(elke)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.mu.Lock()
+			s.sweepRoomsLocked()
+			s.mu.Unlock()
+		}
+	}
 }

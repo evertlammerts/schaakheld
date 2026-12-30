@@ -219,6 +219,7 @@ func TestOrakelKamerMetPotjeHoogstens48Uur(t *testing.T) {
 			s.mu.Lock()
 			if r := s.rooms[id]; r != nil {
 				r.touched = clk.now()
+				r.bericht.Store(clk.now().UnixNano())
 			}
 			s.mu.Unlock()
 		}
@@ -414,9 +415,9 @@ func TestOrakelPotjeLeegGeweigerd(t *testing.T) {
 	}(t)
 }
 
-func TestOrakelPotjeVolMaaktPlaats(t *testing.T) {
+func TestOrakelPotjeVolWeigert(t *testing.T) {
 	s, clk := newTestServer(t, nil)
-	// [6.10] bij 1024 potjesbussen maakt de langst niet geschreven bus plaats
+	// [6.10] bij 1024 potjesbussen weigert een nieuwe bus met 429 en blijft elke bus staan
 	func(t tb) {
 		var bussen []string
 		schrijf := func(i int) {
@@ -441,22 +442,17 @@ func TestOrakelPotjeVolMaaktPlaats(t *testing.T) {
 			schrijf(i)
 			clk.advance(time.Second)
 		}
-		schrijf(1024)
-		a := aanwezig()
-		if len(a) != 1024 || a[bussen[0]] || !a[bussen[1]] || !a[bussen[1024]] {
-			t.Fatalf("na de 1025e: %d aanwezig, de eerste %v, de tweede %v, de nieuwe %v; wil 1024, de eerste weg",
-				len(a), a[bussen[0]], a[bussen[1]], a[bussen[1024]])
+		bewijs, bus := potjeBus("v1024")
+		if a := schrijfPotjeAls(s, bewijs, bus, "x", ""); a.code != 429 {
+			t.Fatalf("de 1025e: %+v, wil 429", a)
+		}
+		if a := aanwezig(); len(a) != 1024 || !a[bussen[0]] || !a[bussen[1023]] {
+			t.Fatalf("na de weigering: %d aanwezig, de eerste %v; wil 1024 en ja", len(a), a[bussen[0]])
 		}
 		clk.advance(time.Second)
 		schrijf(1)
-		if a := aanwezig(); len(a) != 1024 || !a[bussen[2]] {
+		if a := aanwezig(); len(a) != 1024 || !a[bussen[0]] {
 			t.Fatalf("een bestaande bus opnieuw schrijven hoort niemand weg te duwen: %d aanwezig", len(a))
-		}
-		clk.advance(time.Second)
-		schrijf(1025)
-		if a := aanwezig(); len(a) != 1024 || !a[bussen[1]] || a[bussen[2]] {
-			t.Fatalf("de langst niet geschreven bus hoort plaats te maken, niet de oudste: de tweede %v, de derde %v",
-				a[bussen[1]], a[bussen[2]])
 		}
 	}(t)
 }
@@ -523,7 +519,7 @@ func TestOrakelPotjeEigenRem(t *testing.T) {
 
 func TestOrakelPotjeVastVertraagd(t *testing.T) {
 	s, _ := newTestServer(t, func(c *config) { c.redeemDelay = 30 * time.Millisecond })
-	// [6.10] schrijven en lezen van een potjesbus duren de vaste vertraging
+	// [6.10] schrijven van een potjesbus duurt de vaste vertraging, lezen niet (de check heeft eigen plekken)
 	func(t tb) {
 		bewijs, bus := potjeBus("a")
 		start := time.Now()
@@ -533,8 +529,8 @@ func TestOrakelPotjeVastVertraagd(t *testing.T) {
 		}
 		start = time.Now()
 		leesPotjes(s, bus)
-		if d := time.Since(start); d < 30*time.Millisecond {
-			t.Fatalf("lezen na %v, wil minstens 30ms", d)
+		if d := time.Since(start); d >= 30*time.Millisecond {
+			t.Fatalf("lezen na %v, wil zonder vaste vertraging", d)
 		}
 	}(t)
 }
@@ -729,7 +725,7 @@ func TestOrakelPotjeTweeSchrijvers(t *testing.T) {
 
 func TestOrakelPotjeVolMetVoorwaarde(t *testing.T) {
 	s, clk := newTestServer(t, nil)
-	// [V2] bij 1024 maakt alleen een gelukt nieuw schrijven plaats, een geweigerd schrijven duwt niemand weg
+	// [V2] bij 1024 weigert een nieuw schrijven en duwt niemand weg
 	func(t tb) {
 		var bussen []string
 		for i := 0; i < 1024; i++ {
@@ -747,11 +743,11 @@ func TestOrakelPotjeVolMetVoorwaarde(t *testing.T) {
 		if g := leesPotjes(s, bussen[0], bus); g.Blobs[bussen[0]] != "x" || len(g.Blobs) != 1 {
 			t.Fatalf("na een geweigerd schrijven bij een volle tabel: %+v, wil de eerste nog en de nieuwe niet", g)
 		}
-		if a := schrijfPotjeAls(s, bewijs, bus, "x", ""); a.code != 204 {
-			t.Fatalf("nieuwe bus met een lege als: %+v, wil 204", a)
+		if a := schrijfPotjeAls(s, bewijs, bus, "x", ""); a.code != 429 {
+			t.Fatalf("nieuwe bus met een lege als bij een volle tabel: %+v, wil 429", a)
 		}
-		if g := leesPotjes(s, bussen[0], bussen[1], bus); len(g.Blobs) != 2 || g.Blobs[bussen[0]] != "" {
-			t.Fatalf("na een gelukt schrijven bij een volle tabel: %+v, wil de eerste weg, de tweede en de nieuwe er", g)
+		if g := leesPotjes(s, bussen[0], bussen[1], bus); len(g.Blobs) != 2 || g.Blobs[bussen[0]] != "x" || g.Blobs[bus] != "" {
+			t.Fatalf("na een geweigerd schrijven bij een volle tabel: %+v, wil de eerste en de tweede nog en de nieuwe niet", g)
 		}
 	}(t)
 }

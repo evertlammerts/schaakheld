@@ -143,9 +143,9 @@ func wachtOp(t *testing.T, s *server, sleutel string, waarde float64) meting {
 
 var (
 	meetTabellen = []string{"accounts", "buses", "links", "pending", "potjes", "rooms", "websockets"}
-	meetVol      = []string{"accounts", "buses", "links", "rooms", "websockets"}
+	meetVol      = []string{"accounts", "buses", "links", "potjes", "rooms", "websockets"}
 	meetWeg      = []string{"pending", "potjes", "rooms"}
-	meetWachtrij = []string{"bus", "link", "pair", "potje", "put", "redeem", "room"}
+	meetWachtrij = []string{"bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"}
 )
 
 func stilleLog(t *testing.T) {
@@ -256,8 +256,8 @@ func TestMetricsVerseServer(t *testing.T) {
 	for _, tb := range meetWeg {
 		m.wil(t, meetSleutel("schaakheld_evictions_total", "table", tb), 0)
 	}
-	if n := len(m.familie("schaakheld_busy_total")); n != 7 {
-		t.Errorf("busy heeft %d labelsets, wil 7", n)
+	if n := len(m.familie("schaakheld_busy_total")); n != 8 {
+		t.Errorf("busy heeft %d labelsets, wil 8", n)
 	}
 	for _, q := range meetWachtrij {
 		m.wil(t, meetSleutel("schaakheld_busy_total", "queue", q), 0)
@@ -486,7 +486,7 @@ func TestMetricsPlaatsMaken(t *testing.T) {
 		alleenDit(t, m, "schaakheld_evictions_total", "pending", 1)
 		m.wil(t, meetSleutel("schaakheld_entries", "table", "pending"), maxPending)
 	})
-	t.Run("potje", func(t *testing.T) {
+	t.Run("potje weigert bij vol", func(t *testing.T) {
 		s, clk := newTestServer(t, nil)
 		for i := 0; i < maxPotjes; i++ {
 			b, id := potjeBus(fmt.Sprintf("v%04d", i))
@@ -497,11 +497,12 @@ func TestMetricsPlaatsMaken(t *testing.T) {
 		}
 		scrape(t, s).wil(t, meetSleutel("schaakheld_evictions_total", "table", "potjes"), 0)
 		b, id := potjeBus("nieuw")
-		if c := schrijfPotje(s, b, id, "x"); c != 204 {
-			t.Fatalf("potje bij vol: %d", c)
+		if c := schrijfPotje(s, b, id, "x"); c != 429 {
+			t.Fatalf("potje bij vol: %d, wil 429", c)
 		}
 		m := scrape(t, s)
-		alleenDit(t, m, "schaakheld_evictions_total", "potjes", 1)
+		alleenDit(t, m, "schaakheld_evictions_total", "potjes", 0)
+		alleenDit(t, m, "schaakheld_full_total", "potjes", 1)
 		m.wil(t, meetSleutel("schaakheld_entries", "table", "potjes"), maxPotjes)
 	})
 	t.Run("potjes boven de grens bij de start", func(t *testing.T) {
@@ -549,7 +550,7 @@ func TestMetricsDruk(t *testing.T) {
 		{"room", s.roomC, func() int { return do(t, s, "POST", "/v1/room", "", nil).Code }},
 		{"pair", s.pairC, func() int { return pairDo(t, s, codeA, codeB).Code }},
 		{"bus", s.busC, func() int { return busPost(t, s, busID(bewijsA), bewijsA, "x") }},
-		{"bus", s.busC, func() int {
+		{"buscheck", s.checkC, func() int {
 			return do(t, s, "POST", "/v1/bus/check", "", jsonBody(t, map[string]any{"bussen": []string{}})).Code
 		}},
 		{"potje", s.potjeC, func() int {
@@ -558,11 +559,15 @@ func TestMetricsDruk(t *testing.T) {
 	}
 	telling := map[string]float64{}
 	for _, w := range wachtrijen {
-		w.plek <- struct{}{}
+		for i := 0; i < cap(w.plek); i++ {
+			w.plek <- struct{}{}
+		}
 		if c := w.doe(); c != 429 {
 			t.Fatalf("%s bij een bezette plek: %d, wil 429", w.naam, c)
 		}
-		<-w.plek
+		for i := 0; i < cap(w.plek); i++ {
+			<-w.plek
+		}
 		telling[w.naam]++
 		m := scrape(t, s)
 		for _, naam := range meetWachtrij {
@@ -629,8 +634,8 @@ func TestMetricsOriginGeweigerd(t *testing.T) {
 	doeMetOrigin(s, "GET", "/healthz", "schaakheld://app")
 	scrape(t, s).wil(t, sleutel, 0)
 
-	if c := doeMetOrigin(s, "GET", "/healthz", "https://kwaadaardig.example").Code; c != 200 {
-		t.Fatalf("de server antwoordt zoals voorheen: %d", c)
+	if c := doeMetOrigin(s, "GET", "/healthz", "https://kwaadaardig.example").Code; c != 403 {
+		t.Fatalf("een vreemde origin: %d, wil 403", c)
 	}
 	scrape(t, s).wil(t, sleutel, 1)
 

@@ -47,6 +47,11 @@ func main() {
 			*delay, *slots, evictMinAge, *maxRooms)
 	}
 
+	if busTabelTeKlein(*delay, *slots, *maxBuses) {
+		log.Printf("waarschuwing: met -delay %v en -redeem-slots %d kan een spuiter -max-buses %d binnen %v vol zetten; een echte uitnodiging krijgt dan 429",
+			*delay, *slots, *maxBuses, busTTL)
+	}
+
 	// eerst de sockets, dan de overdracht: een start die niet kan luisteren, laat het bestand staan
 	app, metrics, err := luisteraars(*addr, *metricsAddr)
 	if err != nil {

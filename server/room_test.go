@@ -548,11 +548,13 @@ func TestKamerMetPotjeVerbondenHoogstens48Uur(t *testing.T) {
 	defer host.CloseNow()
 	vertrek(t, s, room, guest, verbind(t, ctx, ts, room, guest))
 	clk.advance(47*time.Hour + 50*time.Minute)
+	wakker(s, room)
 	veeg(t, s)
 	if !kamerBestaat(s, room) {
 		t.Fatalf("na 47 uur 50 met de host erin hoort de kamer er nog te zijn")
 	}
 	clk.advance(20 * time.Minute)
+	wakker(s, room)
 	veeg(t, s)
 	if kamerBestaat(s, room) {
 		t.Fatalf("na 48 uur 10 hoort hij weg te zijn, ook met de host erin")

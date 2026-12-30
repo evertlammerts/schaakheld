@@ -494,7 +494,7 @@ var BUS_TTL = 10 * 60000, MAX_BUSES = 512, MAX_BUS_BLOB = 4 << 10, MAX_BUS_CHECK
 var POTJE_TTL = 30 * 24 * 3600000, MAX_POTJES = 1024;
 var LINK_TTL = 10 * 60000, MAX_LINKS = 8192;
 var PROFIEL_TTL = 365 * 24 * 3600000;
-var KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000;
+var KAMER_STILTE = 12 * 3600000, KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000;
 function __busNu() { return (typeof __datumBasis !== 'undefined' && __datumBasis !== null ? Date.now() : __klok) + __server.klok; }
 function __veegBussen() {
   for (var id in __server.buses) if (__server.buses[id].tot <= __busNu()) delete __server.buses[id];
@@ -550,6 +550,17 @@ function __herstartServerNetjes() {
 /* alleen de potjesbussen kwijt, zoals een verloren map potjes: voor een
    apparaat dat zijn staat terug moet schrijven */
 function __potjesKwijt() { __server.potjes = {}; }
+/* zoals verwijderKamerLocked in room.go: een kamer die weg gaat, sluit zijn
+   verbindingen met 1008 en "onbekend", zoals een kamer die er niet is */
+function __wisKamer(id) {
+  const rm = __server.wsrooms[id];
+  delete __server.wsrooms[id];
+  for (const tok in rm.seats) {
+    const so = rm.seats[tok];
+    rm.seats[tok] = null;
+    if (so && so.readyState === 1) so._sluit(1008, 'onbekend', true);
+  }
+}
 /* zoals room.go: een kamer heeft een potje zodra beide stoeltjes ooit
    verbonden waren; stil is pas stil als er niemand verbonden is */
 function __heeftPotje(rm) { return rm.order.every(tok => rm.joined[tok]); }
@@ -559,9 +570,10 @@ function __veegKamers() {
   for (const id in __server.wsrooms) {
     const rm = __server.wsrooms[id];
     const potje = __heeftPotje(rm);
-    if (nu - rm.created >= (potje ? POTJE_MAX : KAMER_MAX)) { delete __server.wsrooms[id]; continue; }
+    /* ook met iemand erin: twaalf uur geen bericht en niemand die verbond is voorbij */
+    if (nu - rm.created >= (potje ? POTJE_MAX : KAMER_MAX) || (__kamerBezet(rm) && nu - rm.bericht >= KAMER_STILTE)) { __wisKamer(id); continue; }
     if (nu - rm.touched < (potje ? POTJE_STIL : KAMER_STIL)) continue;
-    if (!__kamerBezet(rm)) delete __server.wsrooms[id];
+    if (!__kamerBezet(rm)) __wisKamer(id);
   }
 }
 /* zoals evictRoomLocked: alleen een kamer zonder iemand erin en ouder dan
@@ -574,7 +586,7 @@ function __maakPlaats() {
     if (__kamerBezet(rm) || nu - rm.created < KAMER_RUST) continue;
     if (!w || (__heeftPotje(rm) !== __heeftPotje(w) ? !__heeftPotje(rm) : rm.touched < w.touched)) weg = id;
   }
-  if (weg) delete __server.wsrooms[weg];
+  if (weg) __wisKamer(weg);
   return !!weg;
 }
 function __nieuwToken() { return 'tok' + (++__server.teller) + 'x'.repeat(16); }
@@ -583,7 +595,7 @@ function __nieuweKamer() {
   if (Object.keys(__server.wsrooms).length >= MAX_KAMERS && !__maakPlaats()) return null;
   const id = 'kamer' + (++__server.teller) + 'k'.repeat(12);
   const host = __nieuwToken(), gast = __nieuwToken(), nu = __busNu();
-  __server.wsrooms[id] = { seats: {}, order: [host, gast], joined: {}, created: nu, touched: nu };
+  __server.wsrooms[id] = { seats: {}, order: [host, gast], joined: {}, created: nu, touched: nu, bericht: nu };
   __server.wsrooms[id].seats[host] = null;
   __server.wsrooms[id].seats[gast] = null;
   return { id, host, gast };
@@ -629,8 +641,8 @@ var fetch = function (url, opts) {
     }
     else if (m === 'POST' && path === '/v1/potje') {
       /* zoals handlePotjePost: de regels van een bus, maar dertig dagen na het
-         laatste schrijven, een volle tabel laat de langst niet geschreven bus
-         plaatsmaken, dezelfde bytes verlengen alleen, en alleen bus, bewijs,
+         laatste schrijven, een volle tabel weigert een nieuwe bus met 429 en duwt
+         er geen weg, dezelfde bytes verlengen alleen, en alleen bus, bewijs,
          blob en als mogen erin staan; als moet de versie zijn van wat er
          staat ('' voor niets), anders verandert er niets en komt er 409 met
          wat er staat; een leeg briefje is 400, want geen schrijven haalt een
@@ -644,11 +656,7 @@ var fetch = function (url, opts) {
         const blob = body.blob, nu = __busNu();
         const oud = __server.potjes[body.bus];
         if (body.als !== (oud ? __versie(oud.blob) : '')) { res(409, { blob: oud ? oud.blob : '' }); return; }
-        if (!oud && Object.keys(__server.potjes).length >= MAX_POTJES) {
-          let weg = null;
-          for (const id in __server.potjes) if (weg === null || __server.potjes[id].tot < __server.potjes[weg].tot) weg = id;
-          delete __server.potjes[weg];
-        }
+        if (!oud && Object.keys(__server.potjes).length >= MAX_POTJES) { res(429); return; }
         __server.potjes[body.bus] = { blob: blob, tot: nu + POTJE_TTL };
         res(204);
       });
@@ -800,6 +808,7 @@ function WebSocket(url) {
       self._seat = join.seat;
       rm.seats[join.seat] = self;
       rm.joined[join.seat] = true;
+      rm.bericht = __busNu();
       /* zoals room.go: eerst zeggen dat het stoeltje is overgenomen, dan de
          lijn dicht zonder sluitbericht, zodat de oude kant weet dat
          herverbinden zinloos is */
@@ -816,6 +825,7 @@ function WebSocket(url) {
       if (p) lever(p, '{"t":"peer","aan":true}');
       return;
     }
+    self._rm.bericht = __busNu();
     const p = peer();
     if (p) lever(p, data);
   };

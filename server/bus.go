@@ -174,7 +174,7 @@ func (s *server) handleBusPost(w http.ResponseWriter, r *http.Request) {
 	time.Sleep(s.cfg.redeemDelay)
 	s.mu.Lock()
 	s.sweepBusesLocked()
-	vol := false
+	vol, adresVol := false, false
 	if in.Blob == "" {
 		delete(s.buses, in.Bus)
 	} else {
@@ -182,14 +182,21 @@ func (s *server) handleBusPost(w http.ResponseWriter, r *http.Request) {
 		// (maar zelf-consistente) bus-ids mag geen echte uitnodiging
 		// wegdrukken. Een bestaande bus mag wel vervangen worden.
 		_, bestaat := s.buses[in.Bus]
+		adres, now := clientAdres(r), s.cfg.now()
 		vol = !bestaat && len(s.buses) >= s.cfg.maxBuses
-		if !vol {
-			s.buses[in.Bus] = busEntry{blob: in.Blob, expires: s.cfg.now().Add(busTTL)}
+		adresVol = !bestaat && !vol && !s.adressen.past(quotaBussen, adres, now)
+		if !vol && !adresVol {
+			if !bestaat {
+				s.adressen.tel(quotaBussen, adres, now)
+			}
+			s.buses[in.Bus] = busEntry{blob: in.Blob, expires: now.Add(busTTL)}
 		}
 	}
 	s.mu.Unlock()
-	if vol {
-		s.m.vol.plus("buses")
+	if vol || adresVol {
+		if vol {
+			s.m.vol.plus("buses")
+		}
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}
@@ -209,11 +216,10 @@ func versieGeldig(v string) bool {
 }
 
 // handlePotjePost schrijft de stand van een potje in een potjesbus, met
-// de regels van handleBusPost, behalve: een volle tabel maakt plaats in
-// plaats van te weigeren, want weigeren zou na een vloed van verzonnen
-// bussen een maand lang geen nieuw potje toelaten, terwijl een weggeduwde
-// bus gewoon opnieuw geschreven wordt door zijn kant. En onbekende velden
-// worden geweigerd.
+// de regels van handleBusPost, behalve dat onbekende velden worden
+// geweigerd. Een volle tabel weigert een nieuw potje en duwt er geen weg:
+// zelf-consistente bewijzen zijn gratis te maken, en een vloed ervan zou
+// anders echte potjes wissen.
 //
 // Een schrijven zegt in als welke versie de schrijver las.
 // Alleen als dat de versie is die de server houdt, gaat het door; anders
@@ -253,15 +259,25 @@ func (s *server) handlePotjePost(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{"blob": p.blob})
 		return
 	}
+	adres, now := clientAdres(r), s.cfg.now()
+	if !bestaat && len(s.potjes) >= s.cfg.maxPotjes {
+		s.m.vol.plus("potjes")
+		http.Error(w, "te druk", http.StatusTooManyRequests)
+		return
+	}
+	if !bestaat && !s.adressen.past(quotaPotjes, adres, now) {
+		http.Error(w, "te druk", http.StatusTooManyRequests)
+		return
+	}
 	p.blob = in.Blob
-	p.expires = s.cfg.now().Add(potjeTTL)
+	p.expires = now.Add(potjeTTL)
 	// eerst de schijf: lukt die niet, dan verandert er ook in het geheugen niets
 	if err := s.writeFileAtomic(s.potjePad(in.Bus), potjeFile{Tot: p.expires, Blob: p.blob}); err != nil {
 		opslagMislukt(w, err)
 		return
 	}
-	if !bestaat && len(s.potjes) >= s.cfg.maxPotjes {
-		s.evictOldestPotjeLocked()
+	if !bestaat {
+		s.adressen.tel(quotaPotjes, adres, now)
 	}
 	s.potjes[in.Bus] = p
 	w.WriteHeader(http.StatusNoContent)
@@ -289,9 +305,9 @@ func (s *server) evictOldestPotjeLocked() {
 
 // handleBusCheck geeft de briefjes uit de opgegeven bussen terug (alleen
 // de bestaande), uitnodigingen en potjes door elkaar, en de klok van de
-// server in hele seconden. Zelfde rem als elk onge-authenticeerd pad: het
-// is een tweede hendel op dezelfde vergrendeling en die hoort niet gratis
-// te zijn. Begrensd in aantal per verzoek.
+// server in hele seconden. Eigen plekken en geen vaste vertraging: een bus-id
+// is 256 bit, dus gokken loont niet, en elke open app vraagt elke paar
+// seconden. Begrensd in aantal per verzoek.
 func (s *server) handleBusCheck(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Bussen []string }
 	if !readJSON(w, r, 8192, &in) {
@@ -301,11 +317,10 @@ func (s *server) handleBusCheck(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "te veel bussen", http.StatusBadRequest)
 		return
 	}
-	if !s.acquire(w, s.busC) {
+	if !s.acquire(w, s.checkC) {
 		return
 	}
-	defer func() { <-s.busC }()
-	time.Sleep(s.cfg.redeemDelay)
+	defer func() { <-s.checkC }()
 	out := map[string]string{}
 	s.mu.Lock()
 	s.sweepBusesLocked()

@@ -2143,6 +2143,8 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   __server.wsrooms = {};
   var k48 = __nieuweKamer(), h48 = rauw(k48.id, k48.host), g48 = rauw(k48.id, k48.gast);
   __server.klok += 47 * 3600000 + 50 * 60000;
+  h48.send('{"t":"laat"}');
+  drainTimers(50, 0);
   __veegKamers();
   var na4750 = k48.id in __server.wsrooms;
   __server.klok += 20 * 60000;
@@ -2150,8 +2152,8 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   ok('kamers: een potje hoogstens 48 uur, ook met iemand erin', na4750 && !(k48.id in __server.wsrooms));
   h48.send('{"t":"na"}');
   drainTimers(50, 0);
-  ok('kamers: wie daarna nog verbonden is, krijgt de berichten van de ander, zoals op de echte server',
-    g48.ontvangen.indexOf('{"t":"na"}') >= 0);
+  ok('kamers: een kamer die weg gaat sluit zijn verbindingen, zoals op de echte server: er komt niets meer door',
+    g48.ontvangen.indexOf('{"t":"na"}') < 0 && !!g48.dicht && g48.dicht.code === 1008 && !!h48.dicht && h48.dicht.reden === 'onbekend');
   weg(h48);
   weg(g48);
   __server.klok = klokK;
@@ -2359,16 +2361,14 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     await pSchrijf(pVol[j], 'x');
     __server.klok += 1000;
   }
-  await pSchrijf(await pBus('nieuw'), 'x');
-  var pN1 = Object.keys(__server.potjes).length, pWeg0 = !(pVol[0].bus in __server.potjes);
+  var pNieuw = await pSchrijf(await pBus('nieuw'), 'x');
+  var pN1 = Object.keys(__server.potjes).length, pBlijft0 = pVol[0].bus in __server.potjes;
   __server.klok += 1000;
-  await pSchrijf(pVol[500], 'y');
+  var pHerschrijf = await pSchrijf(pVol[500], 'y');
   var pN2 = Object.keys(__server.potjes).length, pNog1 = pVol[1].bus in __server.potjes;
-  __server.klok += 1000;
-  await pSchrijf(await pBus('nieuw2'), 'x');
-  ok('potje: vol, dan wijkt de langst niet geschreven bus, en opnieuw schrijven duwt niemand weg',
-    pN1 === 1024 && pWeg0 && pN2 === 1024 && pNog1 &&
-    !(pVol[1].bus in __server.potjes) && (pVol[500].bus in __server.potjes));
+  ok('potje: vol, dan weigert een nieuwe bus met 429 en duwt niemand weg, en opnieuw schrijven mag',
+    pNieuw === 429 && pHerschrijf === 204 && pN1 === 1024 && pBlijft0 && pN2 === 1024 && pNog1 &&
+    (pVol[500].bus in __server.potjes));
   __server.klok = klokP;
 
   __server.potjes = {};

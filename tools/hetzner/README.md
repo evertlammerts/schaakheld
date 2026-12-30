@@ -16,7 +16,11 @@ en het overzetten van de data hebben alleen de ssh-sleutel nodig.
   `schaakheld-metrics.socket`, ook terwijl de server herstart.
 - nginx op 80 en 443: certificaat van Let's Encrypt (certbot), HSTS, een
   limiet van gemiddeld 10 verzoeken per seconde per adres (uitschieters tot
-  30, daarboven 429), en de relay met een uur de tijd per verbinding. De kit
+  30, daarboven 429), hoogstens 128 verbindingen of verzoeken tegelijk per
+  adres (ook 429), `X-Real-IP` met dat adres naar de server (die telt er
+  nieuwe kamers, uitnodigingen, potjes met een vriend, koppelcodes, profielen
+  en open relayverbindingen per adres mee, alleen in het geheugen), en de relay
+  met een uur de tijd per verbinding. De kit
   zet ook `/etc/nginx/nginx.conf`, dat van Debian met 8192 verbindingen per
   worker: een kamerverbinding kost nginx er twee. Omdat de kit configbestanden
   van nginx, crowdsec en node-exporter vervangt, zet `eerste-start.sh`
