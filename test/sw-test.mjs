@@ -29,9 +29,9 @@ const zelf = { addEventListener: (n, f) => { luisteraars[n] = f; }, skipWaiting(
 const antwoord = (status, type = 'basic') => ({ status, type, ok: status >= 200 && status < 300, clone() { return this; } });
 vm.runInNewContext(bron, { self: zelf, caches, fetch: req => net(req), URL, Promise });
 
-async function haal(url) {
+async function haal(url, mode = 'cors') {
   let uit;
-  const req = { url, method: 'GET', mode: 'cors' };
+  const req = { url, method: 'GET', mode };
   luisteraars.fetch({ request: req, respondWith: p => { uit = p; } });
   const r = await uit;
   await new Promise(r => setTimeout(r, 5));
@@ -51,6 +51,21 @@ await haal('https://x.test/c');
 eis(!opslag.has('https://x.test/c'), 'een ondoorzichtig antwoord komt niet in de cache');
 net = async () => { throw new Error('offline'); };
 eis(await haal('https://x.test/a') === goed, 'zonder netwerk komt de laatste goede kopie terug');
+
+const kapot502 = antwoord(502);
+net = async () => goed;
+await haal('https://x.test/', 'navigate');
+net = async () => kapot502;
+eis(await haal('https://x.test/', 'navigate') === goed, 'een navigatie met een 502 en een goede kopie krijgt de kopie');
+eis(await haal('https://x.test/nieuw', 'navigate') === goed, 'een navigatie met een 502 zonder eigen kopie krijgt de startpagina');
+eis(await haal('https://x.test/a') === kapot502, 'een andere aanvraag met een 502 krijgt het foutantwoord, ook met een kopie');
+// Een navigatie volgt een omleiding niet zelf: de browser krijgt een opaqueredirect met status 0 en volgt hem.
+const omleiding = antwoord(0, 'opaqueredirect');
+net = async () => omleiding;
+eis(await haal('https://x.test/', 'navigate') === omleiding, 'een navigatie die wordt omgeleid, krijgt de omleiding, ook met een kopie');
+net = async () => kapot502;
+opslag.clear();
+eis(await haal('https://x.test/', 'navigate') === kapot502, 'een navigatie met een 502 en niets bewaard krijgt de 502');
 
 if (fouten.length) { for (const f of fouten) console.log('FAIL sw: ' + f); process.exit(1); }
 console.log('sw ok');

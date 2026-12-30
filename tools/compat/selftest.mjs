@@ -358,7 +358,7 @@ try {
   check(failing.status === 1 && failing.stdout.includes(`${at(JS[0][0]).file}:${at(JS[0][0]).line}:`) && /FAIL compat/.test(failing.stdout),
     `de poort-CLI gaf status ${failing.status} zonder de verwachte melding`);
 
-  fs.appendFileSync(path.join(dir, 'src/tail.html'), '\n');
+  fs.appendFileSync(path.join(dir, 'src/head.html'), '\n');
   check((await checkBuild(dir)).some(f => f.id === 'build-stale' && f.at === 'index.html'), 'een index.html die niet uit src/ komt valt niet op');
 
   fs.rmSync(path.join(dir, 'src'), { recursive: true });

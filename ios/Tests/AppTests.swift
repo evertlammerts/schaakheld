@@ -13,6 +13,25 @@ class PaginaTest: XCTestCase {
         try await web.callAsyncJavaScript(code, arguments: gegevens, in: nil, contentWorld: .page)
     }
 
+    /* Elke schending van het beleid van de pagina, ook over een herlading heen: sessionStorage blijft staan waar window niet. */
+    static let beleidScript = WKUserScript(source: """
+        document.addEventListener('securitypolicyviolation', e => {
+          const nu = JSON.parse(sessionStorage.getItem('beleidSchendingen') || '[]');
+          nu.push(e.violatedDirective + ' ' + e.blockedURI);
+          sessionStorage.setItem('beleidSchendingen', JSON.stringify(nu));
+        }, true);
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+
+    override func setUp() async throws {
+        versScript()
+    }
+
+    override func tearDown() async throws {
+        let schendingen = (try? await pagina("return JSON.parse(sessionStorage.getItem('beleidSchendingen') || '[]');")) as? [String]
+        XCTAssertEqual(schendingen ?? [], [], "de pagina schond haar eigen beleid")
+        _ = try? await pagina("sessionStorage.removeItem('beleidSchendingen');")
+    }
+
     private func klopt(_ voorwaarde: String) async -> Bool {
         (try? await pagina("return !!(\(voorwaarde));")) as? Bool ?? false
     }
@@ -60,6 +79,7 @@ class PaginaTest: XCTestCase {
         let scripts = web.configuration.userContentController
         scripts.removeAllUserScripts()
         scripts.addUserScript(Kopie.script)
+        scripts.addUserScript(Self.beleidScript)
     }
 }
 
@@ -72,10 +92,7 @@ final class AppTests: PaginaTest {
             """
         let scripts = web.configuration.userContentController
         scripts.addUserScript(WKUserScript(source: luister, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        defer {
-            scripts.removeAllUserScripts()
-            scripts.addUserScript(Kopie.script)
-        }
+        defer { versScript() }
         try await legeApp()
 
         await wacht(tot: "document.getElementById('wNew') && document.getElementById('wNew').offsetHeight > 0")

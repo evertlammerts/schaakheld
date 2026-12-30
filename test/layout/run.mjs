@@ -2917,18 +2917,33 @@ GEVALLEN.push({ regels: ['[V10] dev.sh: het beleid van de pagina noemt het eigen
     });
     const lokaal = 'http://127.0.0.1:' + (${POORT} + 1000);
     check(n, 'de pagina wijst naar de lokale server (' + nu.adres + ')', nu.adres === lokaal);
-    check(n, 'connect-src noemt de lokale server en de gepubliceerde server blijft staan', nu.beleid.includes('connect-src ' + lokaal.replace('http', 'http') + ' ws://127.0.0.1:' + (${POORT} + 1000)) &&
-      nu.beleid.includes('https://schaak.bottledbits.com'));
-    check(n, 'script-src heeft twee hashes: het ingespoten script en de app', (nu.beleid.match(/script-src ('sha256-[^']+' ?){2}/) || []).length > 0);
+    const dir = {};
+    for (const d of nu.beleid.split(';').map(x => x.trim()).filter(Boolean)) { const [k, ...w] = d.split(/\\s+/); dir[k] = new Set(w); }
+    const heeft = (k, ...w) => !!dir[k] && w.every(x => dir[k].has(x));
+    check(n, 'connect-src noemt de lokale server, ook als websocket, en de gepubliceerde server blijft staan', heeft('connect-src', "'self'", lokaal,
+      'ws://127.0.0.1:' + (${POORT} + 1000), 'https://schaak.bottledbits.com', 'wss://schaak.bottledbits.com') && dir['connect-src'].size === 5);
+    check(n, 'script-src heeft twee hashes: het ingespoten script en de app', !!dir['script-src'] && dir['script-src'].size === 2 &&
+      [...dir['script-src']].every(x => /^'sha256-[^']+'$/.test(x)));
+    check(n, 'de andere elf directieven staan er nog', Object.keys(dir).length === 12);
     check(n, 'de lokale server antwoordt op /healthz (' + nu.status + ')', nu.status === 200);
   ` });
 
 function draai(geval) {
-  /* een melding van de browser over het beleid van de pagina (een geweigerd script, stijl of verbinding) laat elke regel van het geval falen */
-  const code = 'async page => {' + HELPERS + '\nconst beleid = [], luister = m => { const t = m.text(); if (/Content Security Policy|violates the following|Refused to /i.test(t)) beleid.push(t.slice(0, 200)); };' +
-    '\npage.on("console", luister);\ntry {' + geval.code + '\n} catch (e) { for (const r of ' +
+  /* Een schending van het beleid van de pagina (een geweigerd script, stijl of verbinding) laat elke regel van het geval falen. De
+     pagina meldt hem zelf als securitypolicyviolation; het record staat in sessionStorage, dus een herlading wist het niet. De
+     opslagfuncties zijn bij het begin van het document bewaard, want een geval maakt ze later stil. */
+  const code = 'async page => {' + HELPERS + `
+const beleidScript = () => { if (window.__beleidWis) return;
+  const zet = Storage.prototype.setItem.bind(sessionStorage), haal = Storage.prototype.getItem.bind(sessionStorage);
+  window.__beleidWis = Storage.prototype.removeItem.bind(sessionStorage);
+  document.addEventListener('securitypolicyviolation', e => { const l = JSON.parse(haal('__beleid') || '[]');
+    l.push(e.violatedDirective + ' ' + e.blockedURI); zet('__beleid', JSON.stringify(l)); }, true); };
+await page.addInitScript(beleidScript);
+await page.evaluate(() => window.__beleidWis && window.__beleidWis('__beleid')).catch(() => {});
+try {` + geval.code + '\n} catch (e) { for (const r of ' +
     JSON.stringify(geval.regels) + ') check(r, "uitzondering: " + (e && e.message ? e.message.split("\\n")[0] : e), false); }\n' +
-    'page.off("console", luister);\nif (beleid.length) fouten.__beleid = beleid;\nreturn JSON.stringify(fouten); }';
+    'const beleid = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__beleid") || "[]")).catch(() => []);\n' +
+    'if (beleid.length) fouten.__beleid = beleid;\nreturn JSON.stringify(fouten); }';
   const r = pw('--raw', 'run-code', code);
   let uit = null;
   try { uit = JSON.parse(JSON.parse(r.stdout.trim())); } catch (e) { uit = null; }

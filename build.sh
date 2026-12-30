@@ -10,9 +10,14 @@ set -e
 OUT=$(cd "${1:-$(dirname "$0")}" && pwd)
 cd "$(dirname "$0")"
 n=$(grep -n '</style>' src/head.html | head -1 | cut -d: -f1)
+# Het script wordt een keer samengesteld: dezelfde bytes gaan door de hash en in de pagina.
+[ "$(grep -c '^<script>$' src/head.html)" = 1 ] || { echo "src/head.html moet precies een regel <script> hebben" >&2; exit 1; }
+[ "$(tail -n 1 src/tail.html)" = "</script>" ] || { echo "src/tail.html moet eindigen op </script>" >&2; exit 1; }
 s=$(grep -n '^<script>$' src/head.html | cut -d: -f1)
-# De hash in het beleid is die van de tekst tussen <script> en </script>, byte voor byte.
-HASHSCRIPT=$({ printf '\n'; tail -n +"$((s + 1))" src/head.html; cat src/engine.js src/koning.js src/trucs.js src/words.js src/qr.js src/jsqr.js; sed '$d' src/tail.html; } | openssl dgst -sha256 -binary | openssl base64 -A)
+SCRIPT=$(mktemp)
+trap 'rm -f "$SCRIPT"' EXIT
+{ printf '\n'; tail -n +"$((s + 1))" src/head.html; cat src/engine.js src/koning.js src/trucs.js src/words.js src/qr.js src/jsqr.js; sed '$d' src/tail.html; } > "$SCRIPT"
+HASHSCRIPT=$(openssl dgst -sha256 -binary < "$SCRIPT" | openssl base64 -A)
 POLICY="default-src 'none'; script-src 'sha256-$HASHSCRIPT'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'"
 {
   printf '<!doctype html>\n<html lang="nl">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
@@ -27,8 +32,10 @@ POLICY="default-src 'none'; script-src 'sha256-$HASHSCRIPT'; style-src 'self' 'u
   printf '<meta name="apple-mobile-web-app-title" content="SchaakHeld">\n'
   head -n "$n" src/head.html
   printf '</head>\n<body>\n'
-  tail -n +"$((n + 1))" src/head.html
-  cat src/engine.js src/koning.js src/trucs.js src/words.js src/qr.js src/jsqr.js src/tail.html
+  sed -n "$((n + 1)),$((s - 1))p" src/head.html
+  printf '<script>'
+  cat "$SCRIPT"
+  printf '</script>\n'
   printf '</body>\n</html>\n'
 } > "$OUT/index.html"
 HASH=$(shasum "$OUT/index.html" | cut -c1-12)

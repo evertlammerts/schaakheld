@@ -77,6 +77,26 @@ start_app() {
   port=$1 dir=$2 st=$(state_dir "$1")
   ours "$st/app.pid" "$port" && return 0
   # no-cache zodat een herladen na ./build.sh altijd de nieuwe build ziet.
+  # Elk html-document krijgt de lokale server als schaakheld-server, zodat ook
+  # een browser zonder Playwright-initscript (de iOS-simulator) de lokale
+  # server gebruikt. Dat script komt direct na de meta-tag met het beleid van
+  # de build, en het beleid in die tag krijgt de hash van dat script en de
+  # lokale server erbij; de rest van het beleid blijft zoals de build het
+  # schreef. De Content-Security-Policy in de header is het vangnet: de
+  # browser zelf weigert elke verbinding (fetch, WebSocket) buiten 127.0.0.1,
+  # ook als die instelling ontbreekt of de app hem niet meer leest.
+  nohup "$st/schaakheld-server" -addr "127.0.0.1:$sport" \
+    -origin "http://127.0.0.1:$port" -data "$st/data" \
+    > "$st/server.log" 2>&1 &
+  echo $! > "$st/server.pid"
+  wait_port "$sport" "$st/server.log" "$st/server.pid" || { kill_pid "$st/server.pid"; exit 1; }
+  started_server=1
+}
+
+start_app() {
+  port=$1 dir=$2 st=$(state_dir "$1")
+  ours "$st/app.pid" "$port" && return 0
+  # no-cache zodat een herladen na ./build.sh altijd de nieuwe build ziet.
   # Elk html-document krijgt vooraan de lokale server als schaakheld-server,
   # zodat ook een browser zonder Playwright-initscript (de iOS-simulator) de
   # lokale server gebruikt. Het beleid in de meta-tag van de pagina krijgt
@@ -120,7 +140,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         if not m:
             self.send_error(500, "html zonder <head>")
             return
-        body = meta.sub(beleid, body[:m.end()] + pin + body[m.end():], count=1)
+        if meta.search(body):
+            body = meta.sub(lambda t: beleid(t) + pin, body, count=1)
+        else:
+            body = body[:m.end()] + pin + body[m.end():]
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

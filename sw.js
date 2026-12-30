@@ -21,17 +21,19 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   if (new URL(e.request.url).origin !== self.location.origin) return;
+  const navigatie = e.request.mode === 'navigate';
+  const bewaard = () => caches.match(e.request).then(hit =>
+    hit || (navigatie ? caches.match('./').then(root => root || caches.match('./index.html')) : undefined));
   e.respondWith(
     fetch(e.request).then(resp => {
-      /* Een foutantwoord gaat naar de pagina maar nooit in de cache: offline komt dan de laatste goede kopie terug. */
+      /* Een foutantwoord gaat nooit in de cache: offline komt dan de laatste goede kopie terug. */
       if (resp.ok && resp.type !== 'opaque') {
         const copy = resp.clone();
         caches.open(VERSION).then(c => c.put(e.request, copy)).catch(() => {});
+        return resp;
       }
-      return resp;
-    }).catch(() => caches.match(e.request).then(hit =>
-      hit || (e.request.mode === 'navigate'
-        ? caches.match('./').then(root => root || caches.match('./index.html'))
-        : undefined)))
+      /* Bij een haperende host ziet een kind de app, niet de foutpagina; andere aanvragen krijgen het foutantwoord. */
+      return navigatie && resp.status >= 400 ? bewaard().then(hit => hit || resp) : resp;
+    }).catch(bewaard)
   );
 });

@@ -4,6 +4,8 @@
    met directieven is die van het plan. Draait op de gebouwde index.html in de
    repo-root, of in de map die als argument komt. */
 import fs from 'node:fs';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +53,29 @@ if (metas.length === 1 && scripts.length === 1) {
 const handler = html.match(/<[a-z][^<>]*\son[a-z]+\s*=/i);
 eis(!handler, 'een inline handler: ' + (handler && handler[0].slice(0, 60)));
 eis(!/(?:href|src|action)\s*=\s*["']javascript:/i.test(html), 'een javascript:-link');
-eis(!/\beval\s*\(|new\s+Function\s*\(/.test(scripts.length ? scripts[0][2].replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '') : ''), 'eval of new Function in het script');
+eis(!/\beval\s*\(|\bnew\s+Function\s*\(/.test(scripts.length ? scripts[0][2] : ''), 'eval( of new Function( in het script');
+
+/* build.sh stelt het script een keer samen en weigert een src/ waarvan de grenzen niet kloppen */
+if (!process.argv[2]) {
+  const bouw = (wijzig) => {
+    const map = fs.mkdtempSync(path.join(os.tmpdir(), 'csp-bouw-'));
+    fs.copyFileSync(path.join(ROOT, 'build.sh'), path.join(map, 'build.sh'));
+    fs.cpSync(path.join(ROOT, 'src'), path.join(map, 'src'), { recursive: true });
+    wijzig(map);
+    const uit = path.join(map, 'uit');
+    fs.mkdirSync(uit);
+    const r = spawnSync('sh', [path.join(map, 'build.sh'), uit], { encoding: 'utf8' });
+    const index = fs.existsSync(path.join(uit, 'index.html')) ? fs.readFileSync(path.join(uit, 'index.html'), 'utf8') : null;
+    fs.rmSync(map, { recursive: true });
+    return { status: r.status, index };
+  };
+  const schoon = bouw(() => {});
+  eis(schoon.status === 0 && schoon.index === html, 'een build op een kopie van src/ geeft dezelfde index.html (status ' + schoon.status + ')');
+  const tweede = bouw(m => fs.appendFileSync(path.join(m, 'src', 'head.html'), '<script>\n'));
+  eis(tweede.status !== 0, 'de build faalt met een tweede regel <script> in head.html');
+  const erna = bouw(m => fs.appendFileSync(path.join(m, 'src', 'tail.html'), 'tekst na het script\n'));
+  eis(erna.status !== 0, 'de build faalt met tekst na </script> in tail.html');
+}
 
 if (fouten.length) { for (const f of fouten) console.log('FAIL csp: ' + f); process.exit(1); }
 console.log('csp ok');
