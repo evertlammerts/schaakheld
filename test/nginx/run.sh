@@ -51,7 +51,9 @@ sed \
   -e "s@127.0.0.1:9484@127.0.0.1:$ACHTER@g" \
   -e "s@127.0.0.1:9100@127.0.0.1:$ACHTER@g" \
   "$KIT/nginx-schaak.conf" > "$T/conf.d/schaak.conf"
-printf 'server { listen 127.0.0.1:%s; return 204; }\n' "$ACHTER" > "$T/conf.d/achter.conf"
+# shellcheck disable=SC2016
+# De nepbackend zegt 200 en schrijft op wat de server van nginx te lezen krijgt.
+printf 'log_format achter "$http_x_real_ip $uri";\nserver { listen 127.0.0.1:%s; access_log %s/log/achter.log achter; return 200; }\n' "$ACHTER" "$T" > "$T/conf.d/achter.conf"
 
 nginx -p "$T" -c "$T/nginx.conf" -e "$T/log/error.log" -t >"$T/t.log" 2>&1 || { cat "$T/t.log"; echo "FAIL nginx: de config van de kit start niet"; exit 1; }
 nginx -p "$T" -c "$T/nginx.conf" -e "$T/log/error.log" || { echo "FAIL nginx: start"; exit 1; }
@@ -73,6 +75,18 @@ done
 grep -q '"GET /v1/room?x=1 HTTP/' "$T/log/access.log" || faal "een pad buiten /v1/profile/ is veranderd"
 grep -q 'abcdef' "$T/log/access.log" && faal "access.log bevat het profielnummer"
 grep -q 'x=1.*profile\|profile.*x=1' "$T/log/access.log" && faal "access.log bevat de query van een profielpad"
+
+# (d) elke locatie geeft het adres van de client door in X-Real-IP, want de
+# server telt per adres daaruit; een locatie met eigen proxy_set_header erft
+# die van het server-blok niet
+for pad in /v1/room /v1/profile/abc /v1/room/ws /metrics /v1/pair; do
+  curl -ks -o /dev/null "$(url "$pad")"
+done
+sleep 1
+for pad in /v1/room /v1/profile/abc /v1/room/ws; do
+  grep -qx "127.0.0.1 $pad" "$T/log/achter.log" || faal "de backend kreeg voor $pad niet 127.0.0.1 als X-Real-IP"
+done
+grep -qv '^127\.0\.0\.1 ' "$T/log/achter.log" && faal "een verzoek kwam zonder X-Real-IP van de client bij de backend"
 
 # een vloed tegelijk: de 429's hangen zo niet af van hoe snel de machine is
 vloed() {
