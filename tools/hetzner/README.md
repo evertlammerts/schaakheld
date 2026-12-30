@@ -160,18 +160,24 @@ Maakt een kamer met beide stoeltjes verbonden en stuurt dan elke 200 ms
 zit, of tot de seconden op zijn (standaard 60). Bij de eerste 1012 luistert de
 oude server al niet meer; dan stuurt het meteen een verzoek en daarna elke
 20 ms een, hoogstens twintig (meer laat de limiet van nginx niet door), tot
-beide stoeltjes terug zijn. Die vallen dus in de herstart zelf. Dan stuurt het
-een bericht van het ene stoeltje naar het andere. Het herstart zelf niets:
+beide stoeltjes terug zijn. Of er een aankomt terwijl geen server luistert,
+kan het niet zien: is de herstart korter dan de reistijd naar de machine, dan
+valt er geen in. Dan stuurt het een bericht van het ene stoeltje naar het
+andere. Het herstart zelf niets:
 herstart de server in een tweede terminal terwijl het loopt:
 
     tools/hetzner/ssh.sh systemctl restart schaakheld
 
 Het drukt af hoeveel gezondheidsverzoeken er waren, hoeveel er geen 200
 kregen en wat ze wel kregen en hoe lang de langste duurde, hetzelfde apart
-voor de verzoeken in de herstart, of elk stoeltje 1012 kreeg en weer in de
+voor de verzoeken vanaf de eerste 1012, of elk stoeltje 1012 kreeg en weer in de
 kamer kwam, en of het bericht aankwam. Het eindigt met 0 als elk verzoek 200
-kreeg, er minstens een in de herstart viel, beide stoeltjes terug zijn en het
-bericht aankwam.
+kreeg, er minstens een na de eerste 1012 kwam, beide stoeltjes terug zijn en
+het bericht aankwam. Dat de poort zelf open blijft, zie je op de machine: in
+
+    tools/hetzner/ssh.sh ss -ltnp
+
+staat bij 8484 en 9484 systemd naast de server.
 Net als bij de gewone rooktest blijft de kamer in het geheugen van de server
 tot ze verloopt; op schijf komt niets.
 

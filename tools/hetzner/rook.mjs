@@ -8,8 +8,7 @@
 // Met --herstart [SECONDEN] (standaard 60) controleert het alleen een herstart:
 // een kamer met beide stoeltjes verbonden, en gezondheidsverzoeken tot elk
 // stoeltje met 1012 dichtging en weer in de kamer zit, met vanaf de eerste
-// 1012 een snelle reeks die in de herstart zelf valt. De herstart zelf doe je
-// terwijl het loopt.
+// 1012 een snelle reeks. De herstart zelf doe je terwijl het loopt.
 import http from 'node:http';
 import https from 'node:https';
 import { randomBytes } from 'node:crypto';
@@ -159,9 +158,10 @@ async function herstartControle() {
   const [gastheerLijn, gastLijn] = await verbindBeide(kamer);
   const begin = Date.now();
   const meld = (tekst) => console.log(`  ${((Date.now() - begin) / 1000).toFixed(1).replace('.', ',')} s: ${tekst}`);
-  // Bij de eerste 1012 luistert de oude server al niet meer: wat dan komt,
-  // valt in de herstart. Hoogstens 20, want nginx laat per adres maar 30
-  // boven de 10 per seconde door, en een 429 telt als fout.
+  // Bij de eerste 1012 luistert de oude server al niet meer, maar of een
+  // verzoek nog voor de nieuwe aankomt, hangt af van de reistijd: is de
+  // herstart korter, dan valt er geen in. Hoogstens 20, want nginx laat per
+  // adres maar 30 boven de 10 per seconde door, en een 429 telt als fout.
   const inHerstart = [];
   let snel = null;
   const bijHerstart = () => {
@@ -204,7 +204,7 @@ async function herstartControle() {
   console.log(`het langste duurde: ${Math.max(0, ...uitkomsten.map((u) => u.ms))} ms`);
   const herstartUit = await Promise.all(inHerstart);
   const herstartMis = herstartUit.filter((u) => u.wat !== '200');
-  console.log(`verzoeken in de herstart, vanaf de eerste 1012: ${herstartUit.length}`);
+  console.log(`verzoeken vanaf de eerste 1012: ${herstartUit.length}`);
   console.log(`daarvan zonder 200: ${herstartMis.length}${herstartMis.length ? ` (${keer(herstartMis.map((u) => u.wat))})` : ''}`);
   console.log(`het langste daarvan duurde: ${Math.max(0, ...herstartUit.map((u) => u.ms))} ms`);
   for (const s of stoelen) {
@@ -218,8 +218,8 @@ async function herstartControle() {
   console.log(`relaybericht na de herstart: ${relay}`);
   const fouten = [];
   if (mis.length) fouten.push(`${mis.length} gezondheidsverzoeken zonder 200`);
-  if (!herstartUit.length) fouten.push('geen verzoek in de herstart');
-  else if (herstartMis.length) fouten.push(`${herstartMis.length} verzoeken in de herstart zonder 200`);
+  if (!herstartUit.length) fouten.push('geen verzoek na de eerste 1012');
+  else if (herstartMis.length) fouten.push(`${herstartMis.length} verzoeken na de eerste 1012 zonder 200`);
   if (!stoelen.every((s) => s.terug)) fouten.push('niet beide stoeltjes weer in de kamer');
   else if (!aangekomen) fouten.push('het relaybericht kwam niet aan');
   if (fouten.length === 0) {
