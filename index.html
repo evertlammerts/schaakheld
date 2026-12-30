@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZpzmjitZNxuMpquggh8BdRqOxsj0zqz56VmCOJ3JJx4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-C7BR4PKTW3qJBOjvP0pIJmAR7KoOgUImLi3/MsXa/A0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -4219,6 +4219,21 @@ function netAvailable() { return typeof fetch === 'function'; }
    sleutel die eruit volgt. toegang: true zegt dat het profiel op de server onder die sleutel staat. Zonder kan het nog
    onder het geheim zelf staan, zoals een vorige versie het zette; wie het zo vindt, zet het over. */
 const toegangen = Object.create(null);
+/* Een oud account stuurt zijn geheim in drie rondes van zijn leven (een sync, een lezing of een wisverzoek, met binnen een
+   ronde het lezen, het overzetten en het schrijven): daarna blijft het onder de toegangssleutel, en een 404 daar betekent
+   dat de server geen profiel heeft. De telling staat in het account, want een herstart mag haar niet wissen. */
+const GEHEIM_KEREN = 3;
+let geheimRonde = null;
+function nieuweRonde() { geheimRonde = null; }
+function geheimMag(acc) {
+  if (geheimRonde === acc) return true;
+  const n = acc.geheimGestuurd || 0;
+  if (n >= GEHEIM_KEREN) return false;
+  acc.geheimGestuurd = n + 1;
+  geheimRonde = acc;
+  if (acc === ACC) saveAcc();
+  return true;
+}
 async function toegangVan(acc) {
   return toegangen[acc.secret] || (toegangen[acc.secret] = b64url(await hkdfBits(acc.secret, 'toegang', 32)));
 }
@@ -4226,9 +4241,9 @@ async function vraagProfiel(acc) {
   const adres = SYNC_URL + '/v1/profile/' + acc.id, sleutel = await toegangVan(acc);
   const r = await fetch(adres, { headers: { Authorization: 'Bearer ' + sleutel } });
   if (r.status === 200) acc.toegang = true;
-  if (r.status !== 404 || acc.toegang) return r;
+  if (r.status !== 404 || acc.toegang || !geheimMag(acc)) return r;
   const oud = await fetch(adres, { headers: { Authorization: 'Bearer ' + acc.secret } });
-  if (oud.status !== 200) return oud;
+  if (oud.status !== 200 || !geheimMag(acc)) return oud;
   const over = await fetch(adres + '/toegang', { method: 'POST',
     headers: { Authorization: 'Bearer ' + acc.secret, 'Content-Type': 'application/json' }, body: JSON.stringify({ toegang: sleutel }) });
   if (over.status === 204) acc.toegang = true;
@@ -4254,6 +4269,7 @@ async function syncNow() { return (await syncPoging()).ok; }
 async function syncPoging() {
   if (!ACC || !netAvailable() || syncBusy) return { ok: false, geweigerd: false };
   syncBusy = true;
+  nieuweRonde();
   let klaar;
   syncKlaar = new Promise(r => { klaar = r; });
   let ok = false;
@@ -4271,13 +4287,38 @@ async function syncPoging() {
     let status = await schrijf(await toegangVan(acc));
     if (status === 204 && !acc.toegang) { acc.toegang = true; if (acc === ACC) saveAcc(); }
     /* het overzetten lukte nog niet (een server zonder de route, of een verzoek dat faalde): zo'n account schrijft zoals voorheen */
-    else if (status === 404 && !acc.toegang) status = await schrijf(acc.secret);
+    else if (status === 404 && !acc.toegang && geheimMag(acc)) status = await schrijf(acc.secret);
     ok = status === 204;
     geweigerd = !ok && (status === 404 || status === 429 || status >= 500);
   } catch (e) {}
   syncBusy = false;
   klaar();
   return { ok, geweigerd };
+}
+/* Haalt het profiel van de server weg. Een sync die loopt gaat eerst af, en geen nieuwe begint zolang dit loopt, anders
+   zet hij het profiel terug. Geeft true als er na afloop geen profiel meer is: gewist, of er stond er al geen. */
+async function wisProfielOpServer() {
+  const acc = ACC;
+  if (!acc) return true;
+  clearTimeout(syncTimer);
+  while (syncBusy) await syncKlaar;
+  syncBusy = true;
+  nieuweRonde();
+  let klaar;
+  syncKlaar = new Promise(r => { klaar = r; });
+  let weg = false;
+  try {
+    if (netAvailable()) {
+      const adres = SYNC_URL + '/v1/profile/' + acc.id;
+      const wis = async sleutel => (await fetch(adres, { method: 'DELETE', headers: { Authorization: 'Bearer ' + sleutel } })).status;
+      let status = await wis(await toegangVan(acc));
+      if (status === 404 && !acc.toegang && geheimMag(acc)) status = await wis(acc.secret);
+      weg = status === 204 || status === 404;
+    }
+  } catch (e) {}
+  syncBusy = false;
+  klaar();
+  return weg;
 }
 /* wacht een sync die al loopt af en synct dan zelf */
 async function syncHelemaal() {
@@ -4287,6 +4328,7 @@ async function syncHelemaal() {
 /* alleen lezen: wat andere apparaten schreven erbij nemen, zonder het profiel terug te schrijven */
 async function leesProfiel() {
   if (!ACC || !netAvailable()) return false;
+  nieuweRonde();
   try { const ok = await haalProfiel(); saveP(); return ok; } catch (e) { return false; }
 }
 function syncSoon() {
@@ -4514,6 +4556,7 @@ async function redeemWords(code) {
   } catch (e) { return null; }
 }
 async function fetchRemoteProfile(acc) {
+  nieuweRonde();
   try {
     const r = await vraagProfiel(acc);
     if (r.status !== 200) return null;
@@ -4543,6 +4586,7 @@ function anderApparaat() {
 }
 function finishLink(acc, remote) {
   ACC = { id: acc.id, secret: acc.secret, overgenomen: true, toegang: acc.toegang === true };
+  if (acc.geheimGestuurd) ACC.geheimGestuurd = acc.geheimGestuurd;
   saveAcc();
   if (remote) applyRemoteDoc(remote);
   meldApparaat();
@@ -13355,11 +13399,13 @@ function confirmReset() {
     '<p>Je naam, je XP, je sterren, je level, je trofeeën en een potje dat bezig is gaan weg van dit apparaat.' +
     (ander ? '<br>Op je andere apparaat blijft alles staan.' : '') +
     (namen.length ? '<br>Dan geef je ook je ' + (namen.length > 1 ? 'potjes' : 'potje') + ' met ' + lijst + ' op.' : '') +
+    (ACC ? '<br>Je profiel staat ook op de server. ' + (ander ? 'Wis je dat ook, dan zet je andere apparaat zijn kopie er zo weer terug. Wis dan eerst dat apparaat.' : 'Dat kun je ook wissen.') : '') +
     '<br>Weet je het heel zeker?</p>' +
     '<div class="m-btns"><button class="btn coral" id="rstGo">Ja, wis alles</button>' +
+    (ACC ? '<button class="btn coral" id="rstServer">Wis ook het profiel op de server</button>' : '') +
     '<button class="btn plain" id="rstNo">Nee, bewaren!</button></div>', () => {
       $('rstNo').addEventListener('click', closeModal);
-      $('rstGo').addEventListener('click', () => {
+      const wis = serverGewist => {
         /* zonder ander apparaat: elk potje en elke uitdaging met een vriend krijgt nog zijn laatste handeling, met het
            geheim van nu; met een ander apparaat speelt het kind daar verder en vergeet dit apparaat alleen */
         for (const fid of Object.keys(P.friends || {})) {
@@ -13398,6 +13444,13 @@ function confirmReset() {
         applyTheme();
         goHome('spelen');
         askName();
+        if (serverGewist === false) showToast('Het profiel op de server kon nu niet weg. Het blijft daar een jaar na je laatste wijziging staan.', false, 8000);
+      };
+      $('rstGo').addEventListener('click', () => wis(null));
+      if ($('rstServer')) $('rstServer').addEventListener('click', async () => {
+        $('rstGo').disabled = $('rstServer').disabled = $('rstNo').disabled = true;
+        $('rstServer').textContent = '⏳ Even wachten';
+        wis(await wisProfielOpServer());
       });
     });
 }

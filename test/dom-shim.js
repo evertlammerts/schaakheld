@@ -732,7 +732,13 @@ var fetch = function (url, opts) {
       const id = path.slice('/v1/profile/'.length);
       /* zoals profielTTL in server.go: een jaar na het laatste schrijven is het profiel van niemand meer */
       const prof = __server.profiles[id] && __server.profiles[id].tot > __busNu() ? __server.profiles[id] : undefined;
-      if (m === 'PUT') {
+      if (m === 'DELETE') {
+        /* zoals handleProfileDelete in server.go: alleen met de sleutel die erstaat; het bestand en zijn plek zijn dan weg */
+        if (!/^[A-Za-z0-9_-]{8,64}$/.test(id) || secret.length < 16 || secret.length > 128) return res(404);
+        if (!prof || prof.secret !== secret) return res(404);
+        delete __server.profiles[id];
+        res(204);
+      } else if (m === 'PUT') {
         /* zoals maxBlob in server.go: een profiel boven 64 KB krijgt 413 */
         if ((body == null ? 0 : body.byteLength != null ? body.byteLength : body.length) > 65536) return res(413);
         if (prof && prof.secret !== secret) return res(404);

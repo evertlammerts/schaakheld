@@ -274,6 +274,7 @@ func newServer(cfg config) (*server, error) {
 	mux.HandleFunc("POST /v1/link/redeem", s.handleRedeem)
 	mux.HandleFunc("GET /v1/profile/{id}", s.handleProfileGet)
 	mux.HandleFunc("PUT /v1/profile/{id}", s.handleProfilePut)
+	mux.HandleFunc("DELETE /v1/profile/{id}", s.handleProfileDelete)
 	mux.HandleFunc("POST /v1/profile/{id}/toegang", s.handleToegang)
 	mux.HandleFunc("POST /v1/room", s.handleRoomCreate)
 	mux.HandleFunc("POST /v1/pair", s.handlePair)
@@ -328,7 +329,7 @@ func (s *server) cors(w http.ResponseWriter, r *http.Request) bool {
 	}
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", o)
-	h.Set("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS")
+	h.Set("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS")
 	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 	h.Set("Access-Control-Max-Age", "86400")
 	return true
@@ -841,6 +842,52 @@ func (s *server) handleToegang(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleProfileDelete wist een profiel voor wie de sleutel van nu toont en
+// geeft zijn plek in de tabel vrij. Zonder dat de sleutel klopt verandert er
+// niets, en een mislukte poging telt in het venster van de nieuwe profielen,
+// zodat een adres geen sleutels kan blijven proberen.
+func (s *server) handleProfileDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	hash, ok := bearerHash(r)
+	if !ok || !idRe.MatchString(id) {
+		notFound(w)
+		return
+	}
+	adres, now := clientAdres(r), s.cfg.now()
+	if !s.adressen.past(quotaProfielen, adres, now) {
+		s.m.quota.plus("accounts")
+		notFound(w)
+		return
+	}
+	if !s.acquire(w, s.putC) {
+		return
+	}
+	defer func() { <-s.putC }()
+	time.Sleep(s.cfg.redeemDelay)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pf, exists, err := s.loadStored(id)
+	if err != nil {
+		log.Printf("profiel lezen: %v", err)
+		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
+		return
+	}
+	exists = exists && profielLeeft(pf, now)
+	if !secretOK(pf, exists, hash) {
+		s.adressen.tel(quotaProfielen, adres, now)
+		notFound(w)
+		return
+	}
+	if err := os.Remove(s.profilePath(id)); err != nil {
+		s.m.opslag.plus("write")
+		log.Printf("profiel wissen: %v", err)
+		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
+		return
+	}
+	s.accounts--
 	w.WriteHeader(http.StatusNoContent)
 }
 

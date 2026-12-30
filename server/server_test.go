@@ -696,7 +696,7 @@ func TestCORS(t *testing.T) {
 		if w.Code != 204 || w.Header().Get("Access-Control-Allow-Origin") != o {
 			t.Errorf("preflight van %s: status %d, ACAO %q", o, w.Code, w.Header().Get("Access-Control-Allow-Origin"))
 		}
-		if m := w.Header().Get("Access-Control-Allow-Methods"); m != "GET, PUT, POST, OPTIONS" {
+		if m := w.Header().Get("Access-Control-Allow-Methods"); m != "GET, PUT, POST, DELETE, OPTIONS" {
 			t.Errorf("%s: allow-methods %q", o, m)
 		}
 		if h := w.Header().Get("Access-Control-Allow-Headers"); !strings.Contains(h, "Authorization") {

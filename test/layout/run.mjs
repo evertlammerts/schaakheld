@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', 'V2', 'V9', 'V10']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '3.12', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', 'V2', 'V9', 'V10']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -1926,6 +1926,27 @@ for (const [W, H] of KLEIN) {
       check(n, 'de doos, Ja en Nee in beeld', binnen(doos, ${W}, ${H}) && binnen(ja, ${W}, ${H}) && binnen(nee, ${W}, ${H}));
       check(n, 'de zin past in de doos', !!zin && !!doos && zin.left >= doos.left - 0.5 && zin.right <= doos.right + 0.5 && zin.bottom <= doos.bottom + 0.5);
       check(n, 'niets in het venster scrolt', await page.evaluate(() => { const b = document.getElementById('modalBox'); return b.scrollHeight <= b.clientHeight + 1; }));` });
+}
+
+/* Alles wissen met een account en een ander apparaat: de langste tekst en drie knoppen. De rij met knoppen blijft in
+   beeld, geen knop is afgeknipt of breder dan het venster, en de tekst zegt wat er met de server gebeurt. */
+const MET_ACCOUNT = { 'schaakheld-acc': JSON.stringify({ id: 'accountwissen0001', secret: 'geheimwissen0000000001', overgenomen: true, toegang: true }) };
+for (const [W, H] of [[360, 640], [375, 553], [768, 1004]]) {
+  const n = '[3.12] ' + W + 'x' + H + ': Alles wissen met een account en een ander apparaat: de tekst over de server, drie knoppen die heel en in beeld staan, en niets scrolt zijwaarts';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H}, ${JSON.stringify(MET_ACCOUNT)});
+      await klik('#setBtn'); await page.waitForTimeout(400);
+      await klik('#setReset'); await page.waitForTimeout(500);
+      const tekst = await page.evaluate(() => document.getElementById('modalBox').textContent);
+      check(n, 'de tekst zegt dat het andere apparaat zijn kopie terugzet', /andere apparaat zijn kopie er zo weer terug/.test(tekst));
+      const knoppen = await page.evaluate(() => [...document.querySelectorAll('#modalBox .m-btns .btn')].map(b => { const r = b.getBoundingClientRect();
+        return { id: b.id, left: r.left, right: r.right, top: r.top, bottom: r.bottom, heel: b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1 }; }));
+      check(n, 'drie knoppen (' + knoppen.map(k => k.id).join() + ')', knoppen.map(k => k.id).join() === 'rstGo,rstServer,rstNo');
+      check(n, 'elke knop heel, en in beeld', knoppen.every(k => k.heel && k.left >= -0.5 && k.right <= ${W} + 0.5 && k.top >= -0.5 && k.bottom <= ${H} + 0.5));
+      check(n, 'elke knop minstens 44 hoog', knoppen.every(k => k.bottom - k.top >= 44));
+      check(n, 'geen zijwaarts scrollen', (await pagina()).sw <= ${W});
+      await foto('wissen-${W}x${H}');` });
 }
 
 /* het blad: elke rij is minstens 56 hoog, de titel staat boven waar het ding staat, en niets is breder dan het scherm */
