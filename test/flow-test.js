@@ -1417,9 +1417,9 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   fire(__els.linkYes, 'click');
   ok('eigen profiel: Ja, koppel! stelt een tweede vraag en koppelt niets',
     !!__els.linkNiet && !!__els.linkMijn && stand() === voor);
-  ok('eigen profiel: de tweede vraag noemt de naam, wat het andere apparaat ziet en de vrienden',
+  ok('eigen profiel: de tweede vraag noemt de naam en de voortgang, en geen vrienden die er niet zijn',
     /Mees/.test(__els.modalBox.innerHTML) && /naam/.test(__els.modalBox.innerHTML) &&
-    /voortgang/.test(__els.modalBox.innerHTML) && /vrienden/.test(__els.modalBox.innerHTML));
+    /voortgang/.test(__els.modalBox.innerHTML) && !/vrienden/.test(__els.modalBox.innerHTML));
   ok('eigen profiel: zonder ander apparaat staat er niets over stoppen met delen',
     __els.modalBox.innerHTML.indexOf('niet meer met je andere apparaten') < 0);
   fire(__els.linkNiet, 'click');
@@ -1476,6 +1476,90 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     !/Speel op een ander apparaat/.test(__els.modalBox.innerHTML));
   fire(__els.linkBegrepen, 'click');
   ok('fragment op eigen profiel: Oké sluit de uitleg', __els.overlay.classList.contains('hidden'));
+
+  /* een apparaat met alleen een trofee en een teller (geen naam, geen XP, geen vriend) heeft ook een eigen profiel */
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  addBadge('vlam');
+  bump('wins', 1);
+  ok('trofee en teller: testopzet: geen naam, geen XP, geen vriend', !P.name && !P.xp && !Object.keys(P.friends).length);
+  ok('trofee en teller: is een eigen profiel', eigenProfielNu() === true);
+  location.hash = urlA.slice(urlA.indexOf('#'));
+  verzoeken.length = 0;
+  checkLinkFragment();
+  for (i = 0; i < 20; i++) await null;
+  ok('trofee en teller: een link van buiten geeft de uitleg, geen koppeling', __els.modalBox.innerHTML.indexOf('linkBegrepen') >= 0 &&
+    __els.modalBox.innerHTML.indexOf('linkYes') < 0 && ACC === null && verzoeken.length === 0);
+  closeModal();
+  handleLinkString(restA);
+  for (i = 0; i < 80; i++) await null;
+  fire(__els.linkYes, 'click');
+  ok('trofee en teller: met de woorden komt de tweede vraag', __els.modalBox.innerHTML.indexOf('linkNiet') >= 0 && ACC === null);
+  closeModal();
+
+  /* een kapot fragment: weggehaald, niets te zien, het gewone begin gaat door */
+  eigenProfiel();
+  location.hash = '#' + LINK_PREFIX + 'geenpunthier';
+  ok('kapot fragment: geeft false', checkLinkFragment() === false);
+  ok('kapot fragment: het adres is schoon en er staat geen venster', location.hash === '' && __els.overlay.classList.contains('hidden'));
+
+  /* na Oké gaat de app door zoals een begin zonder link: de naamvraag, of de weekcontrole */
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  bump('xp', 30);
+  ACC = { id: accB.id, secret: accB.secret };
+  location.hash = urlA.slice(urlA.indexOf('#'));
+  checkLinkFragment();
+  for (i = 0; i < 20; i++) await null;
+  ok('na de uitleg zonder naam: testopzet: de uitleg staat er', __els.modalBox.innerHTML.indexOf('linkBegrepen') >= 0);
+  fire(__els.linkBegrepen, 'click');
+  ok('na de uitleg zonder naam: de naamvraag staat in beeld', __els.modalBox.innerHTML.indexOf('nameInp') >= 0);
+  closeModal();
+  eigenProfiel();
+  var weekControles = 0, echteWeek = checkNewWeek;
+  checkNewWeek = function () { weekControles++; return echteWeek.apply(this, arguments); };
+  location.hash = urlA.slice(urlA.indexOf('#'));
+  checkLinkFragment();
+  ok('na de uitleg met naam: nog geen weekcontrole zolang de uitleg open staat', weekControles === 0);
+  fire(__els.linkBegrepen, 'click');
+  checkNewWeek = echteWeek;
+  ok('na de uitleg met naam: de weekcontrole loopt', weekControles === 1);
+  closeModal();
+
+  /* de tweede vraag noemt alleen wat het apparaat heeft */
+  var tweedeVraag = function () { closeModal(); vraagEigenProfiel(function () {}); return __els.modalBox.innerHTML; };
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  setPref('name', 'Mees');
+  var t = tweedeVraag();
+  ok('tweede vraag: alleen een naam: noemt de naam, geen voortgang, geen vrienden, geen uitnodigen',
+    /Mees/.test(t) && !/voortgang/.test(t) && !/vrienden/.test(t) && !/uitnodigen/.test(t));
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  addBadge('vlam');
+  t = tweedeVraag();
+  ok('tweede vraag: alleen een trofee: noemt de voortgang, geen naam, geen vrienden',
+    /voortgang/.test(t) && !/je naam/.test(t) && !/vrienden/.test(t) && !/uitnodigen/.test(t));
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  setFriend('vriendsam0123456789', { k: 'geheimvansamenmees-xxxxxxxxxxxxxxxxxxxx', naam: 'Sam', t: 5, weg: false, host: true, since: 1 });
+  t = tweedeVraag();
+  ok('tweede vraag: alleen een vriend: noemt de vrienden en het uitnodigen, geen naam, geen voortgang',
+    /vrienden/.test(t) && /uitnodigen/.test(t) && !/je naam/.test(t) && !/voortgang/.test(t));
+  setFriend('vriendsam0123456789', { k: 'geheimvansamenmees-xxxxxxxxxxxxxxxxxxxx', naam: 'Sam', t: 6, weg: true, host: true, since: 1 });
+  t = tweedeVraag();
+  ok('tweede vraag: een weggehaalde vriend wordt niet genoemd', !/vrienden/.test(t) && !/uitnodigen/.test(t));
+  localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
+  setPref('name', 'Mees'); bump('xp', 5);
+  setFriend('vriendsam0123456789', { k: 'geheimvansamenmees-xxxxxxxxxxxxxxxxxxxx', naam: 'Sam', t: 5, weg: false, host: true, since: 1 });
+  t = tweedeVraag();
+  ok('tweede vraag: alles: naam, voortgang, vrienden en uitnodigen', /Mees/.test(t) && /voortgang/.test(t) && /vrienden/.test(t) && /uitnodigen/.test(t));
+  closeModal();
+
+  /* een dubbele tik op Ja, het is van mij: de tweede finishLink verandert niets */
+  eigenProfiel();
+  var remoteA = await fetchRemoteProfile(accA);
+  finishLink(accA, remoteA);
+  for (i = 0; i < 20; i++) await null;
+  var naEen = JSON.stringify([DOC, ACC, P.xp, P.name]);
+  finishLink(accA, remoteA);
+  for (i = 0; i < 20; i++) await null;
+  ok('dubbele tik: de tweede finishLink verandert DOC, ACC en XP niet', JSON.stringify([DOC, ACC, P.xp, P.name]) === naEen);
 
   /* koppelen met een code vanuit de instellingen, op een apparaat met een eigen profiel */
   localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();

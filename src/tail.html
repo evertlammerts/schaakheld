@@ -910,10 +910,16 @@ function finishLink(acc, remote) {
   syncNow();
 }
 
-/* een apparaat dat al een profiel heeft: naam, XP, een vriend, of een ander apparaat in zijn account; een code die
-   alleen open stond telt niet */
+/* een apparaat dat al een profiel heeft: een naam, een teller boven 0, een trofee, een vriend (ook een weggehaalde) of
+   een ander apparaat in zijn account; een code die alleen open stond telt niet */
 function eigenProfielNu() {
-  return !!(P.name || P.xp || Object.keys(P.friends || {}).length || anderApparaat());
+  return !!(P.name || heeftVoortgang() || Object.keys(P.friends || {}).length || anderApparaat());
+}
+function heeftVoortgang() {
+  return Object.keys(DOC.cnt).some(pad => cntSum(DOC.cnt[pad]) > 0) || Object.keys(P.badges || {}).length > 0;
+}
+function heeftVrienden() {
+  return Object.keys(P.friends || {}).some(id => !P.friends[id].weg);
 }
 
 /* de app zegt eerst wat er gaat gebeuren, pas daarna koppelt hij */
@@ -945,10 +951,16 @@ async function confirmLinkFlow(acc) {
 
 /* wie koppelt, krijgt naam, voortgang en vrienden van dit kind te zien: dat vraagt een eigen keuze, met het veilige antwoord als grote knop */
 function vraagEigenProfiel(klaar) {
+  const ziet = [];
+  if (P.name) ziet.push('je naam');
+  if (heeftVoortgang()) ziet.push('je voortgang');
+  const vrienden = heeftVrienden();
+  if (vrienden) ziet.push('je vrienden');
+  const wat = ziet.length > 1 ? ziet.slice(0, -1).join(', ') + ' en ' + ziet[ziet.length - 1] : (ziet[0] || 'dit profiel');
   showModal('<div class="m-emoji">✋</div><h2>Even checken!</h2>' +
     '<p>Dit apparaat heeft al een profiel' + (P.name ? ': <b>' + escHtml(P.name) + '</b>' : '') + '. ' +
-    'Koppel je, dan ziet het andere apparaat je naam, je voortgang en je vrienden. ' +
-    'Het kan je vrienden ook uitnodigen onder jouw naam.' +
+    'Koppel je, dan ziet het andere apparaat ' + wat + '.' +
+    (vrienden ? ' Het kan je vrienden ook uitnodigen onder jouw naam.' : '') +
     (anderApparaat() ? '<br>Dit apparaat deelt dan niet meer met je andere apparaten.' : '') +
     '<br>Doe dit alleen als dat apparaat van jou is, of van je ouders.</p>' +
     '<div class="m-btns"><button class="btn leaf" id="linkNiet">Nee, niet koppelen</button>' +
@@ -960,12 +972,16 @@ function vraagEigenProfiel(klaar) {
 
 /* verwerkt de inhoud van een koppel-QR ("id.secret", het stuk na SHLINK1:),
    of die nu uit het URL-fragment komt of uit de in-app scanner */
-function handleLinkString(rest) {
+function linkAcc(rest) {
   const dot = rest.indexOf('.');
-  if (dot < 0) return false;
+  if (dot < 0) return null;
   /* het apparaat dat de code liet zien, zette het profiel bij het openen ervan al onder de afgeleide sleutel */
   const acc = { id: rest.slice(0, dot), secret: rest.slice(dot + 1), toegang: true };
-  if (!geldigAcc(acc)) return false;
+  return geldigAcc(acc) ? acc : null;
+}
+function handleLinkString(rest) {
+  const acc = linkAcc(rest);
+  if (!acc) return false;
   confirmLinkFlow(acc);
   return true;
 }
@@ -980,7 +996,7 @@ function checkLinkFragment() {
   if (h.indexOf('#' + LINK_PREFIX) !== 0) return false;
   const rest = h.slice(('#' + LINK_PREFIX).length);
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  if (eigenProfielNu()) { legUitLinkVanBuiten(); return true; }
+  if (eigenProfielNu() && linkAcc(rest)) { legUitLinkVanBuiten(); return true; }
   return handleLinkString(rest);
 }
 
@@ -989,7 +1005,7 @@ function legUitLinkVanBuiten() {
   showModal('<div class="m-emoji">🔑</div><h2>Dit apparaat heeft al een profiel</h2>' +
     '<p>Deze link koppelt dus niets. Wil je toch koppelen? Tik op ⚙️ en dan op 📲 Koppel met een code.</p>' +
     '<div class="m-btns"><button class="btn sun" id="linkBegrepen">Oké</button></div>', () => {
-      $('linkBegrepen').addEventListener('click', closeModal);
+      $('linkBegrepen').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
     });
 }
 
@@ -9764,11 +9780,13 @@ herstelParen();
 samenWeerOp();
 renderHome();
 showScreen('home');
-if (!checkPlayFragment() && !checkLinkFragment()) {
+/* wat de app na het opstarten laat zien als er geen link of speelcode is */
+function gaVerderAlsBegin() {
   if (!P.name && !ACC) askWelcome();
   else if (!P.name) askName();
   else { checkNewWeek(); thuisVieren(); }
 }
+if (!checkPlayFragment() && !checkLinkFragment()) gaVerderAlsBegin();
 /* een apparaat dat onder een oudere versie koppelde en nog niets verdiende, staat zo toch in het profiel */
 if (ACC) meldApparaat();
 if (ACC) syncNow();
