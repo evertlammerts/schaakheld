@@ -25,60 +25,60 @@
   <li>Geen reclame, geen aankopen, geen account en geen chat.</li>
   <li>De app vraagt alleen een naam, en dat mag elke naam zijn.</li>
   <li>Alles werkt op het apparaat zelf, ook zonder internet. Alleen samen spelen en koppelen gaan via onze server.</li>
-  <li>Wat de server bewaart, is versleuteld met een sleutel die alleen jullie apparaten hebben.</li>
-  <li>Geen statistieken, geen volgen, en niets gaat naar andere bedrijven.</li>
+  <li>Wat de server bewaart, is versleuteld met een sleutel die alleen op jullie apparaten staat.</li>
+  <li>Geen statistieken en geen volgen. Alleen het adres van wie de server probeert te misbruiken, gaat naar een dienst tegen misbruik (zie hieronder).</li>
 </ul>
 </section>
 
 <section>
 <h2>Op het apparaat</h2>
-<p>De naam, de XP, de sterren, de trofeeën en de potjes staan op het apparaat. De iOS-app zet er ook een kopie van in de reservekopie van de telefoon, zodat een nieuwe telefoon verder kan waar de oude was. De camera gebruikt de app alleen om een QR-code te scannen; de beelden blijven op het apparaat.</p>
+<p>De naam, de XP, de sterren, de trofeeën en de potjes staan op het apparaat. De iOS-app zet er ook een kopie van in de reservekopie van de telefoon, zodat een nieuwe telefoon verder kan waar de oude was; in die kopie staat ook de sleutel van een gekoppeld profiel. De camera gebruikt de app alleen om een QR-code te scannen; de beelden blijven op het apparaat.</p>
 
 <h2>Op de server</h2>
 <p>De server staat bij Hetzner in Duitsland. Hij vraagt nooit om een e-mailadres, en een naam bewaart hij nooit leesbaar. Wat hij bewaart:</p>
 <ul>
-  <li><b>Een gekoppeld profiel</b>, als je op meer apparaten speelt: versleuteld, onder een willekeurig nummer. De server krijgt de sleutel nooit. Een jaar nadat het laatste apparaat het bijwerkte, gaat het weg.</li>
-  <li><b>Een koppelcode</b>: versleuteld, tien minuten, alleen in het geheugen.</li>
-  <li><b>Een kamer om samen te spelen</b>: de server geeft de zetten en de gekozen naam door aan het andere apparaat en bewaart ze niet. Een kamer verdwijnt als er niemand meer is, en uiterlijk na twee dagen.</li>
+  <li><b>Een gekoppeld profiel</b>, als je op meer apparaten speelt: versleuteld, onder een willekeurig nummer. De server bewaart de sleutel nooit, en krijgt hem ook niet te zien; alleen een profiel uit een oudere versie van de website stuurt hem nog één keer mee om over te stappen. Een jaar nadat het laatste apparaat het bijwerkte, gaat het weg.</li>
+  <li><b>Een koppelcode</b>: versleuteld met de vier woorden, tien minuten, alleen in het geheugen.</li>
+  <li><b>Een kamer om samen te spelen</b>: de server geeft de zetten en de gekozen naam door aan het andere apparaat en bewaart ze niet. Een kamer verdwijnt als er twaalf uur niets meer gebeurt, en uiterlijk twee dagen na het begin.</li>
   <li><b>Een uitnodiging van een vriend</b>: versleuteld, tien minuten, alleen in het geheugen.</li>
-  <li><b>Een potje met een vriend dat dagen duurt</b>: versleuteld, tot dertig dagen na de laatste zet.</li>
+  <li><b>Een potje met een vriend dat dagen duurt</b>: versleuteld, tot dertig dagen nadat een van jullie apparaten het voor het laatst bijwerkte.</li>
 </ul>
-<p>Zoals elke webserver noteert hij bij elk verzoek het IP-adres, de tijd, welk adres gevraagd werd en wat voor apparaat het vroeg. Dat staat er veertien dagen, alleen om misbruik te herkennen en tegen te houden. Wie de server steeds weer probeert te misbruiken, wordt geblokkeerd; dat adres gaat dan ook naar CrowdSec, een dienst die zulke adressen deelt zodat andere servers ze ook kunnen blokkeren. Hetzner maakt elke dag een reservekopie van de server en bewaart er zeven, dus in een reservekopie kan alles hooguit een week langer staan.</p>
+<p>Zoals elke webserver noteert hij bij elk verzoek het IP-adres, de tijd, welk adres gevraagd werd, het antwoord, de pagina waar het verzoek vandaan kwam en wat voor apparaat het vroeg. Dat staat er veertien dagen, alleen om misbruik te herkennen en tegen te houden. Wie de server steeds weer probeert te misbruiken, wordt geblokkeerd; dat adres gaat dan, met de tijd en de soort misbruik, ook naar CrowdSec, een dienst die zulke adressen deelt zodat andere servers ze ook kunnen blokkeren. Hetzner maakt elke dag een reservekopie van de server en bewaart er zeven, dus in een reservekopie kan alles hooguit een week langer staan.</p>
 
 <h2>Wissen</h2>
-<p>Bij Instellingen wist <b>Alles wissen</b> alles van het apparaat. Een gekoppeld profiel op de server gaat een jaar na het laatste bijwerken weg. Wil je het eerder weg hebben, stuur dan een bericht.</p>
+<p>Bij Instellingen wist <b>Alles wissen</b> de naam, de voortgang, de potjes en de koppeling van het apparaat. Een gekoppeld profiel op de server gaat een jaar na het laatste bijwerken weg. Wil je het eerder weg hebben, stuur dan een bericht.</p>
 
 <h2>Hulp en contact</h2>
 <p>Vragen, een fout gevonden, of iets laten wissen? Mail naar <a href="mailto:schaakheld@bottledbits.com">schaakheld@bottledbits.com</a>.</p>
 <p>SchaakHeld is een hobbyproject. Gratis, en dat blijft het.</p>
 </section>
 
-<section id="english">
+<section id="english" lang="en">
 <h2>In short</h2>
 <ul>
   <li>No ads, no purchases, no account and no chat.</li>
   <li>The app asks only for a name, and any name will do.</li>
   <li>Everything runs on the device itself, also offline. Only playing together and linking devices use our server.</li>
-  <li>What the server stores is encrypted with a key only your devices have.</li>
-  <li>No analytics, no tracking, and nothing goes to other companies.</li>
+  <li>What the server stores is encrypted with a key that is only on your devices.</li>
+  <li>No analytics and no tracking. Only the address of whoever tries to abuse the server goes to a service against abuse (see below).</li>
 </ul>
 
 <h2>On the device</h2>
-<p>The name, XP, stars, trophies and games are stored on the device. The iOS app also puts a copy in the phone's backup, so a new phone can carry on where the old one was. The app uses the camera only to scan a QR code; the images stay on the device.</p>
+<p>The name, XP, stars, trophies and games are stored on the device. The iOS app also puts a copy in the phone's backup, so a new phone can carry on where the old one was; that copy also holds the key of a linked profile. The app uses the camera only to scan a QR code; the images stay on the device.</p>
 
 <h2>On the server</h2>
 <p>The server runs at Hetzner in Germany. It never asks for an email address, and it never stores a name in readable form. What it stores:</p>
 <ul>
-  <li><b>A linked profile</b>, when you play on more than one device: encrypted, under a random number. The server never gets the key. It is removed a year after the last device updated it.</li>
-  <li><b>A linking code</b>: encrypted, ten minutes, in memory only.</li>
-  <li><b>A room to play together</b>: the server passes the moves and the chosen name to the other device and does not store them. A room disappears when nobody is left, and after two days at most.</li>
+  <li><b>A linked profile</b>, when you play on more than one device: encrypted, under a random number. The server never stores the key, and does not get to see it; only a profile from an older version of the website sends it once more to switch over. It is removed a year after the last device updated it.</li>
+  <li><b>A linking code</b>: encrypted with the four words, ten minutes, in memory only.</li>
+  <li><b>A room to play together</b>: the server passes the moves and the chosen name to the other device and does not store them. A room disappears after twelve hours without anything happening, and two days after it started at most.</li>
   <li><b>An invitation from a friend</b>: encrypted, ten minutes, in memory only.</li>
-  <li><b>A game with a friend that lasts days</b>: encrypted, until thirty days after the last move.</li>
+  <li><b>A game with a friend that lasts days</b>: encrypted, until thirty days after one of your devices last updated it.</li>
 </ul>
-<p>Like every web server, it notes for each request the IP address, the time, the address asked for and what kind of device asked. That is kept fourteen days, only to recognise and stop abuse. Whoever keeps trying to abuse the server is blocked; that address then also goes to CrowdSec, a service that shares such addresses so other servers can block them too. Hetzner makes a daily backup of the server and keeps seven, so a backup can hold anything up to a week longer.</p>
+<p>Like every web server, it notes for each request the IP address, the time, the address asked for, the answer, the page the request came from and what kind of device asked. That is kept fourteen days, only to recognise and stop abuse. Whoever keeps trying to abuse the server is blocked; that address, with the time and the kind of abuse, then also goes to CrowdSec, a service that shares such addresses so other servers can block them too. Hetzner makes a daily backup of the server and keeps seven, so a backup can hold anything up to a week longer.</p>
 
 <h2>Deleting</h2>
-<p>In the settings, <b>Alles wissen</b> removes everything from the device. A linked profile on the server is removed a year after it was last updated. To have it removed sooner, send a message.</p>
+<p>In the settings, <b>Alles wissen</b> removes the name, the progress, the games and the link from the device. A linked profile on the server is removed a year after it was last updated. To have it removed sooner, send a message.</p>
 
 <h2>Help and contact</h2>
 <p>Questions, found a bug, or want something deleted? Email <a href="mailto:schaakheld@bottledbits.com">schaakheld@bottledbits.com</a>.</p>

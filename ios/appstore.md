@@ -24,11 +24,12 @@ Gegevens worden niet verzameld ("Data Not Collected"). De app vraagt niets
 over het kind behalve een naam, en die blijft op het apparaat of gaat
 versleuteld naar de server, met een sleutel die alleen de gekoppelde apparaten
 hebben. In een kamer gaan zetten en de naam via de server naar het andere
-kind, zonder dat de server ze bewaart. De server krijgt de sleutel van het
-profiel nooit. Zoals elke webserver houdt nginx veertien dagen IP-adressen bij,
-alleen tegen misbruik en aan geen profiel gekoppeld; wie misbruik blijft
-proberen, gaat ook naar CrowdSec. Wat de server bewaart en hoe lang, staat in
-het privacybeleid.
+kind, zonder dat de server ze bewaart. De server bewaart de sleutel van het
+profiel nooit en krijgt hem niet te zien; alleen een profiel uit een oudere
+versie van de website stuurt hem nog een keer mee om over te stappen. Zoals
+elke webserver houdt nginx veertien dagen IP-adressen bij, alleen tegen
+misbruik en aan geen profiel gekoppeld; wie misbruik blijft proberen, gaat ook
+naar CrowdSec. Wat de server bewaart en hoe lang, staat in het privacybeleid.
 
 ## Promotietekst (170)
 
@@ -94,8 +95,9 @@ zien". In the app, choose "Met een vriend", then "Ik scan de code", and scan
 the code on the screen. "Ik typ woorden" works the same way without a camera.
 
 There is no login, no chat, no advertising and no purchases. Children see of
-each other only the name they choose, and only after scanning each other's
-code. Linking devices creates no account: the progress is stored encrypted
-under a random number, with a key only the linked devices have. "Alles
-wissen" in the settings removes everything from the device, and the server
-removes a linked profile a year after it was last used.
+each other only the name they choose, and only after scanning or typing each
+other's code. Linking devices creates no account: the progress is stored
+encrypted under a random number, with a key only the linked devices have.
+"Alles wissen" in the settings removes the name, progress, games and link from
+the device, and the server removes a linked profile a year after it was last
+used.
