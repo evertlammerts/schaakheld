@@ -965,3 +965,23 @@ func TestRelayLaatServerBerichtenNietDoor(t *testing.T) {
 		}
 	}
 }
+
+// De decoder van Go geeft op bij te diepe nesting, en de relay stuurt het
+// bericht dan door terwijl JSON.parse in de app het leest. De leesgrens van
+// de relay houdt de nesting daaronder.
+func TestServerBerichtMetDiepeNestingBlijftTegengehouden(t *testing.T) {
+	for _, kop := range []string{`{"t":"stoel","a":`, `{"a":`} {
+		slot := `}`
+		if kop == `{"a":` {
+			slot = `,"t":"peer"}`
+		}
+		n := (maxWsBytes - len(kop) - len(slot)) / 2
+		bericht := kop + strings.Repeat("[", n) + strings.Repeat("]", n) + slot
+		if len(bericht) > maxWsBytes {
+			t.Fatalf("bericht van %d bytes past niet in %d", len(bericht), maxWsBytes)
+		}
+		if !serverBericht([]byte(bericht)) {
+			t.Fatalf("bericht van %d bytes met %d niveaus ging door", len(bericht), n)
+		}
+	}
+}

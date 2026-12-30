@@ -1380,7 +1380,7 @@ function toonOudEinde(gameId) {
   if (!u || (MP && MP.gameId === gameId)) { renderVerder(); return; }
   const naam = veiligeNaam(b.r.peerName);
   session = { kind: 'game', online: true, S: b.S, level: 0, tips: 0, over: false, pending: null, myColor: b.r.myColor,
-    oud: { naam, gameId, fid: b.r.fid || null, paar: b.r.paar || null, tel: typeof b.r.tel === 'string' ? b.r.tel : null, result: u },
+    oud: { naam, sleutel: b.r.peerName || 'je maatje', gameId, fid: b.r.fid || null, paar: b.r.paar || null, tel: typeof b.r.tel === 'string' ? b.r.tel : null, result: u },
     eerderAfgelopen: true };
   toonSamenScherm(b.S, naam);
   endGame(stVanUitslag(u));
@@ -8768,7 +8768,7 @@ function endGame(st, stil) {
       return;
     }
     const doelVoor = goalDoneWeek(curWeek());
-    const xp = telt ? vriendPotjeXP(session.oud ? (session.oud.tel || session.oud.fid || 'naam:' + session.oud.naam) :
+    const xp = telt ? vriendPotjeXP(session.oud ? (session.oud.tel || session.oud.fid || 'naam:' + session.oud.sleutel) :
       (MP && (MP.telWie || MP.viaFriend)) || 'naam:' + rauweNaam()) : 0;
     if (xp) addXP(xp, 'Goed gespeeld!');
     if (telt) bumpWeek('online', 1);

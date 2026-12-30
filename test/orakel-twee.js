@@ -4531,4 +4531,23 @@ async function orakelTwee() {
     check('het potje met Tim2 telt onder zijn eigen naam', fien.get('MP.telWie') === 'naam:Tim2');
     check('de kaart van Tim1 bleef staan', fien.get('!!samenWeg && samenWeg.naam') === 'Tim1');
   });
+
+  await regel('[V10] het eind van een bewaard potje met een vreemde telt onder zijn eigen naam, ook als twee vreemden alleen in cijfers verschillen', async function (check) {
+    const fien = maakApparaat('Fien');
+    for (const naam of ['Tim1', 'Tim2']) {
+      const tim = maakApparaat(naam);
+      await samenSpelen(tim, fien);
+      await speel(tim, fien, 'e2e4');
+      fien.ev('mpStop(true)');
+      fien.ev('(function () { var d = JSON.parse(localStorage.getItem("schaakheld-samen")), id = Object.keys(d.games)[0]; d.games[id].result = { kind: "mat", by: "b", ply: 2 }; d.games[id].shown = false; d.games[id].tel = null; localStorage.setItem("schaakheld-samen", JSON.stringify(d)); globalThis.__gid = id; })()');
+      fien.ev('toonOudEinde(__gid)');
+      await wacht();
+      fien.ev('closeModal()');
+      fien.tik('backBtn');
+      await wacht();
+    }
+    const sleutels = fien.get('Object.keys(P.day.vriend || {}).sort().join()');
+    check('testopzet: er is geteld (' + sleutels + ')', sleutels !== '');
+    check('elke vreemde heeft zijn eigen teller (' + sleutels + ')', sleutels === 'naam:Tim1,naam:Tim2');
+  });
 }
