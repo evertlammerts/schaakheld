@@ -88,6 +88,7 @@ hostsleutel_bevestig() {
         echo "het bewijs van de machine klopt drie keer niet met de hostsleutel die ssh zag: iemand kan tussen deze Mac en de machine zitten; hostsleutel is niet geschreven" >&2
         return 1
       fi
+      sleep "${HOSTSLEUTEL_WACHT:-5}"
     else
       rm -f "$hb_kh"
       hb_zonder=$((hb_zonder + 1))
@@ -103,7 +104,7 @@ hostsleutel_bevestig() {
 # GEHEIM MAP: de gebruikersdata van de eerste start, eerste-start.sh uit MAP
 # met het geheim en deze functies ervoor.
 hostsleutel_gebruikersdata() {
-  printf '#!/bin/sh\nSCHAAK_GEHEIM=%s\n' "$1"
-  cat "$2/hostsleutel-hmac.sh"
-  tail -n +2 "$2/eerste-start.sh"
+  printf '#!/bin/sh\nSCHAAK_GEHEIM=%s\n' "$1" &&
+    cat "$2/hostsleutel-hmac.sh" &&
+    tail -n +2 "$2/eerste-start.sh"
 }

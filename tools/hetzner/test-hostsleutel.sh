@@ -52,6 +52,11 @@ hostsleutel_gebruikersdata "$GEHEIM" "$HIER" > "$T/data.sh"
 sh -n "$T/data.sh" || fout "de gebruikersdata is geen geldig script"
 gelijk "eerste regel" "$(sed -n 1p "$T/data.sh")" "#!/bin/sh"
 gelijk "geheim" "$(sed -n 2p "$T/data.sh")" "SCHAAK_GEHEIM=$GEHEIM"
+for weg in hostsleutel-hmac.sh eerste-start.sh; do
+  mkdir -p "$T/half"; rm -f "$T/half"/*
+  for b in hostsleutel-hmac.sh eerste-start.sh; do [ $b = $weg ] || cp "$HIER/$b" "$T/half/"; done
+  if hostsleutel_gebruikersdata "$GEHEIM" "$T/half" > /dev/null 2>&1; then fout "de gebruikersdata slaagde zonder $weg"; fi
+done
 [ "$(grep -n '^hostsleutel_eerste_start()' "$T/data.sh" | cut -d: -f1)" -lt "$(grep -n '^\[ -z .*hostsleutel_eerste_start ' "$T/data.sh" | cut -d: -f1)" ] || fout "de functie staat na het blok dat hem gebruikt"
 ! grep -q "$GEHEIM" "$HIER/eerste-start.sh" || fout "het geheim staat in eerste-start.sh"
 
@@ -185,15 +190,41 @@ $HOOG
 $HOOG"; then fout "een bewijs met hoofdletters werd geaccepteerd"; fi
 
 # Elke ssh, scp en rsync van de kit gaat door ssh_ of is streng; alleen het
-# eerste contact in hostsleutel-hmac.sh neemt een sleutel aan.
+# eerste contact in hostsleutel-hmac.sh neemt een sleutel aan. Een aanroep staat
+# waar de shell een commando verwacht, ook na een sleutelwoord of toewijzingen.
+AANROEP='(^|[|;&({`!]|\$\(|(^|[[:space:]])(then|do|else|exec|command|time|env|nohup|sudo))[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*(ssh|scp|rsync)([[:space:]]|$)'
+while IFS= read -r proef; do
+  printf '%s\n' "$proef" | grep -qE "$AANROEP" || fout "de controle mist een aanroep: $proef"
+done <<'PROEF'
+ssh a
+x | ssh b
+if x; then ssh c
+for i in 1; do ssh d
+else ssh e
+! ssh f
+env A=1 ssh g
+command ssh h
+A=1 B=2 scp i
+v=$(rsync j)
+  ssh
+PROEF
+while IFS= read -r proef; do
+  ! printf '%s\n' "$proef" | grep -qE "$AANROEP" || fout "de controle ziet een aanroep die er geen is: $proef"
+done <<'PROEF'
+systemctl reload ssh
+echo "ssh naar de machine lukt niet"
+ssh_ true
+ssh-keygen -A
+apt install curl rsync ca-certificates
+PROEF
 for f in "$HIER"/*.sh; do
   case "$f" in */test-hostsleutel.sh) continue ;; esac
   ! grep -q 'StrictHostKeyChecking=no' "$f" || fout "$f zet de controle uit"
   sed -e ':a' -e '/\\$/{N;s/\\\n//;ba' -e '}' "$f" | grep -vE '^[[:space:]]*#' \
-    | grep -E '(^|[|;&({`]|\$\()[[:space:]]*(ssh|scp|rsync)[[:space:]]' > "$T/aanroepen" || true
+    | grep -E "$AANROEP" > "$T/aanroepen" || true
   while IFS= read -r regel; do
     case "$regel" in
-      *StrictHostKeyChecking=yes*) ;;
+      *"-o StrictHostKeyChecking=yes"*) ;;
       *StrictHostKeyChecking=accept-new*) case "$f" in */hostsleutel-hmac.sh) ;; *) fout "$f neemt een sleutel aan: $regel" ;; esac ;;
       *) fout "$f: ssh zonder strenge controle: $regel" ;;
     esac

@@ -89,7 +89,7 @@ fi
 GEMAAKT=0
 if heeft "$servers" schaak; then
   [ -s "$HIER/hostsleutel" ] || {
-    echo "de server schaak bestond al en $HIER/hostsleutel ontbreekt: een bestaande machine kan haar sleutel niet meer bewijzen. Schrijf het bestand uit een sleutel die op een andere manier is gecontroleerd (README, 'Hostsleutel')" >&2
+    echo "de server schaak bestond al en $HIER/hostsleutel ontbreekt: een bestaande machine kan haar sleutel niet meer bewijzen. Schrijf het bestand uit een sleutel die op een andere manier is gecontroleerd (README, 'Hostsleutel'). Maakte een eerdere run van maak.sh hem en bewees hij zijn sleutel niet, dan is hij niet beschermd: verwijder hem met 'hcloud server delete schaak' en draai maak.sh opnieuw" >&2
     exit 1
   }
 else
@@ -97,8 +97,7 @@ else
   geheim=$(openssl rand -hex 32)
   [ -n "$geheim" ] || { echo "openssl gaf geen geheim" >&2; exit 1; }
   # Eerst in een variabele: een pipe voert hcloud ook uit als de gebruikersdata mislukt.
-  data=$(hostsleutel_gebruikersdata "$geheim" "$HIER")
-  [ -n "$data" ] || { echo "geen gebruikersdata" >&2; exit 1; }
+  data=$(hostsleutel_gebruikersdata "$geheim" "$HIER") && [ -n "$data" ] || { echo "geen gebruikersdata" >&2; exit 1; }
   printf '%s\n' "$data" | hcloud server create --name schaak --type "$TYPE" --image debian-13 \
     --location "$PLEK" --ssh-key "$sleutelnaam" --firewall schaak \
     --primary-ipv4 schaak --without-ipv6 \
@@ -113,13 +112,15 @@ hcloud primary-ip enable-protection schaak delete
 
 # De uitrol leest het adres hier, zonder token; uitrol.sh weigert zolang het
 # niet gecommit is. Een mislukte vraag mag het gecommitte adres niet wissen.
-adres=$(hcloud server ip schaak)
-printf '%s\n' "$adres" | grep -qxE '[0-9.]+' || { echo "hcloud gaf geen IPv4-adres: $adres" >&2; exit 1; }
+ONBESCHERMD="de server schaak is niet beschermd: verwijder hem met 'hcloud server delete schaak' en draai maak.sh opnieuw"
+adres=$(hcloud server ip schaak) || adres=
+printf '%s\n' "$adres" | grep -qxE '[0-9.]+' || {
+  echo "hcloud gaf geen IPv4-adres: $adres" >&2
+  [ $GEMAAKT = 0 ] || echo "$ONBESCHERMD" >&2
+  exit 1
+}
 if [ $GEMAAKT = 1 ]; then
-  hostsleutel_bevestig "$adres" "$geheim" "$HIER" || {
-    echo "de server schaak is niet beschermd: verwijder hem met 'hcloud server delete schaak' en draai maak.sh opnieuw" >&2
-    exit 1
-  }
+  hostsleutel_bevestig "$adres" "$geheim" "$HIER" || { echo "$ONBESCHERMD" >&2; exit 1; }
   hcloud server enable-protection schaak delete rebuild
 elif ! awk -v h="$adres" '$1 == h && $2 == "ssh-ed25519" { goed = 1 } END { exit !goed }' "$HIER/hostsleutel"; then
   echo "$HIER/hostsleutel heeft geen regel voor $adres; het adres is niet geschreven" >&2
