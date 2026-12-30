@@ -27,9 +27,9 @@ UNIT=/etc/systemd/system/schaakheld.service
 SOCKETS="schaakheld.socket schaakheld-metrics.socket"
 UNITS="$UNIT /etc/systemd/system/schaakheld.socket /etc/systemd/system/schaakheld-metrics.socket"
 NGINX_BESTANDEN="/etc/nginx/nginx.conf /etc/nginx/conf.d/schaak.conf /etc/nginx/schaak/token.conf /etc/nginx/schaak/cert.conf /etc/nginx/sites-enabled/default"
-LOG_BESTANDEN="/etc/crowdsec/config.yaml.local /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local /etc/systemd/journald.conf.d/schaak.conf"
+CS_BESTANDEN="/etc/crowdsec/config.yaml.local /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local"
 # shellcheck source=/dev/null
-. "$B/maskeer-logs.sh"
+. "$B/oude-logs.sh"
 # shellcheck source=/dev/null
 . "$B/samenvoegen.sh"
 
@@ -237,32 +237,44 @@ mislukt() { FOUTEN="$FOUTEN\n  $1"; }
 systemctl enable prometheus-node-exporter || mislukt "enable prometheus-node-exporter"
 systemctl restart prometheus-node-exporter || mislukt "restart prometheus-node-exporter"
 
-# CrowdSec en zijn bouncer loggen naar de journal, waar journald de bewaartijd
-# begrenst; hun configs worden getest voor de herstart, en faalt een test,
-# dan staan de vorige bestanden terug.
+# journald bewaart hooguit vijftien dagen, wat CrowdSec ook doet.
 install -d -m 0755 /etc/systemd/journald.conf.d
-# shellcheck disable=SC2086
-bewaar $LOG_BESTANDEN
-zet "$B/crowdsec-config.yaml.local" /etc/crowdsec/config.yaml.local 0644
 zet "$B/journald-schaak.conf" /etc/systemd/journald.conf.d/schaak.conf 0644
-LOGS_OK=1
+
+# CrowdSec en zijn bouncer loggen naar de journal, waar journald de bewaartijd
+# begrenst. Faalt daarna iets, dan staan de vorige bestanden terug en draaien
+# beide diensten er weer mee; de uitrol faalt dan.
+# shellcheck disable=SC2086
+bewaar $CS_BESTANDEN
+CS_OK=1
+cs_terug() {
+  # shellcheck disable=SC2086
+  herstel $CS_BESTANDEN
+  CS_OK=0
+}
+cs_herstart() {
+  cs_s=0
+  systemctl restart crowdsec || cs_s=1
+  systemctl restart crowdsec-firewall-bouncer || cs_s=1
+  return $cs_s
+}
+install -m 0644 -o root -g root "$B/crowdsec-config.yaml.local" /etc/crowdsec/config.yaml.local || CS_OK=0
 # Het pakket schreef de sleutel van de bouncer in dit bestand: zet er alleen
 # de regels van de kit bij.
-if ! samenvoegen "$B/crowdsec-firewall-bouncer.yaml.local" /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local; then
-  LOGS_OK=0
+if [ $CS_OK = 1 ] && ! samenvoegen "$B/crowdsec-firewall-bouncer.yaml.local" /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local; then
+  CS_OK=0
 fi
-if ! uit=$(crowdsec -c /etc/crowdsec/config.yaml -t 2>&1); then
+if [ $CS_OK = 1 ] && ! uit=$(crowdsec -c /etc/crowdsec/config.yaml -t 2>&1); then
   printf '%s\n' "$uit" >&2
-  LOGS_OK=0
+  CS_OK=0
 fi
-if ! uit=$(crowdsec-firewall-bouncer -c /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml -t 2>&1); then
+if [ $CS_OK = 1 ] && ! uit=$(crowdsec-firewall-bouncer -c /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml -t 2>&1); then
   printf '%s\n' "$uit" >&2
-  LOGS_OK=0
+  CS_OK=0
 fi
-if [ $LOGS_OK = 0 ]; then
-  # shellcheck disable=SC2086
-  herstel $LOG_BESTANDEN
-  mislukt "de config van crowdsec of van zijn bouncer is afgekeurd of niet samen te voegen; de vorige bestanden staan terug"
+if [ $CS_OK = 0 ]; then
+  cs_terug
+  mislukt "de config van crowdsec of van zijn bouncer is niet te zetten of afgekeurd; de vorige bestanden staan terug"
 fi
 
 systemctl restart systemd-journald || mislukt "restart systemd-journald"
@@ -291,28 +303,42 @@ if [ -n "$(ontbrekend)" ]; then
   [ -z "$(ontbrekend)" ] || mislukt "een scenario van crowdsec mist een databestand"
 fi
 CS_START=$(date '+%Y-%m-%d %H:%M:%S')
-systemctl restart crowdsec || mislukt "restart crowdsec"
-systemctl restart crowdsec-firewall-bouncer || mislukt "restart crowdsec-firewall-bouncer"
-if [ $LOGS_OK = 1 ]; then
+if ! cs_herstart; then
+  if [ $CS_OK = 1 ]; then
+    cs_terug
+    cs_herstart || mislukt "restart van crowdsec of zijn bouncer met de vorige bestanden"
+    mislukt "crowdsec of zijn bouncer start niet met de nieuwe bestanden; de vorige staan terug"
+  else
+    mislukt "restart van crowdsec of zijn bouncer"
+  fi
+fi
+if [ $CS_OK = 1 ] && ! cscli config show --key Config.Common.LogMedia 2>/dev/null | grep -qx 'stdout'; then
+  cs_terug
+  cs_herstart || mislukt "restart van crowdsec of zijn bouncer met de vorige bestanden"
+  mislukt "crowdsec logt niet naar de journal; de vorige bestanden staan terug"
+fi
+if [ $CS_OK = 1 ]; then
   # Niets roteert die bestanden nog nu ze naar de journal loggen.
   rm -f /var/log/crowdsec.log* /var/log/crowdsec_api.log* /var/log/crowdsec-firewall-bouncer.log* \
     /var/log/crowdsec-[0-9]* /var/log/crowdsec_api-[0-9]* /var/log/crowdsec-firewall-bouncer-[0-9]*
 fi
 systemctl enable --now nginx || mislukt "enable nginx"
-systemctl reload nginx || mislukt "reload nginx"
-
-# Regels van voor het masker staan met profielnummer en adres in de logs: het
-# levende log gaat eenmaal weg als het er nog een heeft, en de geroteerde
-# logs, ook de gecomprimeerde, worden schoongemaakt.
-NGINX_LOGS=/var/log/nginx
-oud=0
-for l in access.log error.log; do
-  if [ -f "$NGINX_LOGS/$l" ] && heeft_profielpad "$NGINX_LOGS/$l"; then oud=1; fi
-done
-if [ $oud = 1 ]; then
-  logrotate -f /etc/logrotate.d/nginx || mislukt "logrotate -f van de logs van nginx"
+if systemctl reload nginx; then
+  # De oude logs hebben profielnummers naast adressen. Ze gaan eenmaal weg, als
+  # geen oude worker meer in de oude vorm schrijft.
+  i=0
+  while pgrep -f 'nginx: worker process is shutting down' > /dev/null && [ $i -lt 60 ]; do
+    i=$((i + 1))
+    sleep 1
+  done
+  if pgrep -f 'nginx: worker process is shutting down' > /dev/null; then
+    mislukt "een oude worker van nginx draait na een minuut nog; de oude logs blijven"
+  else
+    wis_oude_logs /var/log/nginx /var/lib/schaak || mislukt "de oude logs van nginx wissen"
+  fi
+else
+  mislukt "reload nginx"
 fi
-maskeer_logs "$NGINX_LOGS" || mislukt "profielnummers uit de geroteerde logs van nginx halen"
 systemctl enable --now logrotate.timer || mislukt "enable logrotate.timer"
 if rotatie=$(logrotate -d /etc/logrotate.conf 2>&1); then
   nginxlogs=$(printf '%s\n' "$rotatie" | grep 'rotating pattern:.*/var/log/nginx/' || true)
@@ -331,10 +357,9 @@ cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -qx 'mode: nft
 cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -q '^api_key:' || mislukt "de bouncer van crowdsec heeft geen api_key meer"
 # cscli kan de leeftijd van de alerts niet tonen (het geeft een pointer); die
 # waarde rust op de config-test van crowdsec, die een onbekende sleutel afkeurt.
-if [ $LOGS_OK = 1 ]; then
-  systemd-analyze cat-config systemd/journald.conf | grep -qx 'MaxRetentionSec=15day' || mislukt "journald bewaart niet 15 dagen"
-  systemd-analyze cat-config systemd/journald.conf | grep -qx 'MaxFileSec=1day' || mislukt "journald sluit geen bestand per dag"
-  cscli config show --key Config.Common.LogMedia 2>/dev/null | grep -qx 'stdout' || mislukt "crowdsec logt niet naar de journal"
+systemd-analyze cat-config systemd/journald.conf | grep -qx 'MaxRetentionSec=15day' || mislukt "journald bewaart niet 15 dagen"
+systemd-analyze cat-config systemd/journald.conf | grep -qx 'MaxFileSec=1day' || mislukt "journald sluit geen bestand per dag"
+if [ $CS_OK = 1 ]; then
   sleep 5
   for f in /var/log/crowdsec.log /var/log/crowdsec_api.log /var/log/crowdsec-firewall-bouncer.log; do
     [ ! -e "$f" ] || mislukt "$f is teruggekomen"

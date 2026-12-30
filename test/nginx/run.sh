@@ -68,10 +68,18 @@ curl -ks -o /dev/null "$(url '//v1/profile/abcdef0123456789/dubbel')"
 curl -ks -o /dev/null --path-as-is "$(url '/v1/./profile/abcdef0123456789/punt')"
 curl -ks -o /dev/null "$(url '/v1/%70rofile/abcdef0123456789/procent')"
 curl -ks -o /dev/null "$(url '/v1/room?x=1')"
+curl -ks -o /dev/null "$(url '/v1/profile/')"
+curl -ks -o /dev/null "$(url '/v1/profile/abcdef0123456789/a%20b')"
+curl -ks -o /dev/null "$(url '/v1/profile/abcdef0123456789/Hoofd')"
+curl -ks -o /dev/null --http1.1 --path-as-is "$(url '/v1/profile/abcdef0123456789%zz')"
 sleep 1
 for pad in toegang dubbel punt procent; do
   grep -q "\"GET /v1/profile/-/$pad HTTP/" "$T/log/access.log" || faal "access.log heeft het gemaskeerde pad voor $pad niet"
 done
+grep -q '"GET /v1/profile/- HTTP/' "$T/log/access.log" || faal "een lege id is niet gemaskeerd"
+grep -q 'a%20b\|a b\|Hoofd' "$T/log/access.log" && faal "een rest met een spatie of hoofdletter staat in het log"
+grep -q '%zz' "$T/log/access.log" && faal "een ongeldige escape staat in het log"
+grep -q '"GET - HTTP/1.1"' "$T/log/access.log" || faal "een geweigerde verzoekregel is niet als - gelogd"
 grep -q '"GET /v1/room?x=1 HTTP/' "$T/log/access.log" || faal "een pad buiten /v1/profile/ is veranderd"
 grep -q 'abcdef' "$T/log/access.log" && faal "access.log bevat het profielnummer"
 grep -q 'x=1.*profile\|profile.*x=1' "$T/log/access.log" && faal "access.log bevat de query van een profielpad"

@@ -49,6 +49,40 @@ if uit=$(samenvoegen "$T/kit" "$T/scheef" 2>&1); then faal "een bestand met een 
 [ "$(cksum < "$T/scheef")" = "$voor" ] || faal "een afgekeurd bestand is veranderd"
 case $uit in *nep-sleutel*) faal "de foutmelding bevat de sleutel" ;; esac
 
+# een lege regel en een commentaarregel van het pakket blijven staan
+printf '# van het pakket\nmode: nftables\n\napi_key: nep-sleutel-123\n' > "$T/blok"
+chmod 0600 "$T/blok"
+samenvoegen "$T/kit" "$T/blok" > /dev/null 2>&1 || faal "een bestand met een lege regel en commentaar is afgekeurd"
+grep -qx '# van het pakket' "$T/blok" || faal "het commentaar is weg"
+[ "$(grep -c '^$' "$T/blok")" = 1 ] || faal "de lege regel is weg"
+grep -qx 'api_key: nep-sleutel-123' "$T/blok" || faal "de api_key is weg naast commentaar"
+[ -n "$(find "$T/blok" -perm 600)" ] || faal "de modus van een samengevoegd bestand is niet 0600"
+
+# een awk die faalt: niets verandert, het bestand wordt niet getoond, en het mislukt
+mkdir "$T/stub"
+printf '#!/bin/sh\nexit 1\n' > "$T/stub/awk"
+chmod 0755 "$T/stub/awk"
+printf 'mode: nftables\napi_key: nep-sleutel-123\n' > "$T/awkfout"
+chmod 0600 "$T/awkfout"
+voor=$(cksum < "$T/awkfout")
+if uit=$(PATH="$T/stub:$PATH" samenvoegen "$T/kit" "$T/awkfout" 2>&1); then faal "een falende awk gaf toch succes"; fi
+[ "$(cksum < "$T/awkfout")" = "$voor" ] || faal "een falende awk veranderde het bestand"
+case $uit in *nep-sleutel*) faal "de foutmelding bij een falende awk bevat de sleutel" ;; esac
+ls "$T"/awkfout.* > /dev/null 2>&1 && faal "een falende awk liet een tijdelijk bestand achter"
+
+# een map waarin het nieuwe bestand niet te schrijven is: het oude blijft
+if [ "$(id -u)" != 0 ]; then
+  mkdir "$T/dicht"
+  printf 'mode: nftables\napi_key: nep-sleutel-123\n' > "$T/dicht/bestand"
+  chmod 0600 "$T/dicht/bestand"
+  chmod 0500 "$T/dicht"
+  voor=$(cksum < "$T/dicht/bestand")
+  if uit=$(samenvoegen "$T/kit" "$T/dicht/bestand" 2>&1); then faal "een map zonder schrijfrecht gaf toch succes"; fi
+  [ "$(cksum < "$T/dicht/bestand")" = "$voor" ] || faal "een niet te schrijven map veranderde het bestand"
+  case $uit in *nep-sleutel*) faal "de foutmelding bij een niet te schrijven map bevat de sleutel" ;; esac
+  chmod 0700 "$T/dicht"
+fi
+
 # geen bestand: een nieuw, alleen voor de eigenaar
 samenvoegen "$T/kit" "$T/nieuw" > /dev/null 2>&1 || faal "samenvoegen faalde zonder bestand"
 [ -n "$(find "$T/nieuw" -perm 600)" ] || faal "een nieuw bestand is niet 0600"

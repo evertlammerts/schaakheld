@@ -77,23 +77,24 @@ en de vingerafdruk uit de webconsole van Hetzner:
   ook adressen en verzoeken.
 - Geen log bevat een profielnummer naast een adres. Het toegangslog van nginx
   schrijft elk pad onder `/v1/profile/` (het genormaliseerde pad, dus ook
-  `//v1/profile/x` en `/v1/%70rofile/x`) als `/v1/profile/-` plus de rest van
-  het pad, zonder query, in een eigen `log_format` in de vorm van combined,
-  want de parser van CrowdSec eist die vorm. Onder `/v1/profile/` schrijft
-  `error.log` alleen `crit`: nginx zet de verzoekregel naast het adres in de
-  meldingen van de limiet en van de upstream, en die vorm is niet te
-  veranderen. De server logt het pad van een profielbestand nooit
-  (`zonderPad`). Een uitrol faalt als een verzoek om een willekeurig nummer
-  ongemaskeerd in de laatste vijftig regels van `access.log` staat. Regels van
-  voor het masker haalt de uitrol weg: staat er in het levende `access.log` of
-  `error.log` nog een profielpad, dan roteert `logrotate -f` ze eenmaal, en
-  `maskeer-logs.sh` maskeert de geroteerde toegangslogs en haalt de
-  profielregels uit de geroteerde `error.log`'s, ook de `.gz`'s, met behoud
-  van eigenaar, modus en tijd; een tweede uitrol verandert niets.
-  `test/nginx/run.sh` bewijst beide logs en dat de limiet elders blijft
-  loggen, tegen een nginx op eigen poorten (devbox: `nix shell
-  nixpkgs#nginx nixpkgs#openssl -c bash test/nginx/run.sh`);
-  `test/nginx/maskeer.sh` bewijst het schoonmaken van oude logs.
+  `//v1/profile/x` en `/v1/%70rofile/x`) als `/v1/profile/-`, gevolgd door de
+  rest van het pad alleen als die een segment van kleine letters is (zoals
+  `/toegang`), zonder query, en een verzoekregel die nginx weigert als `-`.
+  Het `log_format` heeft de vorm van combined, want de parser van CrowdSec
+  eist die vorm. Onder `/v1/profile/` schrijft `error.log` alleen `crit`:
+  nginx zet de verzoekregel naast het adres in de meldingen van de limiet en
+  van de upstream, en die vorm is niet te veranderen. De server logt het pad
+  van een profielbestand nooit (`zonderPad`). Een uitrol faalt als een
+  verzoek om een willekeurig nummer ongemaskeerd in de laatste vijftig regels
+  van `access.log` staat. De logs van voor het masker worden niet doorzocht
+  maar eenmaal per machine weggegooid: na de reload, als geen oude worker van
+  nginx meer afsluit (`worker_shutdown_timeout 10s` houdt dat kort), wist
+  `wis_oude_logs` (`oude-logs.sh`) de geroteerde logs, maakt het de levende
+  op hun plek leeg en schrijft het merk `/var/lib/schaak/oude-logs-gewist`;
+  met het merk doet de uitrol dit niet nog eens. `test/nginx/run.sh` bewijst
+  beide logs en dat de limiet elders blijft loggen, tegen een nginx op eigen
+  poorten (devbox: `nix shell nixpkgs#nginx nixpkgs#openssl -c bash
+  test/nginx/run.sh`); `test/nginx/oudelogs.sh` bewijst de opruiming.
 - journald bewaart hooguit vijftien dagen: `MaxRetentionSec=15day` ruimt
   alleen gesloten bestanden op, dus `MaxFileSec=1day` sluit er elke dag een
   (`/etc/systemd/journald.conf.d/schaak.conf`, met een `journalctl
@@ -112,9 +113,12 @@ en de vingerafdruk uit de webconsole van Hetzner:
   logbestanden in `/var/log` worden na de omschakeling verwijderd omdat niets
   ze meer roteert. Voor de herstart test de uitrol beide configs
   (`crowdsec -t`, en `-t` van de bouncer); keurt een van de twee af, dan
-  staan de vorige bestanden terug en faalt de uitrol. Na de herstart faalt
-  hij als `cscli config show --key Config.Common.LogMedia` niet `stdout`
-  geeft of een oud logbestand terugkwam. `cscli` kan de leeftijd van de
+  staan de vorige bestanden terug en faalt de uitrol. Faalt daarna een
+  herstart of staat `cscli config show --key Config.Common.LogMedia` niet op
+  `stdout`, dan staan ze ook terug en draaien beide diensten er weer mee; de
+  oude logbestanden gaan pas weg als beide met de nieuwe bestanden draaien. De
+  uitrol faalt ook als een oud logbestand terugkwam. Het journald-bestand hoort
+  niet bij die set: wat CrowdSec doet, de journal blijft begrensd. `cscli` kan de leeftijd van de
   alerts niet tonen, dus die waarde rust op de config-test, die een
   onbekende sleutel afkeurt. Een scenario waarvan een databestand in
   `/var/lib/crowdsec/data/` ontbreekt (zoals

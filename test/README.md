@@ -9,7 +9,7 @@
 | twee apparaten | `twee-apparaten.js`, `orakel-twee.js`, `orakel-twee-6.js`, `orakel-paar.js` | jsc, DOM-shim, gedeelde nep-server |
 | server | `server/*_test.go`, ook `orakel_test.go` en `potje_test.go` | go |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
-| nginx | `nginx/run.sh`, `nginx/maskeer.sh`, `nginx/samenvoegen.sh` | nginx en openssl, sh |
+| nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh` | nginx en openssl, sh |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
 | ios | `ios/Tests/`, via `ios/test.sh` | Xcode, iOS-simulator |
 
@@ -202,23 +202,27 @@ reden; de app sluit zelf met 1005.
 `nginx/run.sh` start een wegwerp-nginx met de configbestanden van de kit
 (`tools/hetzner/bestanden/nginx.conf` en `nginx-schaak.conf`, met alleen
 paden en poorten veranderd, en een zelfondertekend certificaat) en een
-nepbackend die 204 geeft. Het controleert dat het toegangslog een
+nepbackend die 200 geeft en het adres opschrijft dat nginx doorgeeft. Het controleert dat het toegangslog een
 profielnummer maskeert, ook in de spellingen `//v1/profile/x`,
-`/v1/./profile/x` en `/v1/%70rofile/x` en zonder query, dat een vloed
+`/v1/./profile/x` en `/v1/%70rofile/x`, zonder query en met een rest die
+niet uit kleine letters bestaat (een spatie, een hoofdletter), een lege id en een
+geweigerde verzoekregel, dat een vloed
 verzoeken op `/v1/profile/` 429 geeft en geen regel in `error.log` zet, en
 dat dezelfde vloed op `/v1/room` de limiet nog wel logt. De vloed gaat
 tegelijk (`xargs -P`), zodat de 429's niet van de snelheid van de machine
 afhangen.
 
-`nginx/maskeer.sh` controleert de functies van
-`tools/hetzner/bestanden/maskeer-logs.sh` die oude logs, ook gecomprimeerde,
-van profielnummers ontdoen, op een map met nepbestanden. Dat draait overal.
+`nginx/oudelogs.sh` controleert `wis_oude_logs` uit
+`tools/hetzner/bestanden/oude-logs.sh` op een tijdelijke map: de geroteerde
+logs (ook `.gz`) zijn weg, de levende leeg met eigenaar en modus, het merk is
+geschreven en een tweede keer verandert niets. Dat draait overal.
 
 `nginx/samenvoegen.sh` controleert `samenvoegen` uit
 `tools/hetzner/bestanden/samenvoegen.sh`: het override-bestand van de bouncer
 houdt de `api_key` en zijn modus 0600, de regels van de kit staan er eenmaal
-in, een tweede keer verandert niets en een bestand met een ingesprongen regel
-blijft ongemoeid. Ook dat draait overal.
+in, een tweede keer verandert niets een bestand met een ingesprongen regel
+blijft ongemoeid, lege regels en commentaar blijven staan, en een falende
+`awk` of een map zonder schrijfrecht laat het oude bestand zoals het was. Ook dat draait overal.
 
 `./test.sh` draait `nginx/run.sh` alleen met `nginx` en `openssl` op het
 pad, anders geeft het een WAARSCHUWING. nginx staat niet op de laptop; op de
