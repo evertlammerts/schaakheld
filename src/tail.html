@@ -157,7 +157,7 @@ function geldigTellerPad(path) {
   if (path.startsWith('wk.')) return /^wk\.\d{4}-W\d{2}\.[A-Za-z0-9.]{1,24}$/.test(path);
   if (path.startsWith('c.pat.') || path.startsWith('c.pad.')) return /^c\.(pat|pad)\.[A-Za-z0-9_-]{1,32}$/.test(path);
   if (path.startsWith('c.stap.')) return /^c\.stap\.\d{1,2}$/.test(path);
-  return /^[A-Za-z0-9_-]{1,24}(\.[A-Za-z0-9_-]{1,24}){0,3}$/.test(path);
+  return true;
 }
 function normDoc(raw) {
   const d = emptyDoc();

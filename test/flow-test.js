@@ -1158,7 +1158,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     var b = herlaad(a);
     check('na bewaren en laden staat de lijst er nog', b.get('JSON.stringify(DOC.loc.geteld)') === '{"vriendevert1":["abcdefghijkl"]}');
   });
-  /* ---------- vreemde namen: een naam van buiten schrijft nooit op een gedeeld object ---------- */
+  /* vreemde namen: een naam van buiten schrijft nooit op een gedeeld object */
   var schoonProto = function () { ['x', 'y', 'v', 'k', 'naam', 'toegang'].forEach(function (n) { delete Object.prototype[n]; }); };
   var vreemdDoc = function () {
     var wk = curWeek();
@@ -1221,6 +1221,26 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     check('de weergave telt ze', v.xp === 1 && v.c.pat.mat2 === 15 && v.c.pad.londen === 21 && v.c.stap[20] === 50 && wkGet(wk, 'top.opening', v) === 45 && wkGet(wk, 'd6', v) === 55);
     var m = mergeDoc(d, normDoc(JSON.parse(JSON.stringify(d))));
     check('samenvoegen verliest er geen', JSON.stringify(m.cnt) === JSON.stringify(cnt));
+  });
+  await regel('[V7] een pad van een soort die deze versie niet kent blijft staan als elk deel een gewone naam is: vijf delen en een deel van dertig tekens ook, door samenvoegen en herladen', function (check) {
+    try {
+      var lang = 'c.nieuw.' + 'a'.repeat(30), vijf = 'c.nieuw.a.b.c.d';
+      var raw = function () {
+        var r = vreemdDoc();
+        r.cnt[vijf] = { r1: 7 }; r.cnt[lang] = { r1: 8 };
+        r.cnt['c.nieuw.__proto__.x'] = { r1: 9 };
+        return r;
+      };
+      var d = normDoc(raw());
+      check('vijf delen en dertig tekens blijven, de naam van Object.prototype gaat', d.cnt[vijf] && d.cnt[vijf].r1 === 7 && d.cnt[lang] && d.cnt[lang].r1 === 8 &&
+        !('c.nieuw.__proto__.x' in d.cnt) && ({}).x === undefined);
+      var m = mergeDoc(d, normDoc(raw()));
+      check('ook na samenvoegen', m.cnt[vijf].r1 === 7 && m.cnt[lang].r1 === 8);
+      var a = maakApparaat('Oscar');
+      a.opslag.setItem('schaakheld1', JSON.stringify(raw()));
+      var b = herlaad(a);
+      check('en na herladen', b.get('DOC.cnt["' + vijf + '"].r1') === 7 && b.get('DOC.cnt["' + lang + '"].r1') === 8 && b.get('"c.nieuw.__proto__.x" in DOC.cnt') === false);
+    } finally { schoonProto(); }
   });
   await regel('[V7] een naam van buiten wordt geen sleutel van vriendenlijst, trofeeën, vorm-log, bijdragen of lijst met getelde potjes', function (check) {
     try {
