@@ -30,6 +30,8 @@ NGINX_BESTANDEN="/etc/nginx/nginx.conf /etc/nginx/conf.d/schaak.conf /etc/nginx/
 CS_BESTANDEN="/etc/crowdsec/config.yaml.local /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local"
 # shellcheck source=/dev/null
 . "$B/oude-logs.sh"
+# shellcheck source=bestanden/token-conf.sh
+. "$B/token-conf.sh"
 # shellcheck source=/dev/null
 . "$B/samenvoegen.sh"
 
@@ -92,17 +94,10 @@ schrijf_cert() {
 # aanraakt, en bij een fout staan de vorige terug.
 # shellcheck disable=SC2086
 bewaar $NGINX_BESTANDEN
-(
-  umask 027
-  {
-    echo 'map_hash_bucket_size 128;'
-    # shellcheck disable=SC2016
-    echo 'map $http_authorization $schaak_metrics_ok {'
-    echo '    default 0;'
-    printf '    "Bearer %s" 1;\n' "$(cat /etc/schaakheld/metrics-token)"
-    echo '}'
-  } > /etc/nginx/schaak/token.conf.nieuw
-)
+(umask 027; token_conf /etc/schaakheld/metrics-token > /etc/nginx/schaak/token.conf.nieuw) || {
+  echo "token.conf schrijven mislukt; nginx houdt de vorige bestanden" >&2
+  exit 1
+}
 chgrp www-data /etc/nginx/schaak/token.conf.nieuw
 mv -f /etc/nginx/schaak/token.conf.nieuw /etc/nginx/schaak/token.conf
 rm -f /etc/nginx/sites-enabled/default

@@ -26,8 +26,12 @@ mkdir -p "$T/log" "$T/conf.d" "$T/schaak" "$T/tmp"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -keyout "$T/sleutel.pem" -out "$T/cert.pem" 2>/dev/null || { echo "FAIL nginx: openssl"; exit 1; }
 printf 'ssl_certificate %s;\nssl_certificate_key %s;\n' "$T/cert.pem" "$T/sleutel.pem" > "$T/schaak/cert.conf"
-# shellcheck disable=SC2016
-printf 'map $http_authorization $schaak_metrics_ok { default 0; }\n' > "$T/schaak/token.conf"
+# shellcheck source=/dev/null
+. "$KIT/token-conf.sh"
+# zo lang als het token dat op-de-machine.sh maakt
+TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+printf '%s' "$TOKEN" > "$T/metrics-token"
+token_conf "$T/metrics-token" > "$T/schaak/token.conf" || { echo "FAIL nginx: token_conf"; exit 1; }
 
 # Alleen paden en poorten veranderen; de location-blokken, de limiet en de
 # logregels blijven zoals de kit ze zet.
@@ -95,6 +99,12 @@ for pad in /v1/room /v1/profile/abc /v1/room/ws; do
   grep -qx "127.0.0.1 $pad" "$T/log/achter.log" || faal "de backend kreeg voor $pad niet 127.0.0.1 als X-Real-IP"
 done
 grep -qv '^127\.0\.0\.1 ' "$T/log/achter.log" && faal "een verzoek kwam zonder X-Real-IP van de client bij de backend"
+
+# /metrics komt alleen met het token bij de backend
+grep -q ' /metrics$' "$T/log/achter.log" && faal "/metrics zonder token kwam bij de backend"
+curl -ks -o /dev/null -H "Authorization: Bearer $TOKEN" "$(url /metrics)"
+sleep 1
+grep -q ' /metrics$' "$T/log/achter.log" || faal "/metrics met het token kwam niet bij de backend"
 
 # een vloed tegelijk: de 429's hangen zo niet af van hoe snel de machine is
 vloed() {
