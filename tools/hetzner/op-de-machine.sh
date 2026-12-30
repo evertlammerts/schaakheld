@@ -258,6 +258,11 @@ cs_herstart() {
   systemctl restart crowdsec-firewall-bouncer || cs_s=1
   return $cs_s
 }
+# Een restart die slaagt, zegt niet dat de dienst blijft draaien.
+cs_draait() {
+  sleep 3
+  systemctl is-active --quiet crowdsec && systemctl is-active --quiet crowdsec-firewall-bouncer
+}
 install -m 0644 -o root -g root "$B/crowdsec-config.yaml.local" /etc/crowdsec/config.yaml.local || CS_OK=0
 # Het pakket schreef de sleutel van de bouncer in dit bestand: zet er alleen
 # de regels van de kit bij.
@@ -303,7 +308,7 @@ if [ -n "$(ontbrekend)" ]; then
   [ -z "$(ontbrekend)" ] || mislukt "een scenario van crowdsec mist een databestand"
 fi
 CS_START=$(date '+%Y-%m-%d %H:%M:%S')
-if ! cs_herstart; then
+if ! { cs_herstart && cs_draait; }; then
   if [ $CS_OK = 1 ]; then
     cs_terug
     cs_herstart || mislukt "restart van crowdsec of zijn bouncer met de vorige bestanden"
@@ -323,15 +328,21 @@ if [ $CS_OK = 1 ]; then
     /var/log/crowdsec-[0-9]* /var/log/crowdsec_api-[0-9]* /var/log/crowdsec-firewall-bouncer-[0-9]*
 fi
 systemctl enable --now nginx || mislukt "enable nginx"
+# De workers van voor de reload; reload geeft alleen het signaal aan de master.
+OUDE_WORKERS=$(pgrep -f '^nginx: worker process' || true)
+oude_worker_leeft() {
+  for ow in $OUDE_WORKERS; do kill -0 "$ow" 2>/dev/null && return 0; done
+  return 1
+}
 if systemctl reload nginx; then
   # De oude logs hebben profielnummers naast adressen. Ze gaan eenmaal weg, als
   # geen oude worker meer in de oude vorm schrijft.
   i=0
-  while pgrep -f 'nginx: worker process is shutting down' > /dev/null && [ $i -lt 60 ]; do
+  while oude_worker_leeft && [ $i -lt 60 ]; do
     i=$((i + 1))
     sleep 1
   done
-  if pgrep -f 'nginx: worker process is shutting down' > /dev/null; then
+  if oude_worker_leeft; then
     mislukt "een oude worker van nginx draait na een minuut nog; de oude logs blijven"
   else
     wis_oude_logs /var/log/nginx /var/lib/schaak || mislukt "de oude logs van nginx wissen"

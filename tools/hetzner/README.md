@@ -87,8 +87,10 @@ en de vingerafdruk uit de webconsole van Hetzner:
   van een profielbestand nooit (`zonderPad`). Een uitrol faalt als een
   verzoek om een willekeurig nummer ongemaskeerd in de laatste vijftig regels
   van `access.log` staat. De logs van voor het masker worden niet doorzocht
-  maar eenmaal per machine weggegooid: na de reload, als geen oude worker van
-  nginx meer afsluit (`worker_shutdown_timeout 10s` houdt dat kort), wist
+  maar eenmaal per machine weggegooid: na de reload, als geen worker van voor
+  de reload meer draait (`worker_shutdown_timeout 10s` houdt dat kort; elke
+  reload, ook die van certbot, sluit zo na tien seconden de verbindingen van
+  de relay, en de app verbindt opnieuw, zoals na een herstart van de server), wist
   `wis_oude_logs` (`oude-logs.sh`) de geroteerde logs, maakt het de levende
   op hun plek leeg en schrijft het merk `/var/lib/schaak/oude-logs-gewist`;
   met het merk doet de uitrol dit niet nog eens. `test/nginx/run.sh` bewijst

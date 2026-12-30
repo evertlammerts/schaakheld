@@ -14,14 +14,14 @@ mkdir "$T/log" "$T/staat"
 for f in access.log error.log; do
   echo "1.2.3.4 /v1/profile/abcdef0123456789" > "$T/log/$f"
   chmod 0640 "$T/log/$f"
-  for n in 1 2.gz 3.gz; do echo oud > "$T/log/$f.$n"; done
+  for n in .1 .2.gz .3.gz -20261201 -20261202.gz; do echo oud > "$T/log/$f$n"; done
 done
 echo houden > "$T/log/andere.log"
 touch -t 202612010000 "$T/log/access.log"
 
 wis_oude_logs "$T/log" "$T/staat" || faal "wis_oude_logs faalde"
 for f in access.log error.log; do
-  ls "$T/log/$f".* > /dev/null 2>&1 && faal "geroteerde $f is niet weg"
+  ls "$T/log/$f"?* > /dev/null 2>&1 && faal "geroteerde $f is niet weg"
   [ -f "$T/log/$f" ] || faal "het levende $f is weg"
   [ -s "$T/log/$f" ] && faal "het levende $f is niet leeg"
   [ -n "$(find "$T/log/$f" -perm 640)" ] || faal "de modus van $f is veranderd"

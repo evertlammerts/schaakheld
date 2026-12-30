@@ -13,7 +13,7 @@ wis_oude_logs() {
     return 0
   fi
   [ -d "$wl_dir" ] || return 1
-  for wl_f in "$wl_dir"/access.log.* "$wl_dir"/error.log.*; do
+  for wl_f in "$wl_dir"/access.log?* "$wl_dir"/error.log?*; do
     [ -e "$wl_f" ] || continue
     rm -f "$wl_f" || return 1
   done
