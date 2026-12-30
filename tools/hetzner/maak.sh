@@ -9,11 +9,23 @@
 #
 # Het token (lezen en schrijven, uit Bitwarden) komt uit HCLOUD_TOKEN of wordt
 # gevraagd, en gaat alleen via de omgeving naar hcloud; nergens bewaard. De
-# uitrol heeft het niet nodig. De machine krijgt alleen IPv4:
+# uitrol heeft het niet nodig.
+#
+# Maakt het script een server, dan bewijst de machine haar hostsleutel: de
+# gebruikersdata van de eerste start draagt een eenmalig geheim (alleen in het
+# geheugen en in een pipe naar hcloud), de machine zet er een HMAC over haar
+# hostsleutel mee in een bestand voor root, en dit script schrijft
+# `hostsleutel` pas als de HMAC van de sleutel die ssh zag daarmee klopt. Een
+# server die al bestond heeft zo'n bewijs niet meer: dan moet `hostsleutel`
+# er al zijn, uit een sleutel die op een andere manier is gecontroleerd.
+#
+# De machine krijgt alleen IPv4:
 # een IPv6-client heeft vaak een heel /64, dus een limiet per adres zegt daar
 # weinig.
 set -eu
 HIER=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=hostsleutel-hmac.sh
+. "$HIER/hostsleutel-hmac.sh"
 SLEUTEL=${SCHAAK_SSH_SLEUTEL:-$HOME/.ssh/id_ed25519.pub}
 PLEK=${SCHAAK_PLEK:-nbg1}
 TYPE=${SCHAAK_TYPE:-cx23}
@@ -70,10 +82,55 @@ else
   hcloud firewall create --name schaak --rules-file "$regels" >&2
 fi
 
-heeft "$servers" schaak || hcloud server create --name schaak --type "$TYPE" --image debian-13 \
-  --location "$PLEK" --ssh-key "$sleutelnaam" --firewall schaak \
-  --primary-ipv4 schaak --without-ipv6 \
-  --user-data-from-file "$HIER/eerste-start.sh" --enable-backup
+# Wacht tot de machine haar bewijs heeft en vergelijkt het met de sleutel die
+# ssh zag. Elke poging gebruikt een eigen wegwerpbestand: een sleutel van voor
+# de eerste start van cloud-init blijft zo nergens hangen. De enige plek in de
+# kit die een sleutel zonder controle aanneemt; het bewijs komt over dezelfde
+# verbinding, en wie ertussen zit kan niet inloggen om het echte te lezen.
+bevestig_hostsleutel() {
+  bh_adres=$1
+  bh_geheim=$2
+  bh_i=0
+  while :; do
+    bh_kh=$(mktemp)
+    if bh_bewijs=$(ssh -4 -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new \
+      -o "UserKnownHostsFile=$bh_kh" -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 \
+      "root@$bh_adres" 'cat /root/schaak-hostsleutel.hmac' 2>/dev/null); then
+      bh_sleutel=$(hostsleutel_sleutel < "$bh_kh")
+      bh_eigen=$(hostsleutel_hmac "$bh_geheim" < "$bh_kh" || true)
+      rm -f "$bh_kh"
+      if [ -n "$bh_sleutel" ] && [ "$bh_bewijs" = "$bh_eigen" ]; then
+        printf '%s %s\n' "$bh_adres" "$bh_sleutel" > "$HIER/hostsleutel.nieuw"
+        mv "$HIER/hostsleutel.nieuw" "$HIER/hostsleutel"
+        return 0
+      fi
+      echo "het bewijs van de machine klopt niet met de hostsleutel die ssh zag: iemand kan tussen deze Mac en de machine zitten; hostsleutel is niet geschreven" >&2
+      return 1
+    fi
+    rm -f "$bh_kh"
+    bh_i=$((bh_i + 1))
+    if [ $bh_i -gt 60 ]; then
+      echo "de machine op $bh_adres gaf in vijf minuten geen bewijs van haar hostsleutel; hostsleutel is niet geschreven" >&2
+      return 1
+    fi
+    sleep 5
+  done
+}
+
+GEMAAKT=0
+if heeft "$servers" schaak; then
+  [ -s "$HIER/hostsleutel" ] || {
+    echo "de server schaak bestond al en $HIER/hostsleutel ontbreekt: een bestaande machine kan haar sleutel niet meer bewijzen. Schrijf het bestand uit een sleutel die op een andere manier is gecontroleerd (README, 'Hostsleutel')" >&2
+    exit 1
+  }
+else
+  GEMAAKT=1
+  geheim=$(openssl rand -hex 32)
+  hostsleutel_gebruikersdata "$geheim" "$HIER" | hcloud server create --name schaak --type "$TYPE" --image debian-13 \
+    --location "$PLEK" --ssh-key "$sleutelnaam" --firewall schaak \
+    --primary-ipv4 schaak --without-ipv6 \
+    --user-data-from-file - --enable-backup
+fi
 
 # Elke keer, ook als er niets nieuws was: een slip in de console mag het adres
 # of de server niet verwijderen.
@@ -84,7 +141,13 @@ hcloud server enable-protection schaak delete rebuild
 # niet gecommit is. Een mislukte vraag mag het gecommitte adres niet wissen.
 adres=$(hcloud server ip schaak)
 printf '%s\n' "$adres" | grep -qxE '[0-9.]+' || { echo "hcloud gaf geen IPv4-adres: $adres" >&2; exit 1; }
+if [ $GEMAAKT = 1 ]; then
+  bevestig_hostsleutel "$adres" "$geheim" || exit 1
+elif ! awk -v h="$adres" '$1 == h && $2 == "ssh-ed25519" { goed = 1 } END { exit !goed }' "$HIER/hostsleutel"; then
+  echo "$HIER/hostsleutel heeft geen regel voor $adres; het adres is niet geschreven" >&2
+  exit 1
+fi
 printf '%s\n' "$adres" > "$HIER/adres.nieuw"
 mv "$HIER/adres.nieuw" "$HIER/adres"
-echo "zet dit adres als A-record in de DNS, en commit tools/hetzner/adres:"
+echo "zet dit adres als A-record in de DNS, en commit tools/hetzner/adres en tools/hetzner/hostsleutel:"
 echo "  $adres"

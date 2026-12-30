@@ -8,6 +8,31 @@ beschrijven. Met de hand staat er alleen het DNS-record. Het API-token van
 Hetzner staat in Bitwarden en is alleen nodig voor `maak.sh`; een uitrol, `ssh.sh`
 en het overzetten van de data hebben alleen de ssh-sleutel nodig.
 
+## Hostsleutel
+
+Geen script van de kit vertrouwt een ssh-sleutel die het niet heeft gecontroleerd. `verbinding.sh`
+verbindt met `StrictHostKeyChecking=yes` en alleen met `tools/hetzner/hostsleutel`
+(een regel `ADRES ssh-ed25519 AAAA...`, gecommit naast `adres`); ontbreekt het
+bestand of de regel voor het adres, dan stopt het. Met `SCHAAK_DOEL` geldt de
+`known_hosts` van de gebruiker, ook streng.
+
+`maak.sh` schrijft het bestand alleen voor een server die het zelf maakt. Het
+zet een eenmalig geheim in de gebruikersdata (alleen in het geheugen en in een
+pipe naar `hcloud`); `eerste-start.sh` zet daarmee een HMAC over de ed25519-
+hostsleutel in `/root/schaak-hostsleutel.hmac`, en `maak.sh` leest die over de
+ssh-verbinding en vergelijkt hem met zijn eigen HMAC over de sleutel die ssh
+zag. Wie tussen de Mac en de machine zit kan niet inloggen om de echte HMAC te
+lezen en kent het geheim niet; bij een verschil schrijft `maak.sh` niets. Het
+geheim blijft wel in de cloud-init-bestanden op de machine staan, alleen te
+lezen voor root. De HMAC-functies staan in `hostsleutel-hmac.sh` en worden door
+beide kanten gebruikt; `test-hostsleutel.sh` test ze en `verbinding.sh`.
+
+Een server die al bestond kan zo'n bewijs niet meer geven. Dan moet
+`hostsleutel` er al zijn, uit een sleutel die op een andere manier is
+gecontroleerd, bijvoorbeeld de regel in je `known_hosts` van het eerste contact,
+en de vingerafdruk uit de webconsole van Hetzner:
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` op de machine.
+
 ## Wat er draait
 
 - `schaakheld` (systemd, eigen gebruiker, dezelfde afscherming als op de

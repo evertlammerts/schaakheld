@@ -118,6 +118,9 @@ else
   echo "WAARSCHUWING: go ontbreekt, server-tests overgeslagen (devbox: nix shell nixpkgs#go -c go test ./server/...)"
 fi
 
+# De hostsleutelcontrole van de Hetzner-kit.
+tools/hetzner/test-hostsleutel.sh || { echo "FAIL hostsleutel"; exit 1; }
+
 # De iOS-app (ios/): de echte app in een simulator. Alleen zonder Xcode
 # overgeslagen; met een Xcode waarvan de simulator niet werkt, faalt dit.
 if xcrun -f simctl >/dev/null 2>&1; then
