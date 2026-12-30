@@ -25,8 +25,8 @@ for a in "$@"; do
   esac
 done
 
-if [ $VUIL = 0 ] && [ -n "$(git -C "$ROOT" status --porcelain -- server tools/hetzner)" ]; then
-  echo "server/ of tools/hetzner/ heeft niet-gecommitte wijzigingen; commit ze of gebruik --vuil" >&2
+if [ $VUIL = 0 ] && [ -n "$(git -C "$ROOT" status --porcelain -- server tools/hetzner privacy.html)" ]; then
+  echo "server/, tools/hetzner/ of privacy.html heeft niet-gecommitte wijzigingen; commit ze of gebruik --vuil" >&2
   exit 1
 fi
 
@@ -72,7 +72,7 @@ esac
 
 mkdir "$TMP/stuur"
 (cd "$BRON/server" && CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH go build -trimpath -o "$TMP/stuur/schaakheld-server" .)
-cp "$BRON/tools/hetzner/op-de-machine.sh" "$BRON/tools/hetzner/eerste-start.sh" "$TMP/stuur/"
+cp "$BRON/tools/hetzner/op-de-machine.sh" "$BRON/tools/hetzner/eerste-start.sh" "$BRON/privacy.html" "$TMP/stuur/"
 cp -R "$BRON/tools/hetzner/bestanden" "$TMP/stuur/"
 
 MAP=$(ssh_ 'mktemp -d /tmp/schaak-uitrol.XXXXXX')
@@ -92,6 +92,18 @@ echo "de server draait op commit $REVISIE"
 # een naam die nog elders wijst mag niet slagen.
 HIERNAMEN=$(ssh_ "$SUDO cat /etc/schaakheld/namen-hier")
 for naam in $HIERNAMEN; do
-  [ "$(curl -fsS --resolve "$naam:443:$HOST" "https://$naam/healthz")" = ok ] || { echo "https://$naam/healthz antwoordt niet ok" >&2; exit 1; }
-  echo "https://$naam/healthz: ok"
+  case $naam in
+    schaakheld.app)
+      for pad in / /privacy.html; do
+        soort=$(curl -fsS --resolve "$naam:443:$HOST" -o "$TMP/pagina" -w '%{content_type}' "https://$naam$pad") || { echo "https://$naam$pad antwoordt niet" >&2; exit 1; }
+        [ "$soort" = "text/html; charset=utf-8" ] || { echo "https://$naam$pad is $soort, geen html in utf-8" >&2; exit 1; }
+        cmp -s "$TMP/pagina" "$BRON/privacy.html" || { echo "https://$naam$pad is niet de privacy.html van $REVISIE" >&2; exit 1; }
+      done
+      code=$(curl -sS --resolve "$naam:443:$HOST" -o /dev/null -w '%{http_code}' "https://$naam/healthz")
+      [ "$code" = 404 ] || { echo "https://$naam/healthz geeft $code, geen 404" >&2; exit 1; }
+      echo "https://$naam/: de privacypagina van deze commit, en de API is er niet" ;;
+    *)
+      [ "$(curl -fsS --resolve "$naam:443:$HOST" "https://$naam/healthz")" = ok ] || { echo "https://$naam/healthz antwoordt niet ok" >&2; exit 1; }
+      echo "https://$naam/healthz: ok" ;;
+  esac
 done

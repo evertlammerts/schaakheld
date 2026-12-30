@@ -208,6 +208,13 @@ zet "$B/node-exporter" /etc/default/prometheus-node-exporter 0644
 zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644
 install -d /etc/letsencrypt/renewal-hooks/deploy
 zet "$B/certbot-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/schaak-nginx 0755
+install -d -m 0755 /var/www/schaakheld-app
+zet "$HIER/privacy.html" /var/www/schaakheld-app/privacy.html 0644
+# De privacypagina belooft dat nginx een verzoek hooguit vijftien dagen bewaart.
+if ! cmp -s "$B/logrotate-nginx" /etc/logrotate.d/nginx; then
+  echo "/etc/logrotate.d/nginx was anders dan in de kit; het staat terug" >&2
+fi
+zet "$B/logrotate-nginx" /etc/logrotate.d/nginx 0644
 
 FOUTEN=""
 mislukt() { FOUTEN="$FOUTEN\n  $1"; }
@@ -221,6 +228,11 @@ systemctl restart crowdsec || mislukt "restart crowdsec"
 systemctl restart crowdsec-firewall-bouncer || mislukt "restart crowdsec-firewall-bouncer"
 systemctl enable --now nginx || mislukt "enable nginx"
 systemctl reload nginx || mislukt "reload nginx"
+systemctl enable --now logrotate.timer || mislukt "enable logrotate.timer"
+nginxlogs=$(logrotate -d /etc/logrotate.conf 2>&1 | grep 'rotating pattern:.*/var/log/nginx/' || true)
+if [ "$(printf '%s' "$nginxlogs" | grep -c '^')" != 1 ] || ! printf '%s' "$nginxlogs" | grep -q 'after 1 days .*(14 rotations)'; then
+  mislukt "logrotate roteert de logs van nginx niet precies eenmaal, dagelijks en met 14 oude bestanden"
+fi
 # shellcheck disable=SC2015
 sshd -t && systemctl reload ssh || mislukt "sshd -t of reload ssh"
 
@@ -229,7 +241,7 @@ cscli collections list -o raw | grep -q '^crowdsecurity/linux,"\{0,1\}enabled' |
 cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -qx 'mode: nftables' || mislukt "de bouncer van crowdsec werkt niet met nftables"
 
 # Een dienst die even moet opstarten krijgt een paar seconden.
-for dienst in schaakheld.socket schaakheld-metrics.socket schaakheld nginx prometheus-node-exporter crowdsec crowdsec-firewall-bouncer ssh; do
+for dienst in schaakheld.socket schaakheld-metrics.socket schaakheld nginx logrotate.timer prometheus-node-exporter crowdsec crowdsec-firewall-bouncer ssh; do
   i=0
   until systemctl is-active --quiet "$dienst"; do
     i=$((i + 1))

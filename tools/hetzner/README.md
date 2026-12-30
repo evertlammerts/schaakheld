@@ -24,6 +24,17 @@ en het overzetten van de data hebben alleen de ssh-sleutel nodig.
   over.
 - `/metrics` (de server) en `/node-metrics` (node_exporter) alleen met
   `Authorization: Bearer <token>`; zonder token is het een gewone 404.
+- Onder `schaakheld.app` alleen de privacypagina: `/` en `/privacy.html`
+  geven de `privacy.html` van de uitgerolde commit, elk ander pad een 404,
+  dus de API is onder die naam niet te bereiken. De naam komt in hetzelfde
+  certificaat zodra hij een keer bij de namen van `uitrol.sh` stond. Het
+  A-record staat bij Cloudflare op "DNS only": met de proxy aan zag ook
+  Cloudflare elke bezoeker, en dat zegt de privacypagina niet.
+- nginx bewaart een verzoek hooguit vijftien dagen, zoals de privacypagina
+  belooft: de kit zet `/etc/logrotate.d/nginx` zelf (dat van Debian:
+  dagelijks, 14 oude bestanden) en zegt het als het bestand anders was, en
+  een uitrol faalt als `logrotate.timer` niet loopt of logrotate de logs van
+  nginx anders roteert.
 - CrowdSec (de versie van Debian) leest de logs van nginx en de ssh-journal
   en blokkeert via nftables. De ssh-regels van Debian 13 (`sshd-session`)
   worden door de parser van deze versie herkend: een mislukte inlog gaf
@@ -61,7 +72,8 @@ en het overzetten van de data hebben alleen de ssh-sleutel nodig.
 
     tools/hetzner/uitrol.sh [--vuil] [NAAM...]
 
-Weigert met niet-gecommitte wijzigingen in `server/` of `tools/hetzner/`.
+Weigert met niet-gecommitte wijzigingen in `server/`, `tools/hetzner/` of
+`privacy.html`.
 Zonder `--vuil` bouwt het uit een verse kloon van HEAD, dus alleen wat
 gecommit is gaat mee en de build meldt `modified="false"`; met `--vuil` bouwt
 het de werkmap. Het draait `go vet` en de Go-tests, bouwt voor de architectuur
@@ -78,7 +90,9 @@ de vorige weer zelf. Elke dienst wordt herstart of herladen en moet daarna
 actief zijn. Tot slot controleert de Mac dat de metrics
 de zojuist gebouwde commit melden en dat elke bewaarde naam die naar de machine
 wijst op `https://NAAM/healthz` `ok` zegt, met een gecontroleerd certificaat en
-vastgepind op het adres van de machine.
+vastgepind op het adres van de machine. Voor `schaakheld.app` controleert hij
+in plaats daarvan dat `/` en `/privacy.html` byte voor byte de `privacy.html`
+van de commit zijn, als html in utf-8, en dat `/healthz` er 404 is.
 
 Breek een uitrol niet af. Gebeurt het toch (Ctrl-C), dan loopt het werk op de
 machine door en zet het bij een nieuwe binary die niet start de vorige terug,

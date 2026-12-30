@@ -33,7 +33,7 @@ fi
 $APT install --no-install-recommends \
   nginx certbot ssl-cert unattended-upgrades apt-listchanges \
   prometheus-node-exporter crowdsec crowdsec-firewall-bouncer \
-  curl rsync ca-certificates
+  logrotate curl rsync ca-certificates
 
 # Zonder eigen instelling luistert hij op alle adressen; de uitrol zet hem
 # aan met 127.0.0.1.
