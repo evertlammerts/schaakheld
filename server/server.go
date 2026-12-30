@@ -28,6 +28,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 const (
@@ -48,6 +50,16 @@ const (
 	defaultDelay    = 200 * time.Millisecond
 	defaultSlots    = 2
 	defaultMaxLinks = 8192
+)
+
+const (
+	defaultMaxAccounts = 2048
+	defaultMaxRooms    = 1024
+	defaultMaxWs       = 2048
+	defaultMaxPending  = 1024
+	defaultMaxBuses    = 4096
+	defaultMaxPotjes   = 4096
+	defaultStopWacht   = 10 * time.Second
 )
 
 // hoogstensInVenster: zoveel verzoeken kan een pad met slots plekken die
@@ -139,7 +151,14 @@ type server struct {
 	busC    chan struct{}
 	potjeC  chan struct{}
 
-	wsActive atomic.Int32 // gelijktijdige websocket-verbindingen, begrensd door maxWsConns
+	wsActive atomic.Int32 // gelijktijdige websocket-verbindingen, begrensd door cfg.maxWs
+
+	// de kamerverbindingen die een stop moet sluiten en afwachten; eigen
+	// slot, zodat de stop ze sluit zonder s.mu vast te houden
+	wsMu    sync.Mutex
+	wsConns map[*websocket.Conn]struct{}
+	wsStop  bool
+	wsLoopt sync.WaitGroup
 }
 
 func newServer(cfg config) (*server, error) {
@@ -156,7 +175,25 @@ func newServer(cfg config) (*server, error) {
 		cfg.maxLinks = defaultMaxLinks
 	}
 	if cfg.maxAccounts <= 0 {
-		cfg.maxAccounts = 64
+		cfg.maxAccounts = defaultMaxAccounts
+	}
+	if cfg.maxRooms <= 0 {
+		cfg.maxRooms = defaultMaxRooms
+	}
+	if cfg.maxWs <= 0 {
+		cfg.maxWs = defaultMaxWs
+	}
+	if cfg.maxPending <= 0 {
+		cfg.maxPending = defaultMaxPending
+	}
+	if cfg.maxBuses <= 0 {
+		cfg.maxBuses = defaultMaxBuses
+	}
+	if cfg.maxPotjes <= 0 {
+		cfg.maxPotjes = defaultMaxPotjes
+	}
+	if cfg.stopWacht <= 0 {
+		cfg.stopWacht = defaultStopWacht
 	}
 	if cfg.queueWait <= 0 {
 		cfg.queueWait = 2 * time.Second
@@ -172,6 +209,7 @@ func newServer(cfg config) (*server, error) {
 		pending: map[string]*pendingPair{},
 		buses:   map[string]busEntry{},
 		potjes:  map[string]potjeEntry{},
+		wsConns: map[*websocket.Conn]struct{}{},
 		redeemC: make(chan struct{}, cfg.redeemSlots),
 		linkC:   make(chan struct{}, cfg.redeemSlots),
 		putC:    make(chan struct{}, cfg.redeemSlots),
@@ -194,6 +232,7 @@ func newServer(cfg config) (*server, error) {
 	if err := s.laadPotjes(); err != nil {
 		return nil, err
 	}
+	s.leesOverdracht()
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/link", s.handleLink)
 	mux.HandleFunc("POST /v1/link/redeem", s.handleRedeem)
@@ -622,6 +661,10 @@ func (s *server) writeFileAtomic(path string, v any) (err error) {
 	if err != nil {
 		return err
 	}
+	return s.schrijfAtomisch(path, data)
+}
+
+func (s *server) schrijfAtomisch(path string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
 	if err != nil {
 		return err

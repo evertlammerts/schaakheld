@@ -538,6 +538,15 @@ function __herstartServer() {
      blijft */
   __veegPotjes();
 }
+/* een geplande herstart, zoals de stop en de overdracht in overdracht.go: elke
+   open lijn van een kamer gaat dicht met 1012 en de reden herstart, en elke
+   tabel blijft */
+function __herstartServerNetjes() {
+  for (const id in __server.wsrooms) {
+    const rm = __server.wsrooms[id];
+    for (const tok in rm.seats) if (rm.seats[tok] && rm.seats[tok].readyState === 1) rm.seats[tok]._sluit(1012, 'herstart', true);
+  }
+}
 /* alleen de potjesbussen kwijt, zoals een verloren map potjes: voor een
    apparaat dat zijn staat terug moet schrijven */
 function __potjesKwijt() { __server.potjes = {}; }

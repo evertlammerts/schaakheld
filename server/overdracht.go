@@ -7,13 +7,22 @@ package main
 // blijven staan: de server leest elke versie die ooit geschreven is.
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
+	"log"
 	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
 	"time"
-)
 
-var errNogNietGebouwd = errors.New("nog niet gebouwd")
+	"github.com/coder/websocket"
+)
 
 // overdrachtV1 is versie 1 van het bestand: één JSON-object, tijden in RFC 3339
 // met nanoseconden.
@@ -55,16 +64,253 @@ type uitnodigingV1 struct {
 	Tot    time.Time `json:"tot"`    // het moment waarop het briefje verloopt
 }
 
-// serve bedient app en, als die er is, metrics tot ctx afloopt, en stopt dan:
-// geen nieuwe verbindingen, gewone verzoeken afmaken, elke kamerverbinding
-// dicht met 1012 en opgeruimd, de overdracht schrijven.
-func (s *server) serve(ctx context.Context, app, metrics net.Listener) error {
-	return errNogNietGebouwd
+// leesOverdrachtBestand geeft de overdracht in het formaat van nu. Een nieuwe
+// versie zet hier de oudere om, zodat elke versie die ooit geschreven is te
+// lezen blijft.
+func leesOverdrachtBestand(data []byte) (overdrachtV1, error) {
+	var kop struct {
+		Versie int `json:"versie"`
+	}
+	// Unmarshal weigert ook tekst na het object; de decoder hieronder zou die negeren
+	if err := json.Unmarshal(data, &kop); err != nil {
+		return overdrachtV1{}, err
+	}
+	switch kop.Versie {
+	case 1:
+		var o overdrachtV1
+		dec := json.NewDecoder(bytes.NewReader(data))
+		dec.DisallowUnknownFields()
+		return o, dec.Decode(&o)
+	}
+	return overdrachtV1{}, fmt.Errorf("onbekende versie %d", kop.Versie)
 }
 
-// systemdSockets leest uit de omgeving welke sockets systemd doorgaf: per
-// naam uit LISTEN_FDNAMES het nummer van de descriptor. Geen sockets voor dit
-// proces is geen fout.
-func systemdSockets(getenv func(string) string, pid int) (map[string]int, error) {
-	return nil, errNogNietGebouwd
+// leesOverdracht laadt bij de start wat de vorige server bij zijn stop
+// schreef. Een overdracht geldt voor één start: het bestand gaat weg, ook als
+// het niet te lezen was.
+func (s *server) leesOverdracht() {
+	pad := s.cfg.overdracht
+	if pad == "" {
+		return
+	}
+	data, err := os.ReadFile(pad)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if fout := os.Remove(pad); fout != nil {
+		log.Printf("overdracht niet weggehaald: %v", fout)
+	}
+	var o overdrachtV1
+	if err == nil {
+		o, err = leesOverdrachtBestand(data)
+	}
+	if err != nil {
+		log.Printf("overdracht niet geladen, de server start leeg: %v", err)
+		s.m.opslag.plus("handover-read")
+		return
+	}
+	weg := s.laadOverdracht(o)
+	log.Printf("overdracht geladen: %s, %d weggelaten", s.telling(), weg)
+}
+
+// laadOverdracht neemt over wat een verzoek van nu had kunnen maken, zoals
+// laadPotjes: een entry die dat niet is, valt weg, nooit de rest. Van twee
+// entries met hetzelfde id blijft de eerste. Een grens geldt alleen voor
+// nieuwe entries, dus er wijkt hier niets.
+func (s *server) laadOverdracht(o overdrachtV1) (weg int) {
+	now := s.cfg.now()
+	leeftNog := func(tot time.Time, ttl time.Duration) bool {
+		return now.Before(tot) && !tot.After(now.Add(ttl))
+	}
+	for _, k := range o.Koppelcodes {
+		_, dubbel := s.links[k.Code]
+		if dubbel || !codeRe.MatchString(k.Code) || k.Inhoud == "" || len(k.Inhoud) > maxPayload || !leeftNog(k.Tot, linkTTL) {
+			weg++
+			continue
+		}
+		s.links[k.Code] = linkEntry{payload: k.Inhoud, expires: k.Tot}
+	}
+	for _, k := range o.Kamers {
+		_, dubbel := s.rooms[k.ID]
+		r := &room{id: k.ID, seats: [2]*seat{{token: k.Stoelen[0]}, {token: k.Stoelen[1]}},
+			created: k.Gemaakt, touched: k.Verlaten, joined: k.Verbonden}
+		idle, maxAge := r.lifetimes()
+		if dubbel || !kamerGeldig(k, now) || now.Sub(r.created) >= maxAge || now.Sub(r.touched) >= idle {
+			weg++
+			continue
+		}
+		s.rooms[r.id] = r
+	}
+	for _, p := range o.Paren {
+		_, dubbel := s.pending[p.Sleutel]
+		if dubbel || !paarGeldig(p) || !leeftNog(p.Tot, pairTTL) {
+			weg++
+			continue
+		}
+		s.pending[p.Sleutel] = &pendingPair{dirA: p.Richting, expires: p.Tot, roomID: p.Kamer, seatA: p.StoelA, seatB: p.StoelB}
+	}
+	for _, u := range o.Uitnodigingen {
+		_, dubbel := s.buses[u.Adres]
+		if dubbel || !busRe.MatchString(u.Adres) || u.Inhoud == "" || len(u.Inhoud) > maxBusBlob || !leeftNog(u.Tot, busTTL) {
+			weg++
+			continue
+		}
+		s.buses[u.Adres] = busEntry{blob: u.Inhoud, expires: u.Tot}
+	}
+	return weg
+}
+
+func kamerGeldig(k kamerV1, now time.Time) bool {
+	return idRe.MatchString(k.ID) && idRe.MatchString(k.Stoelen[0]) && idRe.MatchString(k.Stoelen[1]) &&
+		k.Stoelen[0] != k.Stoelen[1] && !k.Gemaakt.After(now) && !k.Verlaten.After(now) && !k.Verlaten.Before(k.Gemaakt)
+}
+
+// zoals handlePair een koppeling maakt: de twee helften gesorteerd, de
+// richting een van beide, en een match met kamer en twee stoelen of zonder
+// alle drie
+func paarGeldig(p paarV1) bool {
+	lo, hi, ok := strings.Cut(p.Sleutel, "|")
+	if !ok || !idRe.MatchString(lo) || !idRe.MatchString(hi) || lo >= hi || (p.Richting != lo && p.Richting != hi) {
+		return false
+	}
+	if p.Kamer == "" && p.StoelA == "" && p.StoelB == "" {
+		return true
+	}
+	return idRe.MatchString(p.Kamer) && idRe.MatchString(p.StoelA) && idRe.MatchString(p.StoelB) && p.StoelA != p.StoelB
+}
+
+func (s *server) telling() string {
+	return fmt.Sprintf("%d koppelcodes, %d kamers, %d koppelingen, %d uitnodigingen", len(s.links), len(s.rooms), len(s.pending), len(s.buses))
+}
+
+// overdrachtNu: de vier tabellen zonder wat verlopen is
+func (s *server) overdrachtNu() (overdrachtV1, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepLocked()
+	s.sweepRoomsLocked()
+	s.sweepBusesLocked()
+	o := overdrachtV1{Versie: 1, Geschreven: s.cfg.now()}
+	for code, e := range s.links {
+		o.Koppelcodes = append(o.Koppelcodes, koppelcodeV1{Code: code, Inhoud: e.payload, Tot: e.expires})
+	}
+	for _, r := range s.rooms {
+		o.Kamers = append(o.Kamers, kamerV1{ID: r.id, Stoelen: [2]string{r.seats[0].token, r.seats[1].token},
+			Gemaakt: r.created, Verlaten: r.touched, Verbonden: r.joined})
+	}
+	for sleutel, p := range s.pending {
+		o.Paren = append(o.Paren, paarV1{Sleutel: sleutel, Richting: p.dirA, Tot: p.expires, Kamer: p.roomID, StoelA: p.seatA, StoelB: p.seatB})
+	}
+	for adres, b := range s.buses {
+		o.Uitnodigingen = append(o.Uitnodigingen, uitnodigingV1{Adres: adres, Inhoud: b.blob, Tot: b.expires})
+	}
+	return o, s.telling()
+}
+
+func (s *server) schrijfOverdracht() error {
+	if s.cfg.overdracht == "" {
+		return nil
+	}
+	o, telling := s.overdrachtNu()
+	data, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	if err := s.schrijfAtomisch(s.cfg.overdracht, data); err != nil {
+		return err
+	}
+	log.Printf("overdracht geschreven: %s", telling)
+	return nil
+}
+
+// ReadTimeout en WriteTimeout gelden voor gewone requests. Ze raken de
+// websocket-relay NIET: websocket.Accept hijackt de verbinding en zet de
+// deadlines terug op nul, dus een lang potje wordt hier niet na 30s afgekapt.
+// Niet "opschonen" naar een kortere timeout in de veronderstelling dat de
+// relay meelift; dat breekt juist het samenspelen.
+func httpServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+	}
+}
+
+// serve bedient app en, als die er is, metrics tot ctx afloopt, en stopt dan.
+// Een listener die faalt, stopt de server net zo, en serve geeft die fout.
+func (s *server) serve(ctx context.Context, app, metrics net.Listener) error {
+	type bediend struct {
+		hs *http.Server
+		l  net.Listener
+	}
+	servers := []bediend{{httpServer(s), app}}
+	if metrics != nil {
+		servers = append(servers, bediend{httpServer(s.metricsHandler()), metrics})
+	}
+	fouten := make(chan error, len(servers))
+	for _, b := range servers {
+		go func() { fouten <- b.hs.Serve(b.l) }()
+	}
+	var fout error
+	select {
+	case <-ctx.Done():
+	case fout = <-fouten:
+	}
+
+	wacht, cancel := context.WithTimeout(context.Background(), s.cfg.stopWacht)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, b := range servers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if b.hs.Shutdown(wacht) != nil {
+				b.hs.Close()
+			}
+		}()
+	}
+	wg.Wait()
+	s.sluitKamers()
+	if err := s.schrijfOverdracht(); err != nil {
+		log.Printf("overdracht schrijven mislukt, de volgende start begint leeg: %v", err)
+	}
+	return fout
+}
+
+// wsAan schrijft een kamerverbinding in, zodat een stop haar sluit en op
+// haar opruimen wacht; na het begin van een stop komt er geen meer bij.
+func (s *server) wsAan(c *websocket.Conn) bool {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	if s.wsStop {
+		return false
+	}
+	s.wsConns[c] = struct{}{}
+	s.wsLoopt.Add(1)
+	return true
+}
+
+func (s *server) wsUit(c *websocket.Conn) {
+	s.wsMu.Lock()
+	delete(s.wsConns, c)
+	s.wsMu.Unlock()
+	s.wsLoopt.Done()
+}
+
+// sluitKamers sluit elke kamerverbinding met 1012 en wacht tot elke handler
+// zijn stoel heeft vrijgegeven, zodat een kamer die in gebruik was als
+// verlaten telt op het moment van de stop.
+func (s *server) sluitKamers() {
+	s.wsMu.Lock()
+	s.wsStop = true
+	conns := make([]*websocket.Conn, 0, len(s.wsConns))
+	for c := range s.wsConns {
+		conns = append(conns, c)
+	}
+	s.wsMu.Unlock()
+	for _, c := range conns {
+		go c.Close(websocket.StatusServiceRestart, "herstart")
+	}
+	s.wsLoopt.Wait()
 }

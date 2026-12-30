@@ -61,7 +61,7 @@ func newMetrics() *metrics {
 		vol:       nieuweTeller("accounts", "buses", "links", "rooms", "websockets"),
 		plaats:    nieuweTeller("pending", "potjes", "rooms"),
 		druk:      nieuweTeller("bus", "link", "pair", "potje", "put", "redeem", "room"),
-		opslag:    nieuweTeller("read", "write"),
+		opslag:    nieuweTeller("read", "write", "handover-read"),
 		verzoeken: map[[2]string]int64{},
 	}
 }
@@ -208,11 +208,11 @@ func (s *server) verzamel() []familie {
 	caps := map[string]int64{
 		"accounts":   int64(s.cfg.maxAccounts),
 		"links":      int64(s.cfg.maxLinks),
-		"rooms":      maxRooms,
-		"pending":    maxPending,
-		"websockets": maxWsConns,
-		"buses":      maxBuses,
-		"potjes":     maxPotjes,
+		"rooms":      int64(s.cfg.maxRooms),
+		"pending":    int64(s.cfg.maxPending),
+		"websockets": int64(s.cfg.maxWs),
+		"buses":      int64(s.cfg.maxBuses),
+		"potjes":     int64(s.cfg.maxPotjes),
 	}
 	var ent, capa []monster
 	for tabel, n := range entries {

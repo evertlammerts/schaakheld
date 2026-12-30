@@ -1489,7 +1489,7 @@ async function orakelTwee6() {
   });
 
   /* een geplande herstart (__herstartServerNetjes) sluit elke lijn van een kamer met 1012 en houdt alle tabellen; __herstartServer is een crash */
-  await nogNiet('[6.2] een geplande herstart van de server: een potje in de kamer tussen twee kinderen die geen vrienden zijn, gaat door; een zet erna komt aan, en geen van beiden leest dat het potje stopte', async function (check) {
+  await regel('[6.2] een geplande herstart van de server: een potje in de kamer tussen twee kinderen die geen vrienden zijn, gaat door; een zet erna komt aan, en geen van beiden leest dat het potje stopte', async function (check) {
     const lotte = maakApparaat('Lotte'), sem = maakApparaat('Sem'), zetten = ['e2e4', 'e7e5', 'g1f3'];
     await samenSpelen(lotte, sem);
     check('testopzet: een potje in de kamer, zonder vriendschap', [lotte, sem].every(function (x) {
@@ -1508,7 +1508,7 @@ async function orakelTwee6() {
     check('ook na die zet leest geen van beiden dat het potje stopte', leestNiets());
   });
 
-  await nogNiet('[6.2] een geplande herstart van de server: een uitnodiging die ervoor verstuurd is, komt erna aan, en Ja, spelen! begint het potje', async function (check) {
+  await regel('[6.2] een geplande herstart van de server: een uitnodiging die ervoor verstuurd is, komt erna aan, en Ja, spelen! begint het potje', async function (check) {
     let mees = maakApparaat('Mees'), fien = maakApparaat('Fien');
     await wordenVrienden(mees, fien);
     for (const x of [mees, fien]) x.ev('if (MP) mpStop(true); goHome()');
@@ -1526,7 +1526,7 @@ async function orakelTwee6() {
     check('samen aan het bord', [mees, fien].every(function (x) { return x.get('!!(session && session.online && MP && MP.S)') && opSpeelscherm(x); }));
   });
 
-  await nogNiet('[6.2] een geplande herstart van de server: een koppelcode die ervoor in beeld stond, koppelt erna', async function (check) {
+  await regel('[6.2] een geplande herstart van de server: een koppelcode die ervoor in beeld stond, koppelt erna', async function (check) {
     const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
     await mees.ev('linkShareFlow()');
     await wacht();

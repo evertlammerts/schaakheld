@@ -34,6 +34,16 @@ func (c *fakeClock) advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
+// de grenzen van voor ze instellingen werden: de tests die een tabel vullen,
+// houden zo hun getallen
+const (
+	maxRooms   = 64
+	maxWsConns = 160
+	maxPending = 256
+	maxBuses   = 512
+	maxPotjes  = 1024
+)
+
 func newTestServer(t *testing.T, mut func(*config)) (*server, *fakeClock) {
 	t.Helper()
 	clk := &fakeClock{t: time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)}
@@ -42,6 +52,12 @@ func newTestServer(t *testing.T, mut func(*config)) (*server, *fakeClock) {
 		origins:     []string{"https://evert.lammerts.online", "schaakheld://app"},
 		redeemDelay: 0,
 		redeemSlots: 8,
+		maxAccounts: 64,
+		maxRooms:    maxRooms,
+		maxWs:       maxWsConns,
+		maxPending:  maxPending,
+		maxBuses:    maxBuses,
+		maxPotjes:   maxPotjes,
 		now:         clk.now,
 		// op macOS kost een fsync zo'n 8 ms en de grenstests schrijven duizenden
 		// bestanden; de schijftests zetten hem weer aan met fsync nil

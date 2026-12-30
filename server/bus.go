@@ -34,11 +34,9 @@ import (
 
 const (
 	busTTL      = 10 * time.Minute
-	maxBuses    = 512
 	maxBusBlob  = 4 << 10
 	maxBusCheck = 64
 	potjeTTL    = 30 * 24 * time.Hour
-	maxPotjes   = 1024
 )
 
 var busRe = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -111,7 +109,7 @@ func (s *server) laadPotjes() error {
 		}
 		s.potjes[id] = potjeEntry{blob: pf.Blob, expires: pf.Tot}
 	}
-	for len(s.potjes) > maxPotjes {
+	for len(s.potjes) > s.cfg.maxPotjes {
 		s.evictOldestPotjeLocked()
 	}
 	return nil
@@ -184,7 +182,7 @@ func (s *server) handleBusPost(w http.ResponseWriter, r *http.Request) {
 		// (maar zelf-consistente) bus-ids mag geen echte uitnodiging
 		// wegdrukken. Een bestaande bus mag wel vervangen worden.
 		_, bestaat := s.buses[in.Bus]
-		vol = !bestaat && len(s.buses) >= maxBuses
+		vol = !bestaat && len(s.buses) >= s.cfg.maxBuses
 		if !vol {
 			s.buses[in.Bus] = busEntry{blob: in.Blob, expires: s.cfg.now().Add(busTTL)}
 		}
@@ -262,7 +260,7 @@ func (s *server) handlePotjePost(w http.ResponseWriter, r *http.Request) {
 		opslagMislukt(w, err)
 		return
 	}
-	if !bestaat && len(s.potjes) >= maxPotjes {
+	if !bestaat && len(s.potjes) >= s.cfg.maxPotjes {
 		s.evictOldestPotjeLocked()
 	}
 	s.potjes[in.Bus] = p

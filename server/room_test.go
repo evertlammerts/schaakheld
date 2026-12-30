@@ -781,22 +781,24 @@ func TestKamerVolMetAlleenVerseKamers(t *testing.T) {
 func TestKamerRustPastInDeTabel(t *testing.T) {
 	// kamers die in de rust vallen mogen de tabel niet kunnen vullen, anders
 	// geeft een vloed van verse kamers iedereen 429
-	if kamerTabelTeKlein(defaultDelay, defaultSlots) {
+	if kamerTabelTeKlein(defaultDelay, defaultSlots, 64) {
 		t.Fatalf("met de standaardinstellingen vult een vloed van verse kamers de tabel")
 	}
 	// wie de vlaggen zelf zet, krijgt bij het starten een waarschuwing
 	for _, geval := range []struct {
 		delay   time.Duration
 		slots   int
+		kamers  int
 		teKlein bool
 	}{
-		{defaultDelay, 3, true},
-		{150 * time.Millisecond, defaultSlots, true},
-		{250 * time.Millisecond, defaultSlots, false},
-		{0, defaultSlots, true},
+		{defaultDelay, 3, 64, true},
+		{150 * time.Millisecond, defaultSlots, 64, true},
+		{250 * time.Millisecond, defaultSlots, 64, false},
+		{0, defaultSlots, 64, true},
+		{defaultDelay, defaultSlots, 60, true},
 	} {
-		if got := kamerTabelTeKlein(geval.delay, geval.slots); got != geval.teKlein {
-			t.Errorf("%v, %d plekken: te klein %v, wil %v", geval.delay, geval.slots, got, geval.teKlein)
+		if got := kamerTabelTeKlein(geval.delay, geval.slots, geval.kamers); got != geval.teKlein {
+			t.Errorf("%v, %d plekken, %d kamers: te klein %v, wil %v", geval.delay, geval.slots, geval.kamers, got, geval.teKlein)
 		}
 	}
 }

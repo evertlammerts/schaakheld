@@ -45,7 +45,7 @@ func newToken() string {
 // Een kamer waar beide stoeltjes ooit verbonden waren, heeft een potje en
 // overleeft het avondeten en de nacht. Een kamer zonder tweede stoel (een
 // onbeantwoorde uitnodiging, een ongebruikte speelcode) houdt het korte
-// leven, anders vullen die de maxRooms.
+// leven, anders vullen die de kamertabel.
 const (
 	pairTTL     = 5 * time.Minute
 	roomIdle    = 15 * time.Minute
@@ -53,9 +53,6 @@ const (
 	gameIdle    = 12 * time.Hour
 	gameMaxAge  = 48 * time.Hour
 	evictMinAge = 3 * time.Second // een net uitgedeelde kamer wijkt niet voor zijn eerste stoel verbonden is
-	maxRooms    = 64
-	maxPending  = 256
-	maxWsConns  = 160 // globale gelijktijdige websocket-verbindingen
 	maxWsBytes  = 4 << 10
 	joinTimeout = 10 * time.Second
 	writeWait   = 10 * time.Second
@@ -132,7 +129,7 @@ func newSeat() *seat { return &seat{token: newToken()} }
 
 func (s *server) newRoomLocked() (*room, bool) {
 	s.sweepRoomsLocked()
-	if len(s.rooms) >= maxRooms && !s.evictRoomLocked() {
+	if len(s.rooms) >= s.cfg.maxRooms && !s.evictRoomLocked() {
 		return nil, false
 	}
 	now := s.cfg.now()
@@ -168,7 +165,7 @@ func (s *server) evictRoomLocked() bool {
 // de tabel vol verse kamers staat? Dan geeft een vloed iedereen 429. Twee
 // paden maken kamers, elk op volle snelheid: POST /v1/room, en de
 // speelcode die een paar afmaakt (de eerste helften kunnen al klaarliggen).
-func kamerTabelTeKlein(delay time.Duration, slots int) bool {
+func kamerTabelTeKlein(delay time.Duration, slots, maxRooms int) bool {
 	if delay <= 0 {
 		return true
 	}
@@ -275,7 +272,7 @@ func (s *server) handlePair(w http.ResponseWriter, r *http.Request) {
 		// Een legitiem paar matcht binnen een pollcyclus en wordt anders
 		// gewoon opnieuw ingestuurd; een spuiter kan zo het koppelen niet
 		// vijf minuten platleggen.
-		if len(s.pending) >= maxPending {
+		if len(s.pending) >= s.cfg.maxPending {
 			s.evictOldestPendingLocked()
 		}
 		s.pending[key] = &pendingPair{dirA: dir, expires: now.Add(pairTTL)}
@@ -339,7 +336,7 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 	// globale bovengrens op gelijktijdige verbindingen: het enige
 	// onge-authenticeerde pad zonder semafoor mag geen goroutine- en
 	// fd-lek worden
-	if s.wsActive.Add(1) > maxWsConns {
+	if int(s.wsActive.Add(1)) > s.cfg.maxWs {
 		s.wsActive.Add(-1)
 		s.m.vol.plus("websockets")
 		http.Error(w, "te druk", http.StatusTooManyRequests)
@@ -357,6 +354,11 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	if !s.wsAan(c) {
+		c.Close(websocket.StatusServiceRestart, "herstart")
+		return
+	}
+	defer s.wsUit(c)
 	c.SetReadLimit(maxWsBytes)
 	ctx := r.Context()
 
