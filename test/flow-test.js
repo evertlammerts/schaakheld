@@ -1332,7 +1332,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   ok('scan: speel-payload opent "Meespelen?"', handlePlayString('zW_Mn7fF3mkK0q-UYDaVbw.G2brQ9_TwApaNNOCYGMTIw') === true &&
     __els.modalBox.innerHTML.indexOf('Meespelen') >= 0);
   ok('scan: de vraag zegt dat een link ook van een vreemde kan komen',
-    __els.modalBox.innerHTML.indexOf('Een link kan ook van iemand komen die je niet kent. Speel alleen als jullie samen zijn of elkaar bellen.') >= 0);
+    __els.modalBox.innerHTML.indexOf('Iemand wil een potje met je schaken. Een link kan ook van een vreemde komen. Speel alleen als je zeker weet wie het is.') >= 0);
   fire(__els.mpNee, 'click');
 
   /* zonder camera (geen navigator.mediaDevices in de shim) valt de scanner

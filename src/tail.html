@@ -134,7 +134,7 @@ function normFriend(f) {
   if (typeof f.k !== 'string' || !/^[A-Za-z0-9_-]{32,64}$/.test(f.k)) return null;
   const t = +f.t;
   if (!isFinite(t) || t < 0) return null;
-  const naam = String(f.naam || '').replace(/[<>&\x00-\x1f]/g, '').trim().slice(0, 14);
+  const naam = zonderCijfers(String(f.naam || '').replace(/[<>&\x00-\x1f]/g, '').slice(0, 14));
   return { k: f.k, naam: naam || 'maatje', t: Math.min(t, Date.now() + 86400000),
     weg: f.weg === true, host: f.host === true, since: Math.max(0, Math.min(+f.since || 0, 4102444800000)) };
 }
@@ -1081,7 +1081,10 @@ function mpEmojiTrio(roomId) {
 }
 
 /* een naam met een cijfer kan een telefoonnummer dragen */
-function veiligeNaam(n) { return n && !/\p{Nd}/u.test(n) ? n : 'je maatje'; }
+function zonderCijfers(n) { return String(n || '').replace(/\p{N}/gu, '').replace(/\s+/g, ' ').trim(); }
+function veiligeNaam(n) { return zonderCijfers(n) || 'je maatje'; }
+/* wat de ander in zijn eerste groet noemde: de sleutel van een kaart of een teller, zodat twee kinderen die alleen in cijfers verschillen uit elkaar blijven */
+function rauweNaam() { return (MP && MP.peerName) || 'je maatje'; }
 function mpNaam() { return veiligeNaam(MP && MP.peerName); }
 
 /* ---------- een vriendenpotje bewaard: per apparaat, buiten het profiel ----------
@@ -1388,7 +1391,7 @@ function toonOudEinde(gameId) {
    aan beide kanten hetzelfde einde, dat voor niemand telt */
 function mpKamerWeg() {
   const inBeeld = samenInBeeld();
-  samenWeg = { naam: mpNaam(), fid: MP.viaFriend || null, gameId: MP.gameId };
+  samenWeg = { naam: rauweNaam(), fid: MP.viaFriend || null, gameId: MP.gameId };
   mpStop(true);
   if (inBeeld) { session.over = true; BD.mode = 'off'; toonKamerWeg(); } else thuisVerversen();
 }
@@ -1399,7 +1402,7 @@ function toonKamerWeg() {
   /* alleen het potje dat stopte; een nieuw potje dat intussen begon, blijft */
   vergeetSamen(w.gameId);
   const f = w.fid && P.friends[w.fid] && !P.friends[w.fid].weg ? w.fid : null;
-  const naam = escHtml(w.naam);
+  const naam = escHtml(veiligeNaam(w.naam));
   showModal('<div class="m-emoji">🔌</div><h2>Het potje met ' + naam + ' is gestopt</h2>' +
     '<p>De verbinding viel weg. Dit potje telt voor niemand mee.</p>' +
     '<div class="m-btns">' + (f ? '<button class="btn sun" id="kwNieuw">Nieuw potje met ' + naam + '</button>' : '') +
@@ -1599,7 +1602,7 @@ function mpMsg(m) {
          (<, >, &) plus stuurtekens, hier bij de grens. Accenten (José,
          Zoë) blijven. Zo is mpNaam() overal veilig te gebruiken. */
       /* de eerste groet met een naam beslist; een latere groet kan de naam niet meer veranderen */
-      if (!MP.peerName) MP.peerName = String(m.naam || '').replace(/[<>&\x00-\x1f]/g, '').trim().slice(0, 14);
+      if (!MP.peerName) MP.peerName = String(m.naam || '').replace(/[<>&\x00-\x1f]/g, '').slice(0, 14).trim();
       MP.peerOn = true;
       MP.peerWeg = false;
       /* elke groet zegt of de app vrienden worden als toestand kent, met het nummer van zijn sessie */
@@ -1828,11 +1831,11 @@ function mpBeginGame(S0) {
   if (!MP.viaFriend && kv && !kv.weg) MP.viaFriend = MP.kamer.fid;
   const bv = MP.bewezenFid && P.friends[MP.bewezenFid];
   if (!MP.viaFriend && bv && !bv.weg) MP.viaFriend = MP.bewezenFid;
-  vrTelNaar(MP.viaFriend || 'naam:' + mpNaam());
+  vrTelNaar(MP.viaFriend || 'naam:' + rauweNaam());
   MP.revMine = MP.revTheirs = false;
   Object.assign(MP, { S: S0 || newGame(), over: false, result: null, offer: null, shown: false, bekend: false, vriendWeet: false, herhaalGezegd: null });
   /* een nieuw potje met dezelfde vriend: de kaart van het gestopte potje mag weg, en dat potje zelf ook */
-  if (samenWeg && (samenWeg.fid ? samenWeg.fid === MP.viaFriend : samenWeg.naam === mpNaam())) { vergeetSamen(samenWeg.gameId); samenWeg = null; }
+  if (samenWeg && (samenWeg.fid ? samenWeg.fid === MP.viaFriend : samenWeg.naam === rauweNaam())) { vergeetSamen(samenWeg.gameId); samenWeg = null; }
   session = { kind: 'game', online: true, S: MP.S, level: 0, tips: 0,
     over: false, pending: null, myColor: MP.myColor };
   samenOpruimen();
@@ -2281,7 +2284,7 @@ function handlePlayString(rest) {
   const room = rest.slice(0, dot), seat = rest.slice(dot + 1);
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(room) || !/^[A-Za-z0-9_-]{8,64}$/.test(seat)) return false;
   showModal('<div class="m-emoji">🤝</div><h2>Meespelen?</h2>' + samenKapotZin() +
-    '<p>Je maatje wil een potje schaken. Een link kan ook van iemand komen die je niet kent. Speel alleen als jullie samen zijn of elkaar bellen.</p>' +
+    '<p>Iemand wil een potje met je schaken. Een link kan ook van een vreemde komen. Speel alleen als je zeker weet wie het is.</p>' +
     '<div class="m-btns"><button class="btn sun" id="mpJa">Ja, spelen! 🤝</button>' +
     '<button class="btn plain" id="mpNee">Nee</button></div>', () => {
       $('mpJa').addEventListener('click', () => {
@@ -5500,9 +5503,9 @@ function doeActie(a) {
    worden. */
 function vriendItems(alle) {
   const uit = [];
-  if (samenWeg) uit.push({ rule: 'R1', title: 'Je potje met ' + samenWeg.naam + ' is gestopt', button: 'Bekijk', volgorde: 0, soort: 'potje', fid: samenWeg.fid,
-    text: 'De verbinding viel weg. Dit potje telt voor niemand mee.', ook: 'je potje met ' + samenWeg.naam, action: { go: 'gestopt' },
-    rij: { titel: 'Je potje met ' + samenWeg.naam + ' is gestopt', plek: 'De verbinding viel weg.' } });
+  if (samenWeg) uit.push({ rule: 'R1', title: 'Je potje met ' + veiligeNaam(samenWeg.naam) + ' is gestopt', button: 'Bekijk', volgorde: 0, soort: 'potje', fid: samenWeg.fid,
+    text: 'De verbinding viel weg. Dit potje telt voor niemand mee.', ook: 'je potje met ' + veiligeNaam(samenWeg.naam), action: { go: 'gestopt' },
+    rij: { titel: 'Je potje met ' + veiligeNaam(samenWeg.naam) + ' is gestopt', plek: 'De verbinding viel weg.' } });
   const lijst = alle.slice();
   if (MP && MP.S && MP.gameId && !lijst.some(b => b.r.gameId === MP.gameId)) lijst.push({ r: { gameId: MP.gameId }, S: MP.S });
   for (const b of lijst) {
@@ -8766,7 +8769,7 @@ function endGame(st, stil) {
     }
     const doelVoor = goalDoneWeek(curWeek());
     const xp = telt ? vriendPotjeXP(session.oud ? (session.oud.tel || session.oud.fid || 'naam:' + session.oud.naam) :
-      (MP && (MP.telWie || MP.viaFriend)) || 'naam:' + mpNaam()) : 0;
+      (MP && (MP.telWie || MP.viaFriend)) || 'naam:' + rauweNaam()) : 0;
     if (xp) addXP(xp, 'Goed gespeeld!');
     if (telt) bumpWeek('online', 1);
     endGameOnline(st, drawTxt, nieuw, xp, eindTelRegel(xp, !doelVoor && goalDoneWeek(curWeek()), nieuw));

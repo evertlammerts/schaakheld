@@ -563,11 +563,15 @@ func (s *server) veegKamers(ctx context.Context, elke time.Duration) {
 // server komt. De app leest berichten van de server en van de ander in één
 // switch, dus de relay laat de soorten van de server niet door.
 func serverBericht(data []byte) bool {
-	var k struct {
-		T string `json:"t"`
-	}
-	if json.Unmarshal(data, &k) != nil {
+	// Zoals JSON.parse in de app: de exacte sleutel t, de laatste wint, en
+	// een andere sleutel of waarde verandert niets.
+	var velden map[string]json.RawMessage
+	if json.Unmarshal(data, &velden) != nil {
 		return false
 	}
-	return k.T == "stoel" || k.T == "welkom" || k.T == "peer"
+	var t string
+	if json.Unmarshal(velden["t"], &t) != nil {
+		return false
+	}
+	return t == "stoel" || t == "welkom" || t == "peer"
 }

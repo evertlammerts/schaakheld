@@ -88,6 +88,20 @@ async function orakelFlow6() {
 
   /* ================= wat een keer lezen kost, en wat er per verzoek gaat ================= */
 
+  await regel('[V10] een vriend die voor deze versie met cijfers in zijn naam bewaard is, heet Bel in de lijst, in het venster van wissen en in elke zin', async function (check) {
+    const o = opslagMetVrienden([{ fid: 'vriendbel01', naam: 'Bel 0612345', zetten: ['d2d4', 'd7d5'] }]);
+    const a = await kind(o);
+    check('de naam in het profiel is Bel (' + a.get('P.friends.vriendbel01.naam') + ')', a.get('P.friends.vriendbel01.naam') === 'Bel');
+    a.tik('tabVrienden');
+    await wacht();
+    const lijst = tekstVan(a, 'friendList');
+    check('de lijst met vrienden noemt Bel en toont geen cijfer (' + lijst + ')', /Bel/.test(lijst) && !/061/.test(lijst));
+    a.ev('confirmReset()');
+    check('het venster van wissen noemt Bel (' + a.scherm() + ')', /met Bel\b/.test(a.scherm()) && !/061/.test(a.scherm()));
+    a.ev('showToast(P.friends.vriendbel01.naam + " ziet het")');
+    check('een zin noemt Bel', /Bel ziet het/.test(toastTekst(a)));
+  });
+
   await regel('[6.2] een keer lezen zonder iets nieuws kost niets: met vijf potjes van 80 halve zetten wordt geen zet nagespeeld, niets bewaard en niets opnieuw getekend', async function (check) {
     zetDatum('2026-11-14T10:00:00');
     const vrienden = [];

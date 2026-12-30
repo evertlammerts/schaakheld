@@ -1922,7 +1922,7 @@ for (const [W, H] of KLEIN) {
       await page.evaluate(() => handlePlayString('zW_Mn7fF3mkK0q-UYDaVbw.G2brQ9_TwApaNNOCYGMTIw'));
       await page.waitForTimeout(500);
       const doos = await rect('#modalBox'), ja = await rect('#mpJa'), nee = await rect('#mpNee'), zin = await rect('#modalBox p');
-      check(n, 'het venster met de waarschuwing', !!zin && /kan ook van iemand komen die je niet kent/.test(await page.evaluate(() => document.getElementById('modalBox').textContent)));
+      check(n, 'het venster met de waarschuwing', !!zin && /Een link kan ook van een vreemde komen/.test(await page.evaluate(() => document.getElementById('modalBox').textContent)));
       check(n, 'de doos, Ja en Nee in beeld', binnen(doos, ${W}, ${H}) && binnen(ja, ${W}, ${H}) && binnen(nee, ${W}, ${H}));
       check(n, 'de zin past in de doos', !!zin && !!doos && zin.left >= doos.left - 0.5 && zin.right <= doos.right + 0.5 && zin.bottom <= doos.bottom + 0.5);
       check(n, 'niets in het venster scrolt', await page.evaluate(() => { const b = document.getElementById('modalBox'); return b.scrollHeight <= b.clientHeight + 1; }));` });

@@ -935,6 +935,10 @@ func TestRelayLaatServerBerichtenNietDoor(t *testing.T) {
 		`{"t":"peer","aan":false}`,
 		`{"t":"peer","aan":true,"naam":"x"}`,
 		` { "t" : "stoel" } `,
+		`{"t":0,"t":"stoel"}`,
+		`{"t":"stoel","T":"x"}`,
+		`{"t":"zet","t":"welkom"}`,
+		`{"t":"sto\u0065l"}`,
 	}
 	for _, m := range nep {
 		if err := host.Write(ctx, websocket.MessageText, []byte(m)); err != nil {
@@ -948,6 +952,7 @@ func TestRelayLaatServerBerichtenNietDoor(t *testing.T) {
 		`{"t":"stoelen"}`,
 		`{"t":["stoel"]}`,
 		`{"x":"stoel"}`,
+		`{"T":"stoel"}`,
 	}
 	for _, m := range echt {
 		if err := host.Write(ctx, websocket.MessageText, []byte(m)); err != nil {
