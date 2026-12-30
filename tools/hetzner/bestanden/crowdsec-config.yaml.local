@@ -3,4 +3,4 @@ db_config:
   flush:
     max_age: 7d
 common:
-  log_max_age: 15
+  log_media: stdout

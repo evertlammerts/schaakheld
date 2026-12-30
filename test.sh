@@ -120,6 +120,13 @@ fi
 
 # De hostsleutelcontrole van de Hetzner-kit.
 tools/hetzner/test-hostsleutel.sh || { echo "FAIL hostsleutel"; exit 1; }
+# De functies die oude logs van profielnummers ontdoen, op nepbestanden;
+# zonder nginx.
+sh test/nginx/maskeer.sh || { echo "FAIL maskeren"; exit 1; }
+
+# Het override-bestand van de bouncer: de sleutel van het pakket blijft.
+sh test/nginx/samenvoegen.sh || { echo "FAIL samenvoegen"; exit 1; }
+
 # De nginx-config van de kit in een wegwerp-nginx: draait alleen met nginx
 # en openssl op het pad (op de laptop ontbreekt nginx).
 if command -v nginx >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then

@@ -26,6 +26,7 @@ mkdir -p "$T/log" "$T/conf.d" "$T/schaak" "$T/tmp"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -keyout "$T/sleutel.pem" -out "$T/cert.pem" 2>/dev/null || { echo "FAIL nginx: openssl"; exit 1; }
 printf 'ssl_certificate %s;\nssl_certificate_key %s;\n' "$T/cert.pem" "$T/sleutel.pem" > "$T/schaak/cert.conf"
+# shellcheck disable=SC2016
 printf 'map $http_authorization $schaak_metrics_ok { default 0; }\n' > "$T/schaak/token.conf"
 
 # Alleen paden en poorten veranderen; de location-blokken, de limiet en de
@@ -58,26 +59,35 @@ sleep 1
 
 url() { echo "https://127.0.0.1:$HTTPS$1"; }
 
-# (a) een enkel verzoek staat gemaskeerd in het toegangslog
+# (a) een verzoek staat gemaskeerd in het toegangslog, zonder query, en ook
+# in de spellingen die nginx tot hetzelfde pad normaliseert
 curl -ks -o /dev/null "$(url '/v1/profile/abcdef0123456789/toegang?x=1')"
+curl -ks -o /dev/null "$(url '//v1/profile/abcdef0123456789/dubbel')"
+curl -ks -o /dev/null --path-as-is "$(url '/v1/./profile/abcdef0123456789/punt')"
+curl -ks -o /dev/null "$(url '/v1/%70rofile/abcdef0123456789/procent')"
+curl -ks -o /dev/null "$(url '/v1/room?x=1')"
 sleep 1
-grep -q ' /v1/profile/-/toegang?x=1 ' "$T/log/access.log" || faal "access.log heeft het gemaskeerde pad niet"
+for pad in toegang dubbel punt procent; do
+  grep -q "\"GET /v1/profile/-/$pad HTTP/" "$T/log/access.log" || faal "access.log heeft het gemaskeerde pad voor $pad niet"
+done
+grep -q '"GET /v1/room?x=1 HTTP/' "$T/log/access.log" || faal "een pad buiten /v1/profile/ is veranderd"
 grep -q 'abcdef' "$T/log/access.log" && faal "access.log bevat het profielnummer"
-grep -q '"GET /v1/profile/-/toegang?x=1 HTTP/' "$T/log/access.log" || faal "access.log is niet meer in de vorm van combined"
+grep -q 'x=1.*profile\|profile.*x=1' "$T/log/access.log" && faal "access.log bevat de query van een profielpad"
+
+# een vloed tegelijk: de 429's hangen zo niet af van hoe snel de machine is
+vloed() {
+  seq 80 | xargs -P 20 -I{} curl -ks -o /dev/null -w '%{http_code}\n' "$(url "$1")"
+}
 
 # (b) een vloed op een profielpad geeft 429, en error.log houdt het pad niet bij
-urls=()
-for i in $(seq 80); do urls+=("$(url /v1/profile/abc)"); done
-codes=$(curl -ks -w '\n%{http_code}\n' "${urls[@]}" | grep -E '^[0-9]{3}$')
+codes=$(vloed /v1/profile/abc)
 echo "$codes" | grep -q '^429$' || faal "de vloed op /v1/profile/ gaf geen 429"
 sleep 1
 grep -q 'profile/abc' "$T/log/error.log" && faal "error.log bevat een profielpad"
 
 # (c) dezelfde vloed op een ander pad logt de limiet nog wel
 voor=$(grep -c 'limiting requests' "$T/log/error.log")
-urls=()
-for i in $(seq 80); do urls+=("$(url /v1/room)"); done
-curl -ks "${urls[@]}" > /dev/null
+vloed /v1/room > /dev/null
 sleep 1
 na=$(grep -c 'limiting requests' "$T/log/error.log")
 [ "$na" -gt "$voor" ] || faal "de limiet logt niet meer op /v1/room"

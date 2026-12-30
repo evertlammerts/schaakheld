@@ -9,6 +9,7 @@
 | twee apparaten | `twee-apparaten.js`, `orakel-twee.js`, `orakel-twee-6.js`, `orakel-paar.js` | jsc, DOM-shim, gedeelde nep-server |
 | server | `server/*_test.go`, ook `orakel_test.go` en `potje_test.go` | go |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
+| nginx | `nginx/run.sh`, `nginx/maskeer.sh`, `nginx/samenvoegen.sh` | nginx en openssl, sh |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
 | ios | `ios/Tests/`, via `ios/test.sh` | Xcode, iOS-simulator |
 
@@ -195,6 +196,34 @@ een fout stoeltje met 1008 en de reden `onbekend`, een kapotte join met
 1008 `eerst joinen`, een overgenomen stoeltje met `{"t":"stoel"}` en dan
 1006. Zonder netwerk gaat een lijn nooit open en sluit hij met 1006 zonder
 reden; de app sluit zelf met 1005.
+
+## De nginx-suite
+
+`nginx/run.sh` start een wegwerp-nginx met de configbestanden van de kit
+(`tools/hetzner/bestanden/nginx.conf` en `nginx-schaak.conf`, met alleen
+paden en poorten veranderd, en een zelfondertekend certificaat) en een
+nepbackend die 204 geeft. Het controleert dat het toegangslog een
+profielnummer maskeert, ook in de spellingen `//v1/profile/x`,
+`/v1/./profile/x` en `/v1/%70rofile/x` en zonder query, dat een vloed
+verzoeken op `/v1/profile/` 429 geeft en geen regel in `error.log` zet, en
+dat dezelfde vloed op `/v1/room` de limiet nog wel logt. De vloed gaat
+tegelijk (`xargs -P`), zodat de 429's niet van de snelheid van de machine
+afhangen.
+
+`nginx/maskeer.sh` controleert de functies van
+`tools/hetzner/bestanden/maskeer-logs.sh` die oude logs, ook gecomprimeerde,
+van profielnummers ontdoen, op een map met nepbestanden. Dat draait overal.
+
+`nginx/samenvoegen.sh` controleert `samenvoegen` uit
+`tools/hetzner/bestanden/samenvoegen.sh`: het override-bestand van de bouncer
+houdt de `api_key` en zijn modus 0600, de regels van de kit staan er eenmaal
+in, een tweede keer verandert niets en een bestand met een ingesprongen regel
+blijft ongemoeid. Ook dat draait overal.
+
+`./test.sh` draait `nginx/run.sh` alleen met `nginx` en `openssl` op het
+pad, anders geeft het een WAARSCHUWING. nginx staat niet op de laptop; op de
+devbox, na een rsync van de werkmap naar een map daar (zonder `.git`):
+`nix shell nixpkgs#nginx nixpkgs#openssl -c bash test/nginx/run.sh`.
 
 ## Een layoutcontrole schrijven
 

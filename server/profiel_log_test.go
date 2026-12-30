@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-
 // De bestandsnaam van een profiel is zijn id, en dat id hoort met geen
 // adres in een log te staan.
 func TestProfielLezenFoutLogtGeenId(t *testing.T) {

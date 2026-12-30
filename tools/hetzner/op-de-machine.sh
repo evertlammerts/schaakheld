@@ -27,6 +27,11 @@ UNIT=/etc/systemd/system/schaakheld.service
 SOCKETS="schaakheld.socket schaakheld-metrics.socket"
 UNITS="$UNIT /etc/systemd/system/schaakheld.socket /etc/systemd/system/schaakheld-metrics.socket"
 NGINX_BESTANDEN="/etc/nginx/nginx.conf /etc/nginx/conf.d/schaak.conf /etc/nginx/schaak/token.conf /etc/nginx/schaak/cert.conf /etc/nginx/sites-enabled/default"
+LOG_BESTANDEN="/etc/crowdsec/config.yaml.local /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local /etc/systemd/journald.conf.d/schaak.conf"
+# shellcheck source=/dev/null
+. "$B/maskeer-logs.sh"
+# shellcheck source=/dev/null
+. "$B/samenvoegen.sh"
 
 # Een bestand dat niet te installeren is, stopt de uitrol: niets mag lijken te
 # zijn gelukt dat niet gelukt is.
@@ -210,10 +215,6 @@ fi
 
 zet "$B/node-exporter" /etc/default/prometheus-node-exporter 0644
 zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644
-zet "$B/crowdsec-config.yaml.local" /etc/crowdsec/config.yaml.local 0644
-zet "$B/crowdsec-firewall-bouncer.yaml.local" /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local 0644
-install -d -m 0755 /etc/systemd/journald.conf.d
-zet "$B/journald-schaak.conf" /etc/systemd/journald.conf.d/schaak.conf 0644
 install -d /etc/letsencrypt/renewal-hooks/deploy
 zet "$B/certbot-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/schaak-nginx 0755
 install -d -m 0755 /var/www/schaakheld-app
@@ -235,26 +236,83 @@ mislukt() { FOUTEN="$FOUTEN\n  $1"; }
 # faalt wordt aan het eind genoemd.
 systemctl enable prometheus-node-exporter || mislukt "enable prometheus-node-exporter"
 systemctl restart prometheus-node-exporter || mislukt "restart prometheus-node-exporter"
+
+# CrowdSec en zijn bouncer loggen naar de journal, waar journald de bewaartijd
+# begrenst; hun configs worden getest voor de herstart, en faalt een test,
+# dan staan de vorige bestanden terug.
+install -d -m 0755 /etc/systemd/journald.conf.d
+# shellcheck disable=SC2086
+bewaar $LOG_BESTANDEN
+zet "$B/crowdsec-config.yaml.local" /etc/crowdsec/config.yaml.local 0644
+zet "$B/journald-schaak.conf" /etc/systemd/journald.conf.d/schaak.conf 0644
+LOGS_OK=1
+# Het pakket schreef de sleutel van de bouncer in dit bestand: zet er alleen
+# de regels van de kit bij.
+if ! samenvoegen "$B/crowdsec-firewall-bouncer.yaml.local" /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local; then
+  LOGS_OK=0
+fi
+if ! uit=$(crowdsec -c /etc/crowdsec/config.yaml -t 2>&1); then
+  printf '%s\n' "$uit" >&2
+  LOGS_OK=0
+fi
+if ! uit=$(crowdsec-firewall-bouncer -c /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml -t 2>&1); then
+  printf '%s\n' "$uit" >&2
+  LOGS_OK=0
+fi
+if [ $LOGS_OK = 0 ]; then
+  # shellcheck disable=SC2086
+  herstel $LOG_BESTANDEN
+  mislukt "de config van crowdsec of van zijn bouncer is afgekeurd of niet samen te voegen; de vorige bestanden staan terug"
+fi
+
 systemctl restart systemd-journald || mislukt "restart systemd-journald"
 journalctl --vacuum-time=15d >/dev/null 2>&1 || mislukt "journalctl --vacuum-time=15d"
 
 # Een scenario dat een databestand noemt dat niet bestaat, geeft CrowdSec elk
-# uur duizenden fouten en doet niets; opnieuw installeren haalt het bestand.
-for sc in /etc/crowdsec/scenarios/*.yaml; do
-  [ -f "$sc" ] || continue
-  for d in $(sed -n 's/^[ -]*dest_file:[ ]*//p' "$sc" | tr -d "\"'"); do
-    if [ ! -e "/var/lib/crowdsec/data/$d" ]; then
-      naam=$(sed -n 's/^name:[ ]*//p' "$sc" | head -n 1 | tr -d "\"'")
-      cscli scenarios install "$naam" --force || mislukt "scenario $naam installeren"
-      break
-    fi
+# uur duizenden fouten en doet niets; de hub moet eerst vers zijn, anders haalt
+# het opnieuw installeren dezelfde oude versie.
+ontbrekend() {
+  for sc in /etc/crowdsec/scenarios/*.yaml; do
+    [ -f "$sc" ] || continue
+    sed -n 's/^[ -]*dest_file:[ ]*//p' "$sc" | tr -d "\"'" | while read -r d; do
+      [ -e "/var/lib/crowdsec/data/$d" ] || printf '%s %s\n' "$sc" "$d"
+    done
   done
-done
-CS_REGELS=$(wc -l < /var/log/crowdsec.log 2>/dev/null || echo 0)
+}
+if [ -n "$(ontbrekend)" ]; then
+  cscli hub update || mislukt "cscli hub update"
+  ontbrekend | while read -r sc _; do
+    naam=$(sed -n 's/^name:[ ]*//p' "$sc" | head -n 1 | tr -d "\"'")
+    cscli scenarios install "$naam" --force || echo "scenario $naam opnieuw installeren mislukt" >&2
+  done
+  ontbrekend | while read -r sc d; do
+    echo "scenario $sc: databestand $d ontbreekt na cscli hub update en opnieuw installeren" >&2
+  done
+  [ -z "$(ontbrekend)" ] || mislukt "een scenario van crowdsec mist een databestand"
+fi
+CS_START=$(date '+%Y-%m-%d %H:%M:%S')
 systemctl restart crowdsec || mislukt "restart crowdsec"
 systemctl restart crowdsec-firewall-bouncer || mislukt "restart crowdsec-firewall-bouncer"
+if [ $LOGS_OK = 1 ]; then
+  # Niets roteert die bestanden nog nu ze naar de journal loggen.
+  rm -f /var/log/crowdsec.log* /var/log/crowdsec_api.log* /var/log/crowdsec-firewall-bouncer.log* \
+    /var/log/crowdsec-[0-9]* /var/log/crowdsec_api-[0-9]* /var/log/crowdsec-firewall-bouncer-[0-9]*
+fi
 systemctl enable --now nginx || mislukt "enable nginx"
 systemctl reload nginx || mislukt "reload nginx"
+
+# Regels van voor het masker staan met profielnummer en adres in de logs: het
+# levende log gaat eenmaal weg als het er nog een heeft, en de geroteerde
+# logs, ook de gecomprimeerde, worden schoongemaakt.
+NGINX_LOGS=/var/log/nginx
+oud=0
+for l in access.log error.log; do
+  if [ -f "$NGINX_LOGS/$l" ] && heeft_profielpad "$NGINX_LOGS/$l"; then oud=1; fi
+done
+if [ $oud = 1 ]; then
+  logrotate -f /etc/logrotate.d/nginx || mislukt "logrotate -f van de logs van nginx"
+fi
+maskeer_logs "$NGINX_LOGS" || mislukt "profielnummers uit de geroteerde logs van nginx halen"
 systemctl enable --now logrotate.timer || mislukt "enable logrotate.timer"
 if rotatie=$(logrotate -d /etc/logrotate.conf 2>&1); then
   nginxlogs=$(printf '%s\n' "$rotatie" | grep 'rotating pattern:.*/var/log/nginx/' || true)
@@ -270,16 +328,19 @@ sshd -t && systemctl reload ssh || mislukt "sshd -t of reload ssh"
 cscli collections list -o raw | grep -q '^crowdsecurity/nginx,"\{0,1\}enabled' || mislukt "collectie crowdsecurity/nginx staat niet aan"
 cscli collections list -o raw | grep -q '^crowdsecurity/linux,"\{0,1\}enabled' || mislukt "collectie crowdsecurity/linux staat niet aan"
 cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -qx 'mode: nftables' || mislukt "de bouncer van crowdsec werkt niet met nftables"
-cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -qx 'log_max_age: 15' || mislukt "het log van de bouncer van crowdsec bewaart niet 15 dagen"
-systemd-analyze cat-config systemd/journald.conf | grep -qx 'MaxRetentionSec=15day' || mislukt "journald bewaart niet 15 dagen"
-if ! cscli config show --key Config.API.Server.DbConfig.Flush.MaxAge 2>/dev/null | grep -qx '7d'; then
-  grep -qx '    max_age: 7d' /etc/crowdsec/config.yaml.local || mislukt "crowdsec bewaart alerts niet 7 dagen"
+cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -q '^api_key:' || mislukt "de bouncer van crowdsec heeft geen api_key meer"
+# cscli kan de leeftijd van de alerts niet tonen (het geeft een pointer); die
+# waarde rust op de config-test van crowdsec, die een onbekende sleutel afkeurt.
+if [ $LOGS_OK = 1 ]; then
+  systemd-analyze cat-config systemd/journald.conf | grep -qx 'MaxRetentionSec=15day' || mislukt "journald bewaart niet 15 dagen"
+  systemd-analyze cat-config systemd/journald.conf | grep -qx 'MaxFileSec=1day' || mislukt "journald sluit geen bestand per dag"
+  cscli config show --key Config.Common.LogMedia 2>/dev/null | grep -qx 'stdout' || mislukt "crowdsec logt niet naar de journal"
+  sleep 5
+  for f in /var/log/crowdsec.log /var/log/crowdsec_api.log /var/log/crowdsec-firewall-bouncer.log; do
+    [ ! -e "$f" ] || mislukt "$f is teruggekomen"
+  done
 fi
-if ! cscli config show --key Config.Common.LogMaxAge 2>/dev/null | grep -qx '15'; then
-  grep -qx '  log_max_age: 15' /etc/crowdsec/config.yaml.local || mislukt "het log van crowdsec bewaart niet 15 dagen"
-fi
-sleep 5
-if tail -n +"$((CS_REGELS + 1))" /var/log/crowdsec.log 2>/dev/null | grep -q 'not found in expr library'; then
+if journalctl -u crowdsec --since "$CS_START" --no-pager 2>/dev/null | grep -q 'not found in expr library'; then
   mislukt "crowdsec logt na de herstart nog 'not found in expr library': een scenario mist een databestand"
 fi
 

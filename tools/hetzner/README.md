@@ -76,33 +76,53 @@ en de vingerafdruk uit de webconsole van Hetzner:
   toch elke dag, anders veroudert het bestand ervoor niet; `error.log` bevat
   ook adressen en verzoeken.
 - Geen log bevat een profielnummer naast een adres. Het toegangslog van nginx
-  schrijft `/v1/profile/<nummer>` als `/v1/profile/-` (een eigen
-  `log_format` in de vorm van combined, want de parser van CrowdSec eist die
-  vorm), en onder `/v1/profile/` schrijft `error.log` alleen `crit`: nginx zet
-  de verzoekregel naast het adres in de meldingen van de limiet en van de
-  upstream, en die vorm is niet te veranderen. De server logt het pad van een
-  profielbestand nooit (`zonderPad`). Een uitrol faalt als een verzoek om een
-  willekeurig nummer ongemaskeerd in de laatste vijftig regels van
-  `access.log` staat. `test/nginx/run.sh` bewijst beide logs en dat de limiet
-  elders blijft loggen, tegen een nginx op eigen poorten (devbox: `nix shell
-  nixpkgs#nginx nixpkgs#openssl -c bash test/nginx/run.sh`).
-- journald bewaart hooguit vijftien dagen (`MaxRetentionSec=15day` in
-  `/etc/systemd/journald.conf.d/schaak.conf`, met een `journalctl
-  --vacuum-time=15d` bij elke uitrol); de uitrol faalt als
-  `systemd-analyze cat-config` die waarde niet toont.
+  schrijft elk pad onder `/v1/profile/` (het genormaliseerde pad, dus ook
+  `//v1/profile/x` en `/v1/%70rofile/x`) als `/v1/profile/-` plus de rest van
+  het pad, zonder query, in een eigen `log_format` in de vorm van combined,
+  want de parser van CrowdSec eist die vorm. Onder `/v1/profile/` schrijft
+  `error.log` alleen `crit`: nginx zet de verzoekregel naast het adres in de
+  meldingen van de limiet en van de upstream, en die vorm is niet te
+  veranderen. De server logt het pad van een profielbestand nooit
+  (`zonderPad`). Een uitrol faalt als een verzoek om een willekeurig nummer
+  ongemaskeerd in de laatste vijftig regels van `access.log` staat. Regels van
+  voor het masker haalt de uitrol weg: staat er in het levende `access.log` of
+  `error.log` nog een profielpad, dan roteert `logrotate -f` ze eenmaal, en
+  `maskeer-logs.sh` maskeert de geroteerde toegangslogs en haalt de
+  profielregels uit de geroteerde `error.log`'s, ook de `.gz`'s, met behoud
+  van eigenaar, modus en tijd; een tweede uitrol verandert niets.
+  `test/nginx/run.sh` bewijst beide logs en dat de limiet elders blijft
+  loggen, tegen een nginx op eigen poorten (devbox: `nix shell
+  nixpkgs#nginx nixpkgs#openssl -c bash test/nginx/run.sh`);
+  `test/nginx/maskeer.sh` bewijst het schoonmaken van oude logs.
+- journald bewaart hooguit vijftien dagen: `MaxRetentionSec=15day` ruimt
+  alleen gesloten bestanden op, dus `MaxFileSec=1day` sluit er elke dag een
+  (`/etc/systemd/journald.conf.d/schaak.conf`, met een `journalctl
+  --vacuum-time=15d` bij elke uitrol). De uitrol faalt als
+  `systemd-analyze cat-config` een van beide waarden niet toont.
 - CrowdSec (de versie van Debian) leest de logs van nginx en de ssh-journal
-  en blokkeert via nftables. De kit zet `/etc/crowdsec/config.yaml.local`
-  (alerts hooguit 7 dagen in de database, `/var/log/crowdsec.log` hooguit 15
-  dagen, naast `use_wal: true` van Debian) en
-  `crowdsec-firewall-bouncer.yaml.local` (`mode: nftables` en een log van
-  hooguit 15 dagen); de uitrol faalt als die waarden na de herstart niet
-  gelden. Een scenario waarvan een databestand in `/var/lib/crowdsec/data/`
-  ontbreekt (zoals `http-path-traversal-probing` met `http_path_traversal.txt`)
-  logt duizenden fouten per uur en doet niets: de uitrol installeert zo'n
-  scenario opnieuw en faalt als CrowdSec na de herstart `not found in expr
-  library` logt. De ssh-regels van Debian 13 (`sshd-session`)
+  en blokkeert via nftables. De ssh-regels van Debian 13 (`sshd-session`)
   worden door de parser van deze versie herkend: een mislukte inlog gaf
-  geparste regels.
+  geparste regels. De kit zet `/etc/crowdsec/config.yaml.local` (alerts
+  hooguit 7 dagen in de database, naast `use_wal: true` van Debian, en
+  `log_media: stdout`) en `crowdsec-firewall-bouncer.yaml.local`
+  (`mode: nftables` en `log_mode: stdout`; dat bestand bevat ook de sleutel die
+  het pakket erin schreef, dus de uitrol voegt zijn regels erin samen en
+  vervangt het niet): CrowdSec en zijn bouncer loggen
+  naar de journal, waar journald de bewaartijd begrenst, en hun oude
+  logbestanden in `/var/log` worden na de omschakeling verwijderd omdat niets
+  ze meer roteert. Voor de herstart test de uitrol beide configs
+  (`crowdsec -t`, en `-t` van de bouncer); keurt een van de twee af, dan
+  staan de vorige bestanden terug en faalt de uitrol. Na de herstart faalt
+  hij als `cscli config show --key Config.Common.LogMedia` niet `stdout`
+  geeft of een oud logbestand terugkwam. `cscli` kan de leeftijd van de
+  alerts niet tonen, dus die waarde rust op de config-test, die een
+  onbekende sleutel afkeurt. Een scenario waarvan een databestand in
+  `/var/lib/crowdsec/data/` ontbreekt (zoals
+  `http-path-traversal-probing` met `http_path_traversal.txt`) logt
+  duizenden fouten per uur en doet niets: de uitrol doet `cscli hub update`,
+  installeert zo'n scenario opnieuw, faalt als het bestand dan nog ontbreekt
+  en faalt als de journal van CrowdSec na de herstart `not found in expr
+  library` bevat.
 - Automatische beveiligingsupdates, met een herstart om 04:00 als dat moet.
 - ssh alleen met sleutels, ook voor root (geen wachtwoord, geen
   toetsenbord-interactief). De firewall van Hetzner laat 22, 80, 443 en ping
