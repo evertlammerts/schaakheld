@@ -25,8 +25,11 @@ func TestProfielWissen(t *testing.T) {
 	if w := do(t, s, "POST", "/v1/profile/"+id+"/toegang", testSecret, toegangBody(toegang)); w.Code != 204 {
 		t.Fatalf("overzetten: status %d", w.Code)
 	}
-	if w := do(t, s, "PUT", "/v1/profile/"+ander, toegang+"-van-de-ander", []byte("blob")); w.Code != 204 {
-		t.Fatalf("een tweede profiel: status %d", w.Code)
+	// Elk profiel twee keer geschreven en dus bevestigd: alleen dan weigert een volle tabel een nieuw profiel.
+	for i := 0; i < 2; i++ {
+		if w := do(t, s, "PUT", "/v1/profile/"+ander, toegang+"-van-de-ander", []byte("blob")); w.Code != 204 {
+			t.Fatalf("een tweede profiel: status %d", w.Code)
+		}
 	}
 	staatNog := func(wat string) {
 		t.Helper()
@@ -67,8 +70,10 @@ func TestProfielWissen(t *testing.T) {
 		t.Errorf("na het wissen %d profielen, wil 1", s.accounts)
 	}
 	// de plek is vrij: het volle tabeltje (twee) neemt weer een nieuw profiel aan
-	if w := do(t, s, "PUT", "/v1/profile/c1b2c3d4e5f6a7b8", testSecret, []byte("nieuw")); w.Code != 204 {
-		t.Errorf("een nieuw profiel op de vrijgekomen plek: status %d, wil 204", w.Code)
+	for i := 0; i < 2; i++ {
+		if w := do(t, s, "PUT", "/v1/profile/c1b2c3d4e5f6a7b8", testSecret, []byte("nieuw")); w.Code != 204 {
+			t.Errorf("een nieuw profiel op de vrijgekomen plek: status %d, wil 204", w.Code)
+		}
 	}
 	if w := do(t, s, "PUT", "/v1/profile/d1b2c3d4e5f6a7b8", testSecret, []byte("nieuw")); w.Code != 404 {
 		t.Errorf("een derde profiel in een tabel van twee: status %d, wil 404", w.Code)
