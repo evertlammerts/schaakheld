@@ -1,0 +1,85 @@
+#!/bin/bash
+# Draait de nginx-config van de kit (tools/hetzner/bestanden) in een wegwerp-
+# nginx op eigen poorten en kijkt wat er in access.log en error.log komt:
+# een profielnummer mag in geen van beide staan, en de limiet blijft loggen.
+# nginx staat niet op de laptop; op de devbox:
+#   nix shell nixpkgs#nginx nixpkgs#openssl -c bash test/nginx/run.sh
+set -u
+HIER=$(cd "$(dirname "$0")" && pwd)
+KIT="$HIER/../../tools/hetzner/bestanden"
+T=$(mktemp -d)
+BASIS=$((20000 + $$ % 20000))
+HTTP=$BASIS
+HTTPS=$((BASIS + 1))
+ACHTER=$((BASIS + 2))
+FOUTEN=0
+
+stop() {
+  [ -f "$T/nginx.pid" ] && kill "$(cat "$T/nginx.pid")" 2>/dev/null
+  rm -rf "$T"
+}
+trap stop EXIT
+
+faal() { echo "FAIL nginx: $1"; FOUTEN=$((FOUTEN + 1)); }
+
+mkdir -p "$T/log" "$T/conf.d" "$T/schaak" "$T/tmp"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+  -keyout "$T/sleutel.pem" -out "$T/cert.pem" 2>/dev/null || { echo "FAIL nginx: openssl"; exit 1; }
+printf 'ssl_certificate %s;\nssl_certificate_key %s;\n' "$T/cert.pem" "$T/sleutel.pem" > "$T/schaak/cert.conf"
+printf 'map $http_authorization $schaak_metrics_ok { default 0; }\n' > "$T/schaak/token.conf"
+
+# Alleen paden en poorten veranderen; de location-blokken, de limiet en de
+# logregels blijven zoals de kit ze zet.
+sed \
+  -e '/^user /d' \
+  -e "s@^pid .*@pid $T/nginx.pid;@" \
+  -e '/modules-enabled/d' \
+  -e '/worker_rlimit_nofile/d' \
+  -e '/mime.types/d' \
+  -e '/sites-enabled/d' \
+  -e "s@/var/log/nginx/@$T/log/@g" \
+  -e "s@/etc/nginx/conf.d/@$T/conf.d/@" \
+  -e "s@^http {@http {\n\tclient_body_temp_path $T/tmp/body;\n\tproxy_temp_path $T/tmp/proxy;\n\tfastcgi_temp_path $T/tmp/fcgi;\n\tuwsgi_temp_path $T/tmp/uwsgi;\n\tscgi_temp_path $T/tmp/scgi;@" \
+  "$KIT/nginx.conf" > "$T/nginx.conf"
+sed \
+  -e "s@listen 80 default_server;@listen 127.0.0.1:$HTTP default_server;@" \
+  -e "s@listen 443 ssl@listen 127.0.0.1:$HTTPS ssl@" \
+  -e "s@/var/log/nginx/@$T/log/@g" \
+  -e "s@/etc/nginx/schaak/@$T/schaak/@g" \
+  -e "s@127.0.0.1:8484@127.0.0.1:$ACHTER@g" \
+  -e "s@127.0.0.1:9484@127.0.0.1:$ACHTER@g" \
+  -e "s@127.0.0.1:9100@127.0.0.1:$ACHTER@g" \
+  "$KIT/nginx-schaak.conf" > "$T/conf.d/schaak.conf"
+printf 'server { listen 127.0.0.1:%s; return 204; }\n' "$ACHTER" > "$T/conf.d/achter.conf"
+
+nginx -p "$T" -c "$T/nginx.conf" -e "$T/log/error.log" -t >"$T/t.log" 2>&1 || { cat "$T/t.log"; echo "FAIL nginx: de config van de kit start niet"; exit 1; }
+nginx -p "$T" -c "$T/nginx.conf" -e "$T/log/error.log" || { echo "FAIL nginx: start"; exit 1; }
+sleep 1
+
+url() { echo "https://127.0.0.1:$HTTPS$1"; }
+
+# (a) een enkel verzoek staat gemaskeerd in het toegangslog
+curl -ks -o /dev/null "$(url '/v1/profile/abcdef0123456789/toegang?x=1')"
+sleep 1
+grep -q ' /v1/profile/-/toegang?x=1 ' "$T/log/access.log" || faal "access.log heeft het gemaskeerde pad niet"
+grep -q 'abcdef' "$T/log/access.log" && faal "access.log bevat het profielnummer"
+grep -q '"GET /v1/profile/-/toegang?x=1 HTTP/' "$T/log/access.log" || faal "access.log is niet meer in de vorm van combined"
+
+# (b) een vloed op een profielpad geeft 429, en error.log houdt het pad niet bij
+urls=()
+for i in $(seq 80); do urls+=("$(url /v1/profile/abc)"); done
+codes=$(curl -ks -w '\n%{http_code}\n' "${urls[@]}" | grep -E '^[0-9]{3}$')
+echo "$codes" | grep -q '^429$' || faal "de vloed op /v1/profile/ gaf geen 429"
+sleep 1
+grep -q 'profile/abc' "$T/log/error.log" && faal "error.log bevat een profielpad"
+
+# (c) dezelfde vloed op een ander pad logt de limiet nog wel
+voor=$(grep -c 'limiting requests' "$T/log/error.log")
+urls=()
+for i in $(seq 80); do urls+=("$(url /v1/room)"); done
+curl -ks "${urls[@]}" > /dev/null
+sleep 1
+na=$(grep -c 'limiting requests' "$T/log/error.log")
+[ "$na" -gt "$voor" ] || faal "de limiet logt niet meer op /v1/room"
+
+if [ "$FOUTEN" -eq 0 ]; then echo "nginx-tests ok"; else exit 1; fi

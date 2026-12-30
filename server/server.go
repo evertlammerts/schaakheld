@@ -556,7 +556,7 @@ func (s *server) handleProfileGet(w http.ResponseWriter, r *http.Request) {
 	}
 	pf, exists, err := s.loadStored(id)
 	if err != nil {
-		log.Printf("profiel lezen: %v", err)
+		log.Printf("profiel lezen: %v", zonderPad(err))
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
@@ -608,7 +608,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	}
 	pf, exists, err := s.loadStored(id)
 	if err != nil {
-		log.Printf("profiel lezen: %v", err)
+		log.Printf("profiel lezen: %v", zonderPad(err))
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
@@ -641,7 +641,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 		Updated:    s.cfg.now().Unix(),
 	}
 	if err := s.writeFileAtomic(s.profilePath(id), out); err != nil {
-		log.Printf("profiel schrijven: %v", err)
+		log.Printf("profiel schrijven: %v", zonderPad(err))
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
@@ -685,7 +685,7 @@ func (s *server) handleToegang(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	pf, exists, err := s.loadStored(id)
 	if err != nil {
-		log.Printf("profiel lezen: %v", err)
+		log.Printf("profiel lezen: %v", zonderPad(err))
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}
@@ -698,7 +698,7 @@ func (s *server) handleToegang(w http.ResponseWriter, r *http.Request) {
 	pf.SecretHash = hex.EncodeToString(sum[:])
 	pf.Updated = s.cfg.now().Unix()
 	if err := s.writeFileAtomic(s.profilePath(id), pf); err != nil {
-		log.Printf("profiel schrijven: %v", err)
+		log.Printf("profiel schrijven: %v", zonderPad(err))
 		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
 		return
 	}

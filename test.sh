@@ -120,6 +120,13 @@ fi
 
 # De hostsleutelcontrole van de Hetzner-kit.
 tools/hetzner/test-hostsleutel.sh || { echo "FAIL hostsleutel"; exit 1; }
+# De nginx-config van de kit in een wegwerp-nginx: draait alleen met nginx
+# en openssl op het pad (op de laptop ontbreekt nginx).
+if command -v nginx >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then
+  bash test/nginx/run.sh || { echo "FAIL nginx"; exit 1; }
+else
+  echo "WAARSCHUWING: nginx ontbreekt, nginx-tests overgeslagen (devbox: nix shell nixpkgs#nginx nixpkgs#openssl -c bash test/nginx/run.sh)"
+fi
 
 # De iOS-app (ios/): de echte app in een simulator. Alleen zonder Xcode
 # overgeslagen; met een Xcode waarvan de simulator niet werkt, faalt dit.

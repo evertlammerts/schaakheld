@@ -210,6 +210,10 @@ fi
 
 zet "$B/node-exporter" /etc/default/prometheus-node-exporter 0644
 zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644
+zet "$B/crowdsec-config.yaml.local" /etc/crowdsec/config.yaml.local 0644
+zet "$B/crowdsec-firewall-bouncer.yaml.local" /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local 0644
+install -d -m 0755 /etc/systemd/journald.conf.d
+zet "$B/journald-schaak.conf" /etc/systemd/journald.conf.d/schaak.conf 0644
 install -d /etc/letsencrypt/renewal-hooks/deploy
 zet "$B/certbot-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/schaak-nginx 0755
 install -d -m 0755 /var/www/schaakheld-app
@@ -231,6 +235,22 @@ mislukt() { FOUTEN="$FOUTEN\n  $1"; }
 # faalt wordt aan het eind genoemd.
 systemctl enable prometheus-node-exporter || mislukt "enable prometheus-node-exporter"
 systemctl restart prometheus-node-exporter || mislukt "restart prometheus-node-exporter"
+systemctl restart systemd-journald || mislukt "restart systemd-journald"
+journalctl --vacuum-time=15d >/dev/null 2>&1 || mislukt "journalctl --vacuum-time=15d"
+
+# Een scenario dat een databestand noemt dat niet bestaat, geeft CrowdSec elk
+# uur duizenden fouten en doet niets; opnieuw installeren haalt het bestand.
+for sc in /etc/crowdsec/scenarios/*.yaml; do
+  [ -f "$sc" ] || continue
+  for d in $(sed -n 's/^[ -]*dest_file:[ ]*//p' "$sc" | tr -d "\"'"); do
+    if [ ! -e "/var/lib/crowdsec/data/$d" ]; then
+      naam=$(sed -n 's/^name:[ ]*//p' "$sc" | head -n 1 | tr -d "\"'")
+      cscli scenarios install "$naam" --force || mislukt "scenario $naam installeren"
+      break
+    fi
+  done
+done
+CS_REGELS=$(wc -l < /var/log/crowdsec.log 2>/dev/null || echo 0)
 systemctl restart crowdsec || mislukt "restart crowdsec"
 systemctl restart crowdsec-firewall-bouncer || mislukt "restart crowdsec-firewall-bouncer"
 systemctl enable --now nginx || mislukt "enable nginx"
@@ -250,6 +270,29 @@ sshd -t && systemctl reload ssh || mislukt "sshd -t of reload ssh"
 cscli collections list -o raw | grep -q '^crowdsecurity/nginx,"\{0,1\}enabled' || mislukt "collectie crowdsecurity/nginx staat niet aan"
 cscli collections list -o raw | grep -q '^crowdsecurity/linux,"\{0,1\}enabled' || mislukt "collectie crowdsecurity/linux staat niet aan"
 cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -qx 'mode: nftables' || mislukt "de bouncer van crowdsec werkt niet met nftables"
+cat /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml* | grep -qx 'log_max_age: 15' || mislukt "het log van de bouncer van crowdsec bewaart niet 15 dagen"
+systemd-analyze cat-config systemd/journald.conf | grep -qx 'MaxRetentionSec=15day' || mislukt "journald bewaart niet 15 dagen"
+if ! cscli config show --key Config.API.Server.DbConfig.Flush.MaxAge 2>/dev/null | grep -qx '7d'; then
+  grep -qx '    max_age: 7d' /etc/crowdsec/config.yaml.local || mislukt "crowdsec bewaart alerts niet 7 dagen"
+fi
+if ! cscli config show --key Config.Common.LogMaxAge 2>/dev/null | grep -qx '15'; then
+  grep -qx '  log_max_age: 15' /etc/crowdsec/config.yaml.local || mislukt "het log van crowdsec bewaart niet 15 dagen"
+fi
+sleep 5
+if tail -n +"$((CS_REGELS + 1))" /var/log/crowdsec.log 2>/dev/null | grep -q 'not found in expr library'; then
+  mislukt "crowdsec logt na de herstart nog 'not found in expr library': een scenario mist een databestand"
+fi
+
+# Het profielnummer mag niet in het toegangslog: een verzoek om een willekeurig
+# nummer moet er gemaskeerd in staan. Het default_server-blok antwoordt op elke Host.
+nummer=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
+curl -s -o /dev/null -k -H 'Host: _' "https://127.0.0.1/v1/profile/$nummer" || true
+sleep 1
+if tail -n 50 /var/log/nginx/access.log | grep -q "$nummer"; then
+  mislukt "het toegangslog van nginx bevat een profielnummer"
+elif ! tail -n 50 /var/log/nginx/access.log | grep -q '/v1/profile/-'; then
+  mislukt "het toegangslog van nginx heeft het gemaskeerde profielpad niet"
+fi
 
 # Een dienst die even moet opstarten krijgt een paar seconden.
 for dienst in schaakheld.socket schaakheld-metrics.socket schaakheld nginx logrotate.timer prometheus-node-exporter crowdsec crowdsec-firewall-bouncer ssh; do

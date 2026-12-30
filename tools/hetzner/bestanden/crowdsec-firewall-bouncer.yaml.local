@@ -1,0 +1,2 @@
+mode: nftables
+log_max_age: 15

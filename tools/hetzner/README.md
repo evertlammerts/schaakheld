@@ -75,8 +75,32 @@ en de vingerafdruk uit de webconsole van Hetzner:
   `ifempty` in plaats van `notifempty`. Een log dat leeg blijft, roteert zo
   toch elke dag, anders veroudert het bestand ervoor niet; `error.log` bevat
   ook adressen en verzoeken.
+- Geen log bevat een profielnummer naast een adres. Het toegangslog van nginx
+  schrijft `/v1/profile/<nummer>` als `/v1/profile/-` (een eigen
+  `log_format` in de vorm van combined, want de parser van CrowdSec eist die
+  vorm), en onder `/v1/profile/` schrijft `error.log` alleen `crit`: nginx zet
+  de verzoekregel naast het adres in de meldingen van de limiet en van de
+  upstream, en die vorm is niet te veranderen. De server logt het pad van een
+  profielbestand nooit (`zonderPad`). Een uitrol faalt als een verzoek om een
+  willekeurig nummer ongemaskeerd in de laatste vijftig regels van
+  `access.log` staat. `test/nginx/run.sh` bewijst beide logs en dat de limiet
+  elders blijft loggen, tegen een nginx op eigen poorten (devbox: `nix shell
+  nixpkgs#nginx nixpkgs#openssl -c bash test/nginx/run.sh`).
+- journald bewaart hooguit vijftien dagen (`MaxRetentionSec=15day` in
+  `/etc/systemd/journald.conf.d/schaak.conf`, met een `journalctl
+  --vacuum-time=15d` bij elke uitrol); de uitrol faalt als
+  `systemd-analyze cat-config` die waarde niet toont.
 - CrowdSec (de versie van Debian) leest de logs van nginx en de ssh-journal
-  en blokkeert via nftables. De ssh-regels van Debian 13 (`sshd-session`)
+  en blokkeert via nftables. De kit zet `/etc/crowdsec/config.yaml.local`
+  (alerts hooguit 7 dagen in de database, `/var/log/crowdsec.log` hooguit 15
+  dagen, naast `use_wal: true` van Debian) en
+  `crowdsec-firewall-bouncer.yaml.local` (`mode: nftables` en een log van
+  hooguit 15 dagen); de uitrol faalt als die waarden na de herstart niet
+  gelden. Een scenario waarvan een databestand in `/var/lib/crowdsec/data/`
+  ontbreekt (zoals `http-path-traversal-probing` met `http_path_traversal.txt`)
+  logt duizenden fouten per uur en doet niets: de uitrol installeert zo'n
+  scenario opnieuw en faalt als CrowdSec na de herstart `not found in expr
+  library` logt. De ssh-regels van Debian 13 (`sshd-session`)
   worden door de parser van deze versie herkend: een mislukte inlog gaf
   geparste regels.
 - Automatische beveiligingsupdates, met een herstart om 04:00 als dat moet.
