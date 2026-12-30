@@ -192,6 +192,7 @@ func newServer(cfg config) (*server, error) {
 	mux.HandleFunc("POST /v1/link/redeem", s.handleRedeem)
 	mux.HandleFunc("GET /v1/profile/{id}", s.handleProfileGet)
 	mux.HandleFunc("PUT /v1/profile/{id}", s.handleProfilePut)
+	mux.HandleFunc("POST /v1/profile/{id}/toegang", s.handleToegang)
 	mux.HandleFunc("POST /v1/room", s.handleRoomCreate)
 	mux.HandleFunc("POST /v1/pair", s.handlePair)
 	mux.HandleFunc("GET /v1/room/ws", s.handleRoomWS)
@@ -549,6 +550,57 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	}
 	if !exists && !verlopen {
 		s.accounts++
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleToegang zet een andere sleutel op een profiel: wie de sleutel van nu
+// toont, krijgt de nieuwe ervoor in de plaats. Zo kan een apparaat dat met
+// het geheim van het account zelf binnenkwam, overstappen op een sleutel
+// waar de server dat geheim niet uit leert.
+func (s *server) handleToegang(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	hash, ok := bearerHash(r)
+	if !ok || !idRe.MatchString(id) {
+		notFound(w)
+		return
+	}
+	var in struct {
+		Toegang string `json:"toegang"`
+	}
+	if !readJSONStrict(w, r, 1024, &in) {
+		return
+	}
+	nieuw := strings.TrimSpace(in.Toegang)
+	if len(nieuw) < 16 || len(nieuw) > 128 {
+		notFound(w)
+		return
+	}
+	if !s.acquire(w, s.putC) {
+		return
+	}
+	defer func() { <-s.putC }()
+	time.Sleep(s.cfg.redeemDelay)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pf, exists, err := s.loadStored(id)
+	if err != nil {
+		log.Printf("profiel lezen: %v", err)
+		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
+		return
+	}
+	exists = exists && profielLeeft(pf, s.cfg.now())
+	if !secretOK(pf, exists, hash) {
+		notFound(w)
+		return
+	}
+	sum := sha256.Sum256([]byte(nieuw))
+	pf.SecretHash = hex.EncodeToString(sum[:])
+	pf.Updated = s.cfg.now().Unix()
+	if err := s.writeFileAtomic(s.profilePath(id), pf); err != nil {
+		log.Printf("profiel schrijven: %v", err)
+		http.Error(w, "opslag mislukt", http.StatusInternalServerError)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
