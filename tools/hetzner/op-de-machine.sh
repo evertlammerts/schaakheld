@@ -144,8 +144,11 @@ systemctl daemon-reload
 systemctl enable $SOCKETS schaakheld
 # Zonder actieve sockets draait nog de server die 8484 en 9484 zelf
 # vasthoudt; met sockets blijven ze over de herstart open.
+# Een socket die actief was toen zijn unit verdween, blijft actief zonder
+# poort, en start doet daar niets mee.
 if [ $SOCKETS_WAREN_AAN = 0 ]; then
-  systemctl stop schaakheld || true
+  # shellcheck disable=SC2086
+  systemctl stop schaakheld $SOCKETS || true
 fi
 # shellcheck disable=SC2086
 systemctl start $SOCKETS || true
@@ -155,7 +158,9 @@ if ! antwoordt; then
   journalctl -u schaakheld -u schaakheld.socket -u schaakheld-metrics.socket -n 20 --no-pager >&2 || true
   if [ $SOCKETS_WAREN_AAN = 0 ]; then
     # shellcheck disable=SC2086
-    systemctl disable --now $SOCKETS || true
+    systemctl stop schaakheld $SOCKETS || true
+    # shellcheck disable=SC2086
+    systemctl disable $SOCKETS || true
   fi
   # Verkeer op de sockets start een falende service telkens opnieuw, tot
   # systemd elke start weigert.
@@ -168,6 +173,13 @@ if ! antwoordt; then
     mv -f "$BIN.nieuw" "$BIN"
   fi
   systemctl daemon-reload
+  # Een verbinding die nog in een socket wacht, start de service tussen de
+  # stops door, en die trekt via Requires= de andere socket weer op. Zonder
+  # zijn unit start niets hem nog.
+  if [ $SOCKETS_WAREN_AAN = 0 ]; then
+    # shellcheck disable=SC2086
+    systemctl stop $SOCKETS || true
+  fi
   systemctl restart schaakheld || true
   if antwoordt; then
     echo "de vorige server staat terug" >&2

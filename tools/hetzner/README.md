@@ -215,9 +215,11 @@ bron aan.
 De server van een commit van voor de sockets luistert zelf op 8484 en 9484,
 en zijn `op-de-machine.sh` kent de sockets niet: zolang ze open zijn, start
 hij niet. Zet ze daarom eerst uit en haal ze weg (dat stopt ook de service),
-en rol dan uit met die commit uitgecheckt:
+en rol dan uit met die commit uitgecheckt. De laatste stop is nodig: een
+verbinding die nog wacht, kan de service tussen de stops door starten, en die
+zet een socket weer aan die dan zonder unit actief blijft.
 
-    tools/hetzner/ssh.sh 'systemctl disable --now schaakheld.socket schaakheld-metrics.socket && rm /etc/systemd/system/schaakheld.socket /etc/systemd/system/schaakheld-metrics.socket && systemctl daemon-reload'
+    tools/hetzner/ssh.sh 'systemctl disable --now schaakheld.socket schaakheld-metrics.socket && rm /etc/systemd/system/schaakheld.socket /etc/systemd/system/schaakheld-metrics.socket && systemctl daemon-reload && systemctl stop schaakheld.socket schaakheld-metrics.socket'
     tools/hetzner/uitrol.sh
 
 Tussen die twee stappen is de server uit, en de vier tabellen in het geheugen

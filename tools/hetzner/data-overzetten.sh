@@ -65,7 +65,12 @@ chown -R schaakheld:schaakheld "$D.nieuw"
 
 # Zolang de sockets open zijn, start elk verzoek de service weer, ook midden
 # in het verwisselen; de start van de service zet ze weer open.
-stop_alles() { systemctl stop schaakheld.socket schaakheld-metrics.socket schaakheld; }
+# Een verbinding die nog in een socket wacht, start de service tussen de
+# stops door, en die trekt via Requires= de andere socket weer op.
+stop_alles() {
+  systemctl stop schaakheld schaakheld.socket schaakheld-metrics.socket
+  ! systemctl is-active --quiet schaakheld schaakheld.socket schaakheld-metrics.socket
+}
 
 terug() {
   trap - EXIT
