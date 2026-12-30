@@ -196,6 +196,8 @@ func (s *server) handleBusPost(w http.ResponseWriter, r *http.Request) {
 	if vol || adresVol {
 		if vol {
 			s.m.vol.plus("buses")
+		} else {
+			s.m.quota.plus("buses")
 		}
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
@@ -266,6 +268,7 @@ func (s *server) handlePotjePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !bestaat && !s.adressen.past(quotaPotjes, adres, now) {
+		s.m.quota.plus("potjes")
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}

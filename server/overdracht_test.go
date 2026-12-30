@@ -1182,7 +1182,7 @@ func TestCapacityIsTheSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 		capaciteit(t, s, map[string]float64{"rooms": 1024, "websockets": 2048, "pending": 1024, "buses": 8192,
-			"potjes": 4096, "accounts": 2048, "links": 8192})
+			"potjes": 16384, "accounts": 2048, "links": 8192})
 	})
 	t.Run("de instellingen", func(t *testing.T) {
 		s, _ := newTestServer(t, func(c *config) {

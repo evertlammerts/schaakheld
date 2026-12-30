@@ -144,6 +144,7 @@ func wachtOp(t *testing.T, s *server, sleutel string, waarde float64) meting {
 var (
 	meetTabellen = []string{"accounts", "buses", "links", "pending", "potjes", "rooms", "websockets"}
 	meetVol      = []string{"accounts", "buses", "links", "potjes", "rooms", "websockets"}
+	meetQuota    = []string{"accounts", "buses", "halves", "links", "potjes", "rooms", "websockets"}
 	meetWeg      = []string{"pending", "potjes", "rooms"}
 	meetWachtrij = []string{"bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"}
 )
@@ -249,6 +250,12 @@ func TestMetricsVerseServer(t *testing.T) {
 	}
 	for _, tb := range meetVol {
 		m.wil(t, meetSleutel("schaakheld_full_total", "table", tb), 0)
+	}
+	if n := len(m.familie("schaakheld_quota_refused_total")); n != len(meetQuota) {
+		t.Errorf("quota_refused heeft %d labelsets, wil %d", n, len(meetQuota))
+	}
+	for _, k := range meetQuota {
+		m.wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", k), 0)
 	}
 	if n := len(m.familie("schaakheld_evictions_total")); n != len(meetWeg) {
 		t.Errorf("evictions heeft %d labelsets, wil %d", n, len(meetWeg))
@@ -874,7 +881,7 @@ func TestMetricsFamiliesPreciesEnGetypeerd(t *testing.T) {
 		"schaakheld_build_info": "gauge", "process_start_time_seconds": "gauge", "go_goroutines": "gauge",
 		"go_memstats_heap_alloc_bytes": "gauge", "schaakheld_entries": "gauge", "schaakheld_capacity": "gauge",
 		"schaakheld_full_total": "counter", "schaakheld_evictions_total": "counter", "schaakheld_busy_total": "counter",
-		"schaakheld_requests_total": "counter", "schaakheld_origin_refused_total": "counter",
+		"schaakheld_quota_refused_total": "counter", "schaakheld_requests_total": "counter", "schaakheld_origin_refused_total": "counter",
 		"schaakheld_storage_errors_total": "counter",
 	}
 	if len(m.typen) != len(soorten) {

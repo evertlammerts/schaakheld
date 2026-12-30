@@ -43,6 +43,7 @@ type metrics struct {
 	rev, aangepast, goversie string
 	vol                      teller
 	plaats                   teller
+	quota                    teller
 	druk                     teller
 	opslag                   teller
 	origin                   atomic.Int64
@@ -60,6 +61,7 @@ func newMetrics() *metrics {
 		rev:   rev, aangepast: aangepast, goversie: goversie,
 		vol:       nieuweTeller("accounts", "buses", "links", "potjes", "rooms", "websockets"),
 		plaats:    nieuweTeller("pending", "potjes", "rooms"),
+		quota:     nieuweTeller("accounts", "buses", "halves", "links", "potjes", "rooms", "websockets"),
 		druk:      nieuweTeller("bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"),
 		opslag:    nieuweTeller("read", "write", "handover-read"),
 		verzoeken: map[[2]string]int64{},
@@ -230,6 +232,7 @@ func (s *server) verzamel() []familie {
 		return ms
 	}
 	voeg("schaakheld_full_total", "Verzoeken die een volle tabel weigerde.", "counter", uitTeller(m.vol, "table")...)
+	voeg("schaakheld_quota_refused_total", "Verzoeken die een adres over zijn grens weigerde, per soort.", "counter", uitTeller(m.quota, "kind")...)
 	voeg("schaakheld_evictions_total", "Entries weggegooid om plaats te maken.", "counter", uitTeller(m.plaats, "table")...)
 	voeg("schaakheld_busy_total", "Verzoeken die na het wachten op een plek 429 kregen.", "counter", uitTeller(m.druk, "queue")...)
 

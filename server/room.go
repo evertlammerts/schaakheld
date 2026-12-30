@@ -144,6 +144,7 @@ func (s *server) newRoomLocked(adres string) (*room, kamerWeigering) {
 	s.sweepRoomsLocked()
 	now := s.cfg.now()
 	if !s.adressen.past(quotaKamers, adres, now) {
+		s.m.quota.plus("rooms")
 		return nil, kamerAdresVol
 	}
 	if len(s.rooms) >= s.cfg.maxRooms && !s.evictRoomLocked() {
@@ -316,6 +317,12 @@ func (s *server) handlePair(w http.ResponseWriter, r *http.Request) {
 		// Een legitiem paar matcht binnen een pollcyclus en wordt anders
 		// gewoon opnieuw ingestuurd; een spuiter kan zo het koppelen niet
 		// vijf minuten platleggen.
+		if !s.adressen.past(quotaHalven, clientAdres(r), now) {
+			s.m.quota.plus("halves")
+			http.Error(w, "te druk", http.StatusTooManyRequests)
+			return
+		}
+		s.adressen.tel(quotaHalven, clientAdres(r), now)
 		if len(s.pending) >= s.cfg.maxPending {
 			s.evictOldestPendingLocked()
 		}
@@ -392,6 +399,7 @@ func (s *server) handleRoomWS(w http.ResponseWriter, r *http.Request) {
 
 	los, ok := s.adressen.verbind(clientAdres(r))
 	if !ok {
+		s.m.quota.plus("websockets")
 		http.Error(w, "te druk", http.StatusTooManyRequests)
 		return
 	}

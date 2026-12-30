@@ -67,6 +67,7 @@ func TestQuotaVreemdeHeaderTeltNiet(t *testing.T) {
 
 type quotaSoortTest struct {
 	naam    string
+	kind    string // het label van schaakheld_quota_refused_total
 	stel    func(*config, int)
 	maak    func(s *server, ip, naam string, i int) int
 	weiger  int
@@ -76,25 +77,30 @@ type quotaSoortTest struct {
 func idVan(naam string, i int) string { return fmt.Sprintf("%s%04d", naam, i) }
 
 var quotaSoorten = []quotaSoortTest{
-	{"kamers", func(c *config, n int) { c.perAdres.Kamers = n },
+	{"halve speelcodes", "halves", func(c *config, n int) { c.perAdres.Halven = n },
+		func(s *server, ip, naam string, i int) int {
+			return doVan(s, "POST", "/v1/pair", ip, "", jsonBodyZonderT(map[string]string{
+				"mine": "mijn-" + idVan(naam, i) + "-xxxx", "theirs": "hun-" + idVan(naam, i) + "-yyyyy"})).Code
+		}, 429, 5 * time.Minute},
+	{"kamers", "rooms", func(c *config, n int) { c.perAdres.Kamers = n },
 		func(s *server, ip, naam string, i int) int { return doVan(s, "POST", "/v1/room", ip, "", nil).Code },
 		429, time.Hour},
-	{"bussen", func(c *config, n int) { c.perAdres.Bussen = n },
+	{"bussen", "buses", func(c *config, n int) { c.perAdres.Bussen = n },
 		func(s *server, ip, naam string, i int) int {
 			b := "bewijs-" + idVan(naam, i) + "-0123456789abcdef"
 			return doVan(s, "POST", "/v1/bus", ip, "", jsonBodyZonderT(map[string]string{"bus": busID(b), "bewijs": b, "blob": "x"})).Code
 		}, 429, busTTL},
-	{"potjes", func(c *config, n int) { c.perAdres.Potjes = n },
+	{"potjes", "potjes", func(c *config, n int) { c.perAdres.Potjes = n },
 		func(s *server, ip, naam string, i int) int {
 			b, id := potjeBus(idVan(naam, i))
 			return doVan(s, "POST", "/v1/potje", ip, "", jsonBodyZonderT(map[string]any{"bus": id, "bewijs": b, "blob": "x", "als": ""})).Code
 		}, 429, 24 * time.Hour},
-	{"koppelcodes", func(c *config, n int) { c.perAdres.Koppelcodes = n },
+	{"koppelcodes", "links", func(c *config, n int) { c.perAdres.Koppelcodes = n },
 		func(s *server, ip, naam string, i int) int {
 			return doVan(s, "POST", "/v1/link", ip, "", jsonBodyZonderT(map[string]string{"code": "code-" + idVan(naam, i), "payload": "x"})).Code
 		}, 429, linkTTL},
 	// een geweigerd profiel ziet er hetzelfde uit als een volle tabel en als een fout geheim: 404
-	{"profielen", func(c *config, n int) { c.perAdres.Profielen = n },
+	{"profielen", "accounts", func(c *config, n int) { c.perAdres.Profielen = n },
 		func(s *server, ip, naam string, i int) int {
 			return doVan(s, "PUT", "/v1/profile/"+idVan("profiel"+naam, i), ip, testSecret, []byte("blob")).Code
 		}, 404, 24 * time.Hour},
@@ -117,6 +123,7 @@ func TestQuotaPerSoort(t *testing.T) {
 			if code := k.maak(s, "203.0.113.1", "a", 3); code != k.weiger {
 				t.Fatalf("de vierde van hetzelfde adres: status %d, wil %d", code, k.weiger)
 			}
+			scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", k.kind), 1)
 			if code := k.maak(s, "203.0.113.2", "b", 0); !ok(code) {
 				t.Fatalf("een tweede adres: status %d, wil dat het niet merkt dat het eerste vol zit", code)
 			}
@@ -124,6 +131,7 @@ func TestQuotaPerSoort(t *testing.T) {
 			if code := k.maak(s, "203.0.113.1", "a", 4); code != k.weiger {
 				t.Fatalf("net voor het einde van het venster: status %d, wil %d", code, k.weiger)
 			}
+			scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", k.kind), 2)
 			clk.advance(2 * time.Second)
 			if code := k.maak(s, "203.0.113.1", "a", 5); !ok(code) {
 				t.Fatalf("na het venster: status %d, wil dat het adres weer past", code)
@@ -269,6 +277,7 @@ func TestQuotaRelayVerbindingen(t *testing.T) {
 	} else if resp == nil || resp.StatusCode != 429 {
 		t.Fatalf("derde verbinding: %v, wil 429", err)
 	}
+	scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", "websockets"), 1)
 	b, _, err := open("203.0.113.2")
 	if err != nil {
 		t.Fatalf("een ander adres: %v", err)
@@ -610,5 +619,132 @@ func wakker(s *server, room string) {
 	defer s.mu.Unlock()
 	if r := s.rooms[room]; r != nil {
 		r.bericht.Store(s.cfg.now().UnixNano())
+	}
+}
+
+func TestQuotaHalveSpeelcodeAlleenEenNieuweTelt(t *testing.T) {
+	s, _ := newTestServer(t, func(c *config) { c.perAdres.Halven = 2 })
+	pair := func(ip, mine, theirs string) int {
+		return doVan(s, "POST", "/v1/pair", ip, "", jsonBodyZonderT(map[string]string{"mine": mine, "theirs": theirs})).Code
+	}
+	for i := 0; i < 2; i++ {
+		if c := pair("203.0.113.1", fmt.Sprintf("mijn-%08d", i), fmt.Sprintf("hun-%09d", i)); c != 204 {
+			t.Fatalf("nieuwe helft %d: %d", i, c)
+		}
+	}
+	// dezelfde helft nog eens insturen is pollen, ook bij de grens
+	for i := 0; i < 5; i++ {
+		if c := pair("203.0.113.1", "mijn-00000000", "hun-000000000"); c != 204 {
+			t.Fatalf("dezelfde helft opnieuw %d: %d, wil 204", i, c)
+		}
+	}
+	if c := pair("203.0.113.1", "mijn-00000009", "hun-000000009"); c != 429 {
+		t.Fatalf("een derde nieuwe helft: %d, wil 429", c)
+	}
+	// een helft die een wachtende afmaakt telt als kamer, niet als helft
+	if c := pair("203.0.113.2", "hun-000000000", "mijn-00000000"); c != 200 {
+		t.Fatalf("de andere helft van een wachtende: %d, wil 200", c)
+	}
+	if c := pair("203.0.113.1", "hun-000000001", "mijn-00000001"); c != 200 {
+		t.Fatalf("een helft van het eerste adres die een wachtende afmaakt, bij een vol helftenquotum: %d, wil 200", c)
+	}
+	scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", "halves"), 1)
+	scrape(t, s).wil(t, meetSleutel("schaakheld_quota_refused_total", "kind", "rooms"), 0)
+}
+
+func TestQuotaIPv6TeltPerKwartetVan64(t *testing.T) {
+	s, _ := newTestServer(t, func(c *config) { c.perAdres.Kamers = 2 })
+	kamer := func(ip string) int { return doVan(s, "POST", "/v1/room", ip, "", nil).Code }
+	for _, ip := range []string{"2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff"} {
+		if c := kamer(ip); c != 200 {
+			t.Fatalf("%s: %d, wil 200", ip, c)
+		}
+	}
+	if c := kamer("2001:db8:1:2:abcd::9"); c != 429 {
+		t.Fatalf("een derde adres in dezelfde /64: %d, wil 429", c)
+	}
+	if c := kamer("2001:db8:1:3::1"); c != 200 {
+		t.Fatalf("een andere /64: %d, wil 200", c)
+	}
+	// IPv4 blijft per adres
+	for i := 0; i < 2; i++ {
+		if c := kamer("203.0.113.1"); c != 200 {
+			t.Fatalf("IPv4 %d: %d", i, c)
+		}
+	}
+	if c := kamer("203.0.113.1"); c != 429 {
+		t.Fatalf("IPv4 derde: %d, wil 429", c)
+	}
+	if c := kamer("203.0.113.2"); c != 200 {
+		t.Fatalf("een ander IPv4-adres: %d, wil 200", c)
+	}
+}
+
+func TestQuotaIPv6VerbindingenPerKwartetVan64(t *testing.T) {
+	a := nieuweAdressen(adresLimieten{Verbindingen: 1})
+	los, ok := a.verbind("2001:db8:1:2::1")
+	if !ok {
+		t.Fatal("de eerste verbinding is geweigerd")
+	}
+	if _, ok := a.verbind("2001:db8:1:2::2"); ok {
+		t.Fatal("een tweede adres in dezelfde /64 kreeg een verbinding")
+	}
+	if _, ok := a.verbind("2001:db8:1:9::2"); !ok {
+		t.Fatal("een andere /64 is geweigerd")
+	}
+	los()
+	if _, ok := a.verbind("2001:db8:1:2::3"); !ok {
+		t.Fatal("na het vrijgeven bleef de plek bezet")
+	}
+}
+
+// een seat die verbindt telt als activiteit: een potje dat uren pauzeerde krijgt zijn twaalf uur vanaf de terugkomst
+func TestKamerVerbindenZetDeStilteTerug(t *testing.T) {
+	s, clk := newTestServer(t, nil)
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	room, hs, gs := nieuweKamer(s)
+	host := verbind(t, ctx, ts, room, hs)
+	defer host.CloseNow()
+	vertrek(t, s, room, gs, verbind(t, ctx, ts, room, gs))
+	clk.advance(11*time.Hour + 50*time.Minute)
+	veeg(t, s)
+	if !kamerBestaat(s, room) {
+		t.Fatalf("elf uur 50 stil hoort de kamer er nog te zijn")
+	}
+	gast := verbind(t, ctx, ts, room, gs)
+	defer gast.CloseNow()
+	clk.advance(11*time.Hour + 50*time.Minute)
+	veeg(t, s)
+	if !kamerBestaat(s, room) {
+		t.Fatalf("elf uur 50 na het terugkomen van de gast hoort de kamer er nog te zijn")
+	}
+	clk.advance(20 * time.Minute)
+	veeg(t, s)
+	if kamerBestaat(s, room) {
+		t.Fatalf("twaalf uur na het laatste verbinden hoort de kamer weg te zijn")
+	}
+}
+
+func TestPotjeTabelStandaard(t *testing.T) {
+	if defaultMaxPotjes != 16384 {
+		t.Fatalf("standaard maxPotjes %d, wil 16384", defaultMaxPotjes)
+	}
+	s, _ := newTestServer(t, func(c *config) { c.maxPotjes = 0 })
+	if s.cfg.maxPotjes != 16384 {
+		t.Fatalf("maxPotjes zonder instelling %d, wil 16384", s.cfg.maxPotjes)
+	}
+}
+
+func TestStandaardLimieten(t *testing.T) {
+	l := adresLimieten{}.metStandaard()
+	want := adresLimieten{Kamers: 120, Halven: 60, Bussen: 60, Potjes: 50, Koppelcodes: 30, Profielen: 20, Verbindingen: 32}
+	if l != want {
+		t.Fatalf("standaardlimieten %+v, wil %+v", l, want)
+	}
+	if quotaVenster[quotaHalven] != 5*time.Minute {
+		t.Fatalf("venster van de halve speelcodes %v, wil 5 minuten", quotaVenster[quotaHalven])
 	}
 }

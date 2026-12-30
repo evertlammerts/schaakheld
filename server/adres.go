@@ -16,6 +16,7 @@ type quotaSoort int
 
 const (
 	quotaKamers quotaSoort = iota
+	quotaHalven
 	quotaBussen
 	quotaPotjes
 	quotaKoppelcodes
@@ -26,6 +27,7 @@ const (
 // de vensters liggen vast; de aantallen zijn instelbaar in adresLimieten
 var quotaVenster = [aantalQuota]time.Duration{
 	quotaKamers:      time.Hour,
+	quotaHalven:      5 * time.Minute,
 	quotaBussen:      busTTL,
 	quotaPotjes:      24 * time.Hour,
 	quotaKoppelcodes: linkTTL,
@@ -33,9 +35,10 @@ var quotaVenster = [aantalQuota]time.Duration{
 }
 
 const (
-	standaardKamersPerUur       = 60
+	standaardKamersPerUur       = 120
+	standaardHalvenPer5Min      = 60
 	standaardBussenPer10Min     = 60
-	standaardPotjesPerDag       = 100
+	standaardPotjesPerDag       = 50
 	standaardKoppelcodesPer10   = 30
 	standaardProfielenPerDag    = 20
 	standaardVerbindingenPerAdr = 32
@@ -43,8 +46,8 @@ const (
 )
 
 type adresLimieten struct {
-	Kamers, Bussen, Potjes, Koppelcodes, Profielen int // nieuwe entries per venster
-	Verbindingen                                   int // open relayverbindingen tegelijk
+	Kamers, Halven, Bussen, Potjes, Koppelcodes, Profielen int // nieuwe entries per venster
+	Verbindingen                                           int // open relayverbindingen tegelijk
 }
 
 func (l adresLimieten) metStandaard() adresLimieten {
@@ -54,6 +57,7 @@ func (l adresLimieten) metStandaard() adresLimieten {
 		}
 	}
 	vul(&l.Kamers, standaardKamersPerUur)
+	vul(&l.Halven, standaardHalvenPer5Min)
 	vul(&l.Bussen, standaardBussenPer10Min)
 	vul(&l.Potjes, standaardPotjesPerDag)
 	vul(&l.Koppelcodes, standaardKoppelcodesPer10)
@@ -85,13 +89,23 @@ func nieuweAdressen(l adresLimieten) *adressen {
 	l = l.metStandaard()
 	return &adressen{
 		limiet: [aantalQuota]int{
-			quotaKamers: l.Kamers, quotaBussen: l.Bussen, quotaPotjes: l.Potjes,
+			quotaKamers: l.Kamers, quotaHalven: l.Halven, quotaBussen: l.Bussen, quotaPotjes: l.Potjes,
 			quotaKoppelcodes: l.Koppelcodes, quotaProfielen: l.Profielen,
 		},
 		maxVerb:   l.Verbindingen,
 		tellers:   map[quotaSleutel]*quotaVensterTeller{},
 		verbonden: map[string]int{},
 	}
+}
+
+// adresSleutel: een IPv6-adres telt als zijn /64, want een client heeft er vaak
+// een heel /64 van; IPv4 telt als het hele adres
+func adresSleutel(adres string) string {
+	ip := net.ParseIP(adres)
+	if ip == nil || ip.To4() != nil {
+		return adres
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 func (a *adressen) veegLocked(now time.Time) {
@@ -111,7 +125,7 @@ func (a *adressen) past(soort quotaSoort, adres string, now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.veegLocked(now)
-	t := a.tellers[quotaSleutel{soort, adres}]
+	t := a.tellers[quotaSleutel{soort, adresSleutel(adres)}]
 	return t == nil || now.Sub(t.begin) >= quotaVenster[soort] || t.n < a.limiet[soort]
 }
 
@@ -119,7 +133,7 @@ func (a *adressen) past(soort quotaSoort, adres string, now time.Time) bool {
 func (a *adressen) tel(soort quotaSoort, adres string, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	k := quotaSleutel{soort, adres}
+	k := quotaSleutel{soort, adresSleutel(adres)}
 	t := a.tellers[k]
 	if t == nil || now.Sub(t.begin) >= quotaVenster[soort] {
 		a.tellers[k] = &quotaVensterTeller{begin: now, n: 1}
@@ -136,6 +150,7 @@ func (a *adressen) aantalAdressen() int {
 
 // verbind reserveert een relayverbinding; de teruggegeven functie geeft haar vrij
 func (a *adressen) verbind(adres string) (los func(), ok bool) {
+	adres = adresSleutel(adres)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.verbonden[adres] >= a.maxVerb {
@@ -172,5 +187,5 @@ func clientAdres(r *http.Request) string {
 func (a *adressen) verbondenNu(adres string) int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.verbonden[adres]
+	return a.verbonden[adresSleutel(adres)]
 }

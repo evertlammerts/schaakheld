@@ -58,7 +58,7 @@ const (
 	defaultMaxWs       = 2048
 	defaultMaxPending  = 1024
 	defaultMaxBuses    = 8192
-	defaultMaxPotjes   = 4096
+	defaultMaxPotjes   = 16384
 	defaultStopWacht   = 10 * time.Second
 	defaultCheckSlots  = 64
 )
@@ -395,6 +395,8 @@ func (s *server) handleLink(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	if vol {
 		s.m.vol.plus("links")
+	} else if !pas {
+		s.m.quota.plus("links")
 	}
 	if vol || !pas {
 		http.Error(w, "te druk", http.StatusTooManyRequests)
@@ -629,6 +631,7 @@ func (s *server) handleProfilePut(w http.ResponseWriter, r *http.Request) {
 	// een adres dat zijn nieuwe profielen op heeft, krijgt hetzelfde antwoord
 	adres, now := clientAdres(r), s.cfg.now()
 	if !exists && !s.adressen.past(quotaProfielen, adres, now) {
+		s.m.quota.plus("accounts")
 		notFound(w)
 		return
 	}

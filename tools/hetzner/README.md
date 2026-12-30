@@ -18,9 +18,11 @@ en het overzetten van de data hebben alleen de ssh-sleutel nodig.
   limiet van gemiddeld 10 verzoeken per seconde per adres (uitschieters tot
   30, daarboven 429), hoogstens 128 verbindingen of verzoeken tegelijk per
   adres (ook 429), `X-Real-IP` met dat adres naar de server (die telt er
-  nieuwe kamers, uitnodigingen, potjes met een vriend, koppelcodes, profielen
-  en open relayverbindingen per adres mee, alleen in het geheugen), en de relay
-  met een uur de tijd per verbinding. De kit
+  nieuwe kamers, halve speelcodes, uitnodigingen, potjes met een vriend,
+  koppelcodes, profielen en open relayverbindingen per adres mee, alleen in
+  het geheugen; een IPv6-adres telt als zijn /64), en de relay met een uur de
+  tijd per verbinding. Elke proxy voor de server moet `X-Real-IP` zetten, anders
+  delen al zijn clients een grens. De kit
   zet ook `/etc/nginx/nginx.conf`, dat van Debian met 8192 verbindingen per
   worker: een kamerverbinding kost nginx er twee. Omdat de kit configbestanden
   van nginx, crowdsec en node-exporter vervangt, zet `eerste-start.sh`
