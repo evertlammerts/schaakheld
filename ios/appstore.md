@@ -14,7 +14,9 @@ Tussen haakjes de grens die Apple stelt.
   woorden typte. Er is geen chat, geen webbrowser, geen reclame en er zijn
   geen aankopen.
 - Kindercategorie: nee.
-- Privacybeleid en ondersteuning: https://evert.lammerts.online/schaakheld/privacy.html
+- Privacybeleid: https://schaakheld.app/privacy.html
+- Ondersteuning: https://schaakheld.app/ (App Store Connect verandert dit
+  adres alleen met een nieuwe versie).
 - Versleuteling: de app gebruikt alleen wat iOS zelf meebrengt
   (`ITSAppUsesNonExemptEncryption` is NO in `ios/Info.plist`).
 
@@ -78,8 +80,9 @@ VEILIG EN RUSTIG
 ## Schermafbeeldingen
 
 Zes per toestel, in deze volgorde: Thuis, een potje tegen Turbo, de uitleg na
-De Beste Zet, de Trucendoos, Vrienden en Ik. iPhone 6,9 inch (1320 x 2868) en
-iPad 13 inch (2064 x 2752).
+De Beste Zet, de Trucendoos, Vrienden en Ik. iPhone 6,3 inch met Dynamic Island,
+middelgroot scherm (1206 x 2622), en iPad 13 inch (2064 x 2752). App Store
+Connect weigert een afbeelding met doorzichtige pixels.
 
 ## Voor de beoordelaar (Engels)
 
