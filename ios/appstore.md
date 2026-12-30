@@ -33,8 +33,9 @@ naar CrowdSec. Wat de server bewaart en hoe lang, staat in het privacybeleid.
 
 ## Promotietekst (170)
 
-Speel tegen Turbo de schildpad, los puzzels op en leer van elke zet. Gratis,
-zonder reclame, zonder aankopen en zonder account.
+Speel tegen Turbo de schildpad, los puzzels op en leer van elke zet. Gratis
+en veilig: geen reclame, geen aankopen, geen account en geen gegevens over je
+kind.
 
 ## Trefwoorden (100)
 
