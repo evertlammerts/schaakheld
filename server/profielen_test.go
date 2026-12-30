@@ -323,6 +323,29 @@ func TestEenMisluktSchrijvenMaaktGeenPlaats(t *testing.T) {
 	m.wil(t, meetSleutel("schaakheld_evictions_total", "table", "accounts"), 0)
 }
 
+func TestEenProfielDatNietWegKanHoudtDePlaatsNietVast(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 2 })
+	profielPut(t, s, idN(1), 204)
+	profielPut(t, s, idN(2), 204)
+	vast := filepath.Join(dir, idN(1)+".json")
+	s.cfg.verwijder = func(p string) error {
+		if p == vast {
+			return errors.New("vast")
+		}
+		return os.Remove(p)
+	}
+	profielPut(t, s, idN(3), 204)
+	profielPut(t, s, idN(4), 204)
+	if profielBestaatOpSchijf(t, dir, idN(2)) {
+		t.Errorf("profiel 2 staat er nog: de plaats bleef vastzitten op profiel 1, dat niet weg kon")
+	}
+	if bestanden, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(bestanden) != 3 {
+		n := len(bestanden)
+		t.Errorf("%d profielbestanden, wil 3: alleen het profiel dat niet weg kon, staat er te veel", n)
+	}
+}
+
 func TestNaEenHerstartKomenDeKandidatenUitDeBestanden(t *testing.T) {
 	dir := t.TempDir()
 	s1, klok := newTestServer(t, func(c *config) { c.dataDir = dir; c.maxAccounts = 2 })

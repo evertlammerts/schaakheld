@@ -139,6 +139,7 @@ type config struct {
 	queueWait   time.Duration        // hoe lang een verzoek op een slot wacht
 	now         func() time.Time     // injecteerbaar voor de TTL-tests
 	fsync       func(*os.File) error // injecteerbaar: de tests met duizenden bestanden slaan hem over
+	verwijder   func(string) error   // injecteerbaar: een profielbestand dat niet weg kan
 }
 
 type linkEntry struct {
@@ -193,6 +194,9 @@ func newServer(cfg config) (*server, error) {
 	}
 	if cfg.fsync == nil {
 		cfg.fsync = (*os.File).Sync
+	}
+	if cfg.verwijder == nil {
+		cfg.verwijder = os.Remove
 	}
 	if cfg.redeemSlots <= 0 {
 		cfg.redeemSlots = defaultSlots
@@ -539,7 +543,7 @@ func (s *server) veegProfielenLocked() {
 			continue
 		}
 		pf, exists, err := s.leesKop(id)
-		if err == nil && exists && !profielLeeft(pf, now) && os.Remove(s.profilePath(id)) == nil {
+		if err == nil && exists && !profielLeeft(pf, now) && s.cfg.verwijder(s.profilePath(id)) == nil {
 			if pf.Onbevestigd {
 				s.m.onbevestigdVerlopen.Add(1)
 			}
@@ -576,12 +580,15 @@ func (s *server) kiesPlaatsLocked() (pf profileFile, ok bool) {
 	return pf, false
 }
 
-// maakPlaatsLocked haalt het profiel weg dat kiesPlaatsLocked gaf.
+// maakPlaatsLocked haalt het profiel weg dat kiesPlaatsLocked gaf. Het gaat
+// ook van de lijst als het niet weg kan, anders houdt het elke volgende plaats
+// vast en groeit de tabel voorbij zijn grens.
 func (s *server) maakPlaatsLocked(pf profileFile) {
-	if os.Remove(s.profilePath(s.kandidaten[0].id)) != nil {
+	k := s.kandidaten[0]
+	s.kandidaten = s.kandidaten[1:]
+	if s.cfg.verwijder(s.profilePath(k.id)) != nil {
 		return
 	}
-	s.kandidaten = s.kandidaten[1:]
 	s.accounts--
 	if profielLeeft(pf, s.cfg.now()) {
 		s.m.plaats.plus("accounts")
