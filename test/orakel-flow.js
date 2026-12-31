@@ -8211,6 +8211,16 @@ async function orakelFlow() {
       !/andere apparaat/.test(tekstVan(b, 'ikBewaard')));
   });
 
+  await regel('[3.5] een koppelcode uit Ik of uit de instellingen zegt niet dat er iets misging', async function (check) {
+    for (const [waar, open] of [['Ik', a => { a.tik('tabIk'); a.tik('ikKoppel'); }], ['de instellingen', a => { a.tik('setBtn'); a.tik('setLink'); }]]) {
+      const a = nieuwKind();
+      open(a);
+      await wacht();
+      check(waar + ': testopzet: de koppelcode staat open', a.open() && /koppelen/i.test(a.scherm()) && zichtbaar(a, 'linkWoorden'));
+      check(waar + ': geen zin dat het niet lukte', !/lukte niet/.test(a.scherm()));
+    }
+  });
+
   await regel('[3.10] compat: een gekoppeld apparaat van nu zegt na de update nog dat alles ook op het andere apparaat staat', async function (check) {
     zetDatum('2026-11-12T16:00:00');
     const o = maakOpslag();
@@ -8767,9 +8777,9 @@ async function orakelFlow() {
       await a.ev('linkShareFlow()');
       await wacht();
       const koppel = a.get('QR.gezien.slice()');
-      const acc = a.get('ACC && (ACC.id + "." + ACC.secret)');
-      check(wie + ': de koppel-QR', !!acc && koppel.length > 0 &&
-        koppel.every(t => t === adres + '#SHLINK1:' + acc));
+      const code = a.get('koppelZender && koppelZender.qr.split("#SHLINK2:")[1]');
+      check(wie + ': de koppel-QR', /^[0-9a-f]{32}$/.test(code) && koppel.length > 0 &&
+        koppel.every(t => t === adres + '#SHLINK2:' + code));
       a.ev('closeModal()');
       a.ev('QR.gezien = []');
       await a.ev('mpHostQR()');

@@ -1356,9 +1356,11 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   var linkWoorden = (mHtml.match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
   ok('link A: QR en woordcode getoond', mHtml.indexOf('<svg') >= 0 && linkWoorden.length === 4);
   var code = linkWoorden.join('-');
-  var urlA = linkURL();
+  var qrNu = koppelZender.qr, decNu = jsQR.apply(null, (function (im) { return [im.data, im.width, im.height]; })(toRGBA(QR.qrMatrix(qrNu), 4, 4)));
+  ok('scan: jsQR leest de koppel-QR van nu terug, met SHLINK2 en zestien bytes', /#SHLINK2:[0-9a-f]{32}$/.test(qrNu) && !!decNu && decNu.data === qrNu);
+  /* een QR-code van een oudere versie draagt het account zelf, en koppelt nog steeds */
+  var urlA = deelAdres() + '#' + LINK_PREFIX + ACC.id + '.' + ACC.secret;
   var accA = ACC;
-  fire(__els.linkDone, 'click');
   for (var i = 0; i < 20; i++) await null; /* de ongewachte syncNow afmaken */
   ok('link A: profiel versleuteld op de server', !!__server.profiles[ACC.id] &&
     String.fromCharCode.apply(null, __server.profiles[ACC.id].blob).indexOf('Oscar') < 0);
@@ -1368,10 +1370,20 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   clearAcc();
   loadProfile();
   ok('link B: begint leeg', P.xp === 0 && P.name === '');
-  var accB = await redeemWords(code);
+  /* de woorden werken alleen zolang het scherm met de code open is, en de uitwisseling loopt over de relay en zijn timers */
+  var pomp = async function (belofte) {
+    var klaar = false, uit;
+    belofte.then(function (v) { klaar = true; uit = v; });
+    for (var n = 0; !klaar && n < 5000; n++) { drainTimers(50, 0); await null; }
+    return uit;
+  };
+  var accB = await pomp(redeemWords(code));
+  fire(__els.linkDone, 'click');
   ok('link B: woorden leveren credentials', !!accB && geldigAcc(accB) && accB.id === accA.id);
-  ok('link B: code is eenmalig', (await redeemWords(code)) === null);
-  ok('link B: verkeerde woorden falen stil', (await redeemWords('aap-aap-aap-aap')) === null);
+  /* zonder de lijst van geprobeerde woorden vraagt een tweede poging de server, en die kent de plek dan niet meer */
+  localStorage.removeItem('schaakheld-koppelpogingen');
+  ok('link B: code is eenmalig', (await pomp(redeemWords(code))) === null);
+  ok('link B: verkeerde woorden falen stil', (await pomp(redeemWords('aap-aap-aap-aap'))) === null);
   var remote = await fetchRemoteProfile(accB);
   ok('link B: profiel opgehaald en ontsleuteld', !!remote && remote.v === 2);
   finishLink(accB, remote);
@@ -1563,12 +1575,9 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   for (i = 0; i < 20; i++) await null;
   ok('dubbele tik: de tweede finishLink verandert DOC, ACC en XP niet', JSON.stringify([DOC, ACC, P.xp, P.name]) === naEen);
 
-  /* koppelen met een code vanuit de instellingen, op een apparaat met een eigen profiel */
+  /* koppelen met een code vanuit de instellingen, op een apparaat met een eigen profiel; de code van een vreemde komt
+     van een tweede apparaat dat zijn scherm openhoudt, dus dat deel staat in de tests met twee apparaten */
   localStorage.removeItem('schaakheld1'); clearAcc(); loadProfile();
-  await linkShareFlow();
-  var vreemdeWoorden = (__els.modalBox.innerHTML.match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
-  ok('instellingen: testopzet: de vreemde laat vier woorden zien', vreemdeWoorden.length === 4);
-  fire(__els.linkDone, 'click');
   eigenProfiel();
   var voorInst = stand();
   fire(__els.setBtn, 'click');
@@ -1576,18 +1585,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     /id="setLink"[\s\S]*id="setKoppel"[\s\S]*Koppel met een code/.test(__els.modalBox.innerHTML));
   fire(__els.setKoppel, 'click');
   ok('instellingen: de rij opent de woordkiezer zonder account of code', !!__els.wordInp && stand() === voorInst);
-  $('wordInp').value = vreemdeWoorden[0].slice(0, 3);
-  fire(__els.wordInp, 'input');
-  vreemdeWoorden.forEach(function (w) { fire(__els.wordSugg, 'click', { target: { dataset: { w: w } } }); });
-  fire(__els.linkGo, 'click');
-  for (i = 0; i < 80; i++) await null;
-  ok('instellingen: een code van een vreemde geeft eerst de gewone vraag', __els.modalBox.innerHTML.indexOf('linkYes') >= 0);
-  fire(__els.linkYes, 'click');
-  ok('instellingen: dan de tweede vraag, en nog niets veranderd', __els.modalBox.innerHTML.indexOf('linkNiet') >= 0 && stand() === voorInst);
-  fire(__els.linkNiet, 'click');
-  for (i = 0; i < 20; i++) await null;
-  ok('instellingen: Nee, niet koppelen laat ACC en localStorage ongemoeid', stand() === voorInst && ACC === null &&
-    __els.overlay.classList.contains('hidden'));
+  closeModal();
   fire(__els.setBtn, 'click');
   fire(__els.setKoppel, 'click');
   fire(__els.linkTerug, 'click');

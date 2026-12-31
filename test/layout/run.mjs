@@ -1626,6 +1626,100 @@ for (const [W, H, grens] of [[375, 553, 330], [375, 647, 380]]) {
       }` });
 }
 
+/* de zinnen van koppelen, aan beide kanten: het scherm met de code na een poging die misging, en wat het nieuwe apparaat
+   zegt als de woorden niet werken */
+for (const [W, H] of KLEIN) {
+  const n = '[3.5] ' + W + 'x' + H + ': het scherm met een nieuwe koppelcode na een poging die misging: elke zin past in de breedte en is met scrollen te lezen, de zin om het scherm open te laten staat boven de QR-code, en Nieuwe code en Klaar zijn te tikken';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H});
+      await page.evaluate(() => { closeModal(); linkShareFlow(true); });
+      await page.waitForTimeout(2500);
+      const ids = ['linkMis', 'linkUitleg', 'linkWoorden', 'linkTijd', 'linkQR', 'linkOpen'];
+      const zinnen = await page.evaluate(ids => ids.map(id => { const e = document.getElementById(id), b = document.getElementById('modalBox').getBoundingClientRect();
+        if (!e || !e.getClientRects().length) return { id, weg: true };
+        const r = e.getBoundingClientRect();
+        return { id, tekst: e.textContent, over: e.scrollWidth > e.clientWidth + 1, binnen: r.left >= b.left - 0.5 && r.right <= b.right + 0.5 }; }), ids);
+      check(n, 'testopzet: de code staat er, met de zin dat het misging: ' + zinnen.filter(z => z.weg).map(z => z.id).join(', '), zinnen.every(z => !z.weg));
+      for (const z of zinnen.filter(z => !z.weg)) check(n, z.id + ' past in de breedte: ' + z.tekst, !z.over && z.binnen);
+      /* het venster schuift: wat onder de knoppen valt, moet met scrollen helemaal te lezen zijn, en de zin dat het scherm
+         open moet blijven komt voor de QR-code */
+      for (const id of ['linkMis', 'linkUitleg', 'linkTijd', 'linkOpen']) {
+        const leesbaar = await page.evaluate(id => { const e = document.getElementById(id); e.scrollIntoView({ block: 'center' });
+          const r = e.getBoundingClientRect();
+          return [0.1, 0.5, 0.9].every(f => { const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f); return !!x && e.contains(x); }); }, id);
+        check(n, id + ' is met scrollen helemaal te lezen', leesbaar);
+      }
+      check(n, 'de zin dat het scherm open moet blijven, staat boven de QR-code', await page.evaluate(() =>
+        document.getElementById('linkOpen').getBoundingClientRect().bottom <= document.getElementById('linkQR').getBoundingClientRect().top + 0.5));
+      const p = await pagina();
+      check(n, 'de pagina schuift niet opzij', p.sw <= p.W + 1);
+      for (const knop of ['linkNieuw', 'linkDone']) {
+        const raak = await page.evaluate(id => { const b = document.getElementById(id); b.scrollIntoView({ block: 'center' });
+          const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }, knop);
+        check(n, knop + ' is te bereiken en te tikken', raak);
+      }
+      await page.evaluate(() => { document.getElementById('overlay').scrollTop = 0; });
+      await foto('koppelcode-${W}x${H}');
+      await page.evaluate(() => closeModal());` });
+
+  const z = '[3.5] ' + W + 'x' + H + ': het scherm met de koppelcode als het profiel klaarstaat en na een tweede poging die misging: de zin staat in beeld en past, en Klaar is te tikken';
+  GEVALLEN.push({ regels: [z], code: `
+      const n = ${JSON.stringify(z)};
+      for (const [staat, maak, zin] of [['klaar op het andere apparaat', 'koppelZender.overgegeven()', /Je profiel staat klaar/],
+        ['na een tweede poging die misging', 'koppelZender.opnieuw(true)', /Tik op Nieuwe code/]]) {
+        await vers(${W}, ${H});
+        await page.evaluate(() => { closeModal(); linkShareFlow(true); });
+        await page.waitForTimeout(2500);
+        await page.evaluate(m => { eval(m); }, maak);
+        await page.waitForTimeout(300);
+        const r = await page.evaluate(() => { const e = document.getElementById('linkTijd'), b = document.getElementById('modalBox').getBoundingClientRect();
+          const q = e.getBoundingClientRect();
+          return { tekst: e.textContent, over: e.scrollWidth > e.clientWidth + 1, binnen: q.left >= b.left - 0.5 && q.right <= b.right + 0.5,
+            inBeeld: q.top >= 0 && q.bottom <= innerHeight + 0.5 && [0.1, 0.5, 0.9].every(f => { const x = document.elementFromPoint(q.left + q.width / 2, q.top + q.height * f); return !!x && e.contains(x); }) }; });
+        check(n, staat + ': testopzet, de zin: ' + r.tekst, zin.test(r.tekst));
+        check(n, staat + ': de zin past in de breedte en staat in beeld', !r.over && r.binnen && r.inBeeld);
+        const raak = await page.evaluate(() => { const b = document.getElementById('linkDone'), q = b.getBoundingClientRect();
+          const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return !!e && b.contains(e); });
+        check(n, staat + ': Klaar is te tikken', raak);
+        await foto('koppelcode-' + (zin.source.length) + '-${W}x${H}');
+        await page.evaluate(() => closeModal());
+      }` });
+
+  const m = '[3.5] ' + W + 'x' + H + ': vier woorden die niet werken: de zin en het woordveld staan in beeld, de zin past in de breedte, en Koppel, de scanner en Terug blijven te tikken';
+  GEVALLEN.push({ regels: [m], code: `
+      const n = ${JSON.stringify(m)};
+      await vers(${W}, ${H});
+      await page.evaluate(() => { closeModal(); linkEntryFlow(); });
+      await page.waitForTimeout(300);
+      await page.type('#wordInp', 'lang beloven kaal neer ');
+      await page.waitForTimeout(200);
+      await klik('#linkGo');
+      await page.waitForTimeout(2000);
+      const zin = await page.evaluate(() => { const e = document.getElementById('linkZin'), b = document.getElementById('modalBox').getBoundingClientRect();
+        if (!e || !e.getClientRects().length) return null;
+        const r = e.getBoundingClientRect();
+        return { tekst: e.textContent, over: e.scrollWidth > e.clientWidth + 1, binnen: r.left >= b.left - 0.5 && r.right <= b.right + 0.5 }; });
+      check(n, 'testopzet: de zin dat de woorden niet werken: ' + (zin && zin.tekst), !!zin && /werken niet/.test(zin.tekst));
+      check(n, 'de zin past in de breedte', !!zin && !zin.over && zin.binnen);
+      /* het kind tikte en wacht: de zin staat in beeld zonder te scrollen, en geen knop ligt eroverheen */
+      check(n, 'de zin staat in beeld, zonder te scrollen, en niets ligt erover', await page.evaluate(() => { const e = document.getElementById('linkZin'), r = e.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= innerHeight + 0.5 &&
+          [0.1, 0.5, 0.9].every(f => { const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f); return !!x && e.contains(x); }); }));
+      check(n, 'het woordveld staat in beeld voor de nieuwe woorden, en niets ligt erover', await page.evaluate(() => { const e = document.getElementById('wordInp'), r = e.getBoundingClientRect();
+        const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.top >= 0 && r.bottom <= innerHeight + 0.5 && x === e; }));
+      const p = await pagina();
+      check(n, 'de pagina schuift niet opzij', p.sw <= p.W + 1);
+      for (const knop of ['linkGo', 'linkScan', 'linkTerug']) {
+        const raak = await page.evaluate(id => { const b = document.getElementById(id); b.scrollIntoView({ block: 'center' });
+          const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }, knop);
+        check(n, knop + ' is te bereiken en te tikken', raak);
+      }
+      await page.evaluate(() => { document.getElementById('overlay').scrollTop = 0; });
+      await foto('koppelwoorden-${W}x${H}');
+      await page.evaluate(() => closeModal());` });
+}
+
 /* naast "Speel maar" is de strook smaller; de zin bij een tik op een eigen stuk past daar ook, op de lage telefoons */
 for (const [W, H] of [[360, 640], [375, 553], [375, 647]]) {
   const n = '[2.2] ' + W + 'x' + H + ': een tik op een eigen stuk bij de voorspelvraag: de zin past in de strook naast Speel maar';

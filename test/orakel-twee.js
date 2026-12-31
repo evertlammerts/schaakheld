@@ -132,11 +132,12 @@ async function orakelTwee() {
     const vier = (mees.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
     const code = vier.length === 4 ? vier.join('-') : undefined;
     check('testopzet: vier woorden', !!code);
-    mees.tik('linkDone');
     ipad.ev('linkEntryFlow()');
     typ(ipad, 'wordInp', code.split('-'));
     ipad.tik('linkGo');
     await wacht();
+    /* de woorden werken alleen zolang het scherm met de code open is: Klaar pas als het nieuwe apparaat het profiel vond */
+    mees.tik('linkDone');
     ipad.tik('linkYes');
     await wacht();
     ipad.tik('tabIk');
@@ -862,11 +863,12 @@ async function orakelTwee() {
     await wacht();
     const vier = (mees.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
     check('testopzet: vier woorden', vier.length === 4);
-    mees.tik('linkDone');
     ipad.ev('linkEntryFlow()');
     typ(ipad, 'wordInp', vier);
     ipad.tik('linkGo');
     await wacht();
+    /* de woorden werken alleen zolang het scherm met de code open is: Klaar pas als het nieuwe apparaat het profiel vond */
+    mees.tik('linkDone');
     ipad.tik('linkYes');
     await wacht(30000);
     const mees2 = herlaad(mees);
@@ -879,11 +881,12 @@ async function orakelTwee() {
     await mees.ev('linkShareFlow()');
     await wacht();
     const vier = (mees.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
-    if (klaarMeteen) mees.tik('linkDone');
     ipad.ev('linkEntryFlow()');
     typ(ipad, 'wordInp', vier);
     ipad.tik('linkGo');
     await wacht();
+    /* de woorden werken alleen zolang het scherm met de code open is: Klaar pas als het nieuwe apparaat het profiel vond */
+    if (klaarMeteen) mees.tik('linkDone');
     ipad.tik('linkYes');
     return vier.length === 4;
   }
@@ -901,12 +904,13 @@ async function orakelTwee() {
     await mees.ev('linkShareFlow()');
     await wacht();
     const vier = (mees.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
-    mees.tik('linkDone');
-    geenNetwerk(mees);
     ipad.ev('linkEntryFlow()');
     typ(ipad, 'wordInp', vier);
     ipad.tik('linkGo');
     await wacht();
+    /* de woorden werken alleen zolang het scherm met de code open is: Klaar pas als het nieuwe apparaat het profiel vond */
+    mees.tik('linkDone');
+    geenNetwerk(mees);
     ipad.tik('linkYes');
     /* de tien minuten van de code zijn om */
     zetDatum(new Date(Date.now() + 11 * 60000).toISOString());
@@ -922,13 +926,14 @@ async function orakelTwee() {
     await mees.ev('linkShareFlow()');
     await wacht();
     const vier = (mees.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
-    mees.tik('linkDone');
-    /* het oude apparaat hoort er in de tien minuten niets van: de eerste code weet het dus niet */
-    geenNetwerk(mees);
     ipad.ev('linkEntryFlow()');
     typ(ipad, 'wordInp', vier);
     ipad.tik('linkGo');
     await wacht();
+    /* de woorden werken alleen zolang het scherm met de code open is: Klaar pas als het nieuwe apparaat het profiel vond */
+    mees.tik('linkDone');
+    /* het oude apparaat hoort er in de tien minuten niets van: de eerste code weet het dus niet */
+    geenNetwerk(mees);
     ipad.tik('linkYes');
     zetDatum(new Date(Date.now() + 11 * 60000).toISOString());
     await zagOoit(function () { return false; }, 60000);
@@ -1361,11 +1366,12 @@ async function orakelTwee() {
       await wacht();
       const vier = (mees.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
       check('testopzet: vier woorden', vier.length === 4);
-      mees.tik('linkDone');
       ipad.ev('linkEntryFlow()');
       typ(ipad, 'wordInp', vier);
       ipad.tik('linkGo');
       await wacht();
+      /* de woorden werken alleen zolang het scherm met de code open is: Klaar pas als het nieuwe apparaat het profiel vond */
+      mees.tik('linkDone');
       ipad.tik('linkYes');
       await wacht();
       ipad.ev('bump("xp", 10)');
@@ -1452,12 +1458,12 @@ async function orakelTwee() {
     tel.ev('window.__sleutelBijDeCode = null; const __toon = showModal; showModal = function (h, f) {' +
       ' if (/linkQR/.test(h)) window.__sleutelBijDeCode = __server.profiles[ACC.id].secret; return __toon(h, f); }');
     await tel.ev('linkShareFlow()');
-    check('testopzet: de code staat er', /SHLINK1/.test(tel.get('linkURL()')) && zichtbaar(tel, 'linkQR'));
+    check('testopzet: de code staat er', /#SHLINK2:[0-9a-f]{32}$/.test(koppelAdres(tel)) && zichtbaar(tel, 'linkQR'));
     check('toen de code verscheen, stond het profiel onder de nieuwe sleutel', !!tel.get('window.__sleutelBijDeCode') && tel.get('window.__sleutelBijDeCode') !== geheim);
     const oor = afluisteren();
     try {
       const ipad = maakApparaat(null);
-      ipad.ev('handleLinkString(' + JSON.stringify(tel.get('linkURL()').split('SHLINK1:')[1]) + ')');
+      ipad.ev('handleLinkQR(' + JSON.stringify(koppelAdres(tel).split('SHLINK2:')[1]) + ')');
       await wacht();
       ipad.tik('linkYes');
       await wacht();
@@ -1940,6 +1946,499 @@ async function orakelTwee() {
     check('nieuwe profielen kunnen nog', (await vraag('PUT', '/v1/profile/' + id, geheim, new Uint8Array([5]))).status === 204);
     delete __server.profiles[id];
     __server.wisFout = 0;
+  });
+
+  /* koppelen onder een sleutel die de server niet kan maken */
+  const koppelwoorden = function (app) {
+    return (app.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
+  };
+  /* het adres in de QR-code van het apparaat dat de code laat zien, en dat adres openen zoals de camera-app doet */
+  function koppelAdres(app) { return app.get('koppelZender && koppelZender.qr'); }
+  const openAdres = function (app, adres) { app.location.hash = adres.slice(adres.indexOf('#')); return app.ev('checkLinkFragment()'); };
+  /* elk bericht door de relay gaat door haak(bericht, vanDeZender, lever); lever(bericht) brengt het bij de ander */
+  const relay = function (haak) {
+    __server.relay = function (data, van, lever) { haak(data, !!van._rm && van._seat === van._rm.order[0], lever); };
+  };
+  const eenAnderWoord = function (vier, plek) { const w = vier.slice(); w[plek] = w[plek] === WOORDEN[0] ? WOORDEN[1] : WOORDEN[0]; return w; };
+  /* de verzoeken van dit apparaat aan de server over koppelen en profielen */
+  const koppelVerzoeken = function (app) {
+    const log = [];
+    app.netwerk.haak = function (url, o, f) {
+      const pad = url.replace(/^[a-z]+:\/\/[^\/]+/, '');
+      if (/^\/v1\/(link|profile|room)/.test(pad)) log.push(pad + ' ' + ((o && typeof o.body === 'string') ? o.body : ''));
+      return f(url, o);
+    };
+    return log;
+  };
+  const geenAccountIn = function (tekst, app) { return tekst.indexOf(app.get('ACC.id')) < 0 && tekst.indexOf(app.get('ACC.secret')) < 0; };
+  /* het oude apparaat gaf het account af: de woorden en de QR-code weg, en de zin over Ja, koppel! */
+  const klaarOpAnder = function (app) {
+    return /Je profiel staat klaar op het andere apparaat\. Kies daar Ja, koppel!/.test(tekstVan(app, 'linkTijd')) &&
+      !zichtbaar(app, 'linkWoorden') && !zichtbaar(app, 'linkQR');
+  };
+  /* een relay die elke uitwisseling breekt: de tag van het nieuwe apparaat komt veranderd aan */
+  const breekTag = function (d, vanZender, lever) {
+    if (!vanZender && /"tag"/.test(d)) { const m = JSON.parse(d); m.tag = (m.tag[0] === 'A' ? 'B' : 'A') + m.tag.slice(1); d = JSON.stringify(m); }
+    lever(d);
+  };
+
+  await regel('[3.5] koppelen met vier woorden: het account gaat één keer verzegeld door de relay, en de koppeltabel, de relay en de verzoeken noemen het nergens', async function (check) {
+    const oor = afluisteren(), berichten = [];
+    relay(function (d, vanZender, lever) { berichten.push(d); lever(d); });
+    /* de koppeltabel is gedeeld: wat eerdere tests er lieten staan, telt hier niet */
+    for (const k in __server.links) delete __server.links[k];
+    try {
+      const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+      mees.ev('bump("xp", 5)');
+      await mees.ev('linkShareFlow()');
+      await wacht();
+      const vier = koppelwoorden(mees), tabel = JSON.stringify(__server.links);
+      check('testopzet: vier woorden', vier.length === 4);
+      /* de server krijgt de QR-code onder 16 willekeurige bytes en de plek onder de eerste twee woorden; de laatste twee niet */
+      const qr = koppelAdres(mees).split('#SHLINK2:')[1] || '', kamer = mees.get('koppelZender.room');
+      const sleutels = [await mees.ev('lookupCode("SHLINK2-qr:", ' + JSON.stringify(qr) + ')'),
+        await mees.ev('lookupCode("SHLINK2-plek:", ' + JSON.stringify(vier[0] + '-' + vier[1]) + ')')].sort();
+      check('de koppeltabel heeft precies de QR-code en de plek', JSON.stringify(Object.keys(__server.links).sort()) === JSON.stringify(sleutels));
+      check('de plek wijst de stoel van de gast in de kamer aan', sleutels.some(function (k) {
+        return !!__server.links[k] && __server.links[k].payload === kamer + '.' + __server.wsrooms[kamer].order[1]; }));
+      check('geen opzoeksleutel uit alle vier de woorden', !(await mees.ev('lookupCode("SHLINK1-zoek:", ' + JSON.stringify(vier.join('-')) + ')') in __server.links));
+      ipad.ev('linkEntryFlow()');
+      typ(ipad, 'wordInp', vier);
+      ipad.tik('linkGo');
+      await wacht();
+      check('de iPad vindt het profiel van Mees', ipad.ziet('id="linkYes"') && /Mees/.test(ipad.scherm()));
+      check('het oude apparaat zegt dat het profiel klaarstaat, nog geen Gelukt', klaarOpAnder(mees) && !/Gelukt/.test(mees.scherm()));
+      ipad.tik('linkYes');
+      await wacht();
+      check('de iPad is gekoppeld, met alles', ipad.get('ACC.id') === mees.get('ACC.id') && ipad.get('P.xp') === 5);
+      check('pas nu zegt het oude apparaat Gelukt', await zagOoit(function () { return /Gelukt/.test(tekstVan(mees, 'linkTijd')); }, 40000));
+      check('één bericht droeg het account, verzegeld', berichten.filter(function (d) { return /"account"/.test(d); }).length === 1);
+      check('geen bericht in de relay noemt het account', berichten.every(function (d) { return geenAccountIn(d, mees); }));
+      check('de koppeltabel noemde het account niet', geenAccountIn(tabel, mees) && geenAccountIn(JSON.stringify(__server.links), mees));
+      check('geen verzoek draagt het geheim', !oor.gezien.some(function (v) { return v.indexOf(mees.get('ACC.secret')) >= 0; }));
+    } finally { oor.stop(); __server.relay = null; }
+  });
+
+  await regel('[3.5] vier woorden met een fout: het nieuwe apparaat krijgt geen account, het oude laat nieuwe woorden zien, en het account staat niet in de koppeltabel, de relay of een verzoek', async function (check) {
+    const oor = afluisteren(), berichten = [];
+    relay(function (d, vanZender, lever) { berichten.push(d); lever(d); });
+    try {
+      const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+      mees.ev('bump("xp", 7)');
+      await mees.ev('linkShareFlow()');
+      await wacht();
+      const vier = koppelwoorden(mees), accMees = mees.get('JSON.stringify(ACC)');
+      check('testopzet: vier woorden', vier.length === 4);
+      ipad.ev('linkEntryFlow()');
+      typ(ipad, 'wordInp', eenAnderWoord(vier, 3));
+      ipad.tik('linkGo');
+      await wacht();
+      await wacht();
+      check('testopzet: de apparaten spraken elkaar via de relay (' + berichten.length + ' berichten)', berichten.length >= 3);
+      check('de iPad heeft geen account en vraagt niets over een profiel', ipad.get('ACC === null') && !ipad.ziet('id="linkYes"'));
+      check('de iPad zegt dat het niet lukte, en wat het kind dan doet: ' + ipad.scherm(), /lukte niet/.test(ipad.scherm()) && /Nieuwe code/.test(ipad.scherm()));
+      const nieuw = koppelwoorden(mees);
+      check('Mees laat nieuwe woorden zien (' + nieuw.join(' ') + ')', nieuw.length === 4 && nieuw.join() !== vier.join());
+      check('nergens Gelukt', !/Gelukt/.test(mees.scherm()) && !/Gelukt|Gekoppeld/.test(ipad.scherm() + toastTekst(ipad)));
+      check('het account van Mees is hetzelfde', mees.get('JSON.stringify(ACC)') === accMees);
+      check('de koppeltabel noemt het account niet', geenAccountIn(JSON.stringify(__server.links), mees));
+      check('geen bericht in de relay noemt het account of draagt het verzegeld', berichten.every(function (d) { return geenAccountIn(d, mees) && !/"account"/.test(d); }));
+      check('geen verzoek draagt het geheim', !oor.gezien.some(function (v) { return v.indexOf(mees.get('ACC.secret')) >= 0; }));
+    } finally { oor.stop(); __server.relay = null; }
+  });
+
+  await regel('[3.5] een relay die na het deel van het oude apparaat stilvalt: na een halve minuut nieuwe woorden op het oude apparaat en geen account op het nieuwe, en dezelfde woorden nog eens versturen niets', async function (check) {
+    let stil = false;
+    relay(function (d, vanZender, lever) { if (stil) return; lever(d); if (vanZender && /"deel"/.test(d)) stil = true; });
+    try {
+      const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+      await mees.ev('linkShareFlow()');
+      await wacht();
+      const vier = koppelwoorden(mees), accMees = mees.get('JSON.stringify(ACC)');
+      ipad.ev('linkEntryFlow()');
+      typ(ipad, 'wordInp', vier);
+      ipad.tik('linkGo');
+      await wacht();
+      check('testopzet: de relay viel stil na het deel van Mees', stil);
+      check('na vijf seconden staan dezelfde woorden er nog', koppelwoorden(mees).join() === vier.join());
+      await wacht(30000);
+      await wacht();
+      const nieuw = koppelwoorden(mees);
+      check('na een halve minuut nieuwe woorden op het oude apparaat (' + nieuw.join(' ') + ')', nieuw.length === 4 && nieuw.join() !== vier.join());
+      check('de iPad heeft geen account en zegt dat het niet lukte: ' + ipad.scherm(), ipad.get('ACC === null') && /lukte niet/.test(ipad.scherm()));
+      check('nergens Gelukt, en het account van Mees is hetzelfde', !/Gelukt/.test(mees.scherm()) && mees.get('JSON.stringify(ACC)') === accMees);
+      __server.relay = null;
+      const verzoeken = koppelVerzoeken(ipad), lijnen = ipad.leven.sockets.length;
+      typ(ipad, 'wordInp', vier);
+      ipad.tik('linkGo');
+      await wacht();
+      check('dezelfde woorden nog eens: geen verzoek en geen lijn (' + verzoeken.join(', ') + ')', verzoeken.length === 0 && ipad.leven.sockets.length === lijnen);
+      check('de iPad zegt dat het andere apparaat een nieuwe code moet maken: ' + ipad.scherm(), /Nieuwe code/.test(ipad.scherm()) && ipad.get('ACC === null'));
+    } finally { __server.relay = null; }
+  });
+
+  await regel('[3.5] een relay die het deel van het nieuwe apparaat twee keer brengt: nieuwe woorden op het oude apparaat en geen account op het nieuwe', async function (check) {
+    let dubbel = 0;
+    relay(function (d, vanZender, lever) { lever(d); if (!vanZender && /"deel"/.test(d)) { dubbel++; lever(d); } });
+    try {
+      const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+      await mees.ev('linkShareFlow()');
+      await wacht();
+      const vier = koppelwoorden(mees), accMees = mees.get('JSON.stringify(ACC)');
+      ipad.ev('linkEntryFlow()');
+      typ(ipad, 'wordInp', vier);
+      ipad.tik('linkGo');
+      await wacht();
+      await wacht();
+      check('testopzet: het deel van de iPad kwam twee keer', dubbel === 1);
+      const nieuw = koppelwoorden(mees);
+      check('nieuwe woorden op het oude apparaat (' + nieuw.join(' ') + ')', nieuw.length === 4 && nieuw.join() !== vier.join());
+      check('de iPad heeft geen account en zegt dat het niet lukte: ' + ipad.scherm(), ipad.get('ACC === null') && !ipad.ziet('id="linkYes"') && /lukte niet/.test(ipad.scherm()));
+      check('nergens Gelukt, en het account van Mees is hetzelfde', !/Gelukt/.test(mees.scherm()) && mees.get('JSON.stringify(ACC)') === accMees);
+    } finally { __server.relay = null; }
+  });
+
+  await regel('[3.5] een tweede lijn op het stoeltje van het nieuwe apparaat midden in de uitwisseling: nieuwe woorden op het oude apparaat en geen account op het nieuwe', async function (check) {
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+    let kaper = null;
+    relay(function (d, vanZender, lever) {
+      lever(d);
+      if (vanZender || kaper) return;
+      const kamer = mees.get('koppelZender && koppelZender.room'), rm = __server.wsrooms[kamer];
+      kaper = new WebSocket('ws://test.local/v1/room/ws');
+      kaper.onopen = function () { kaper.send(JSON.stringify({ room: kamer, seat: rm.order[1] })); };
+    });
+    try {
+      await mees.ev('linkShareFlow()');
+      await wacht();
+      const vier = koppelwoorden(mees), accMees = mees.get('JSON.stringify(ACC)');
+      ipad.ev('linkEntryFlow()');
+      typ(ipad, 'wordInp', vier);
+      ipad.tik('linkGo');
+      await wacht();
+      await wacht();
+      check('testopzet: een tweede lijn nam het stoeltje van de iPad', !!kaper && kaper.readyState === 1);
+      const nieuw = koppelwoorden(mees);
+      check('nieuwe woorden op het oude apparaat (' + nieuw.join(' ') + ')', nieuw.length === 4 && nieuw.join() !== vier.join());
+      check('de iPad heeft geen account en zegt dat het niet lukte: ' + ipad.scherm(), ipad.get('ACC === null') && !ipad.ziet('id="linkYes"') && /lukte niet/.test(ipad.scherm()));
+      check('nergens Gelukt, en het account van Mees is hetzelfde', !/Gelukt/.test(mees.scherm()) && mees.get('JSON.stringify(ACC)') === accMees);
+    } finally { __server.relay = null; if (kaper) kaper.close(); }
+  });
+
+  await regel('[3.5] een relay die de tag van het oude apparaat verandert: het nieuwe apparaat opent het account niet', async function (check) {
+    let veranderd = false;
+    relay(function (d, vanZender, lever) {
+      if (vanZender && /"account"/.test(d)) {
+        const m = JSON.parse(d);
+        m.tag = (m.tag[0] === 'A' ? 'B' : 'A') + m.tag.slice(1);
+        d = JSON.stringify(m);
+        veranderd = true;
+      }
+      lever(d);
+    });
+    try {
+      const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+      await mees.ev('linkShareFlow()');
+      await wacht();
+      ipad.ev('linkEntryFlow()');
+      typ(ipad, 'wordInp', koppelwoorden(mees));
+      ipad.tik('linkGo');
+      await wacht();
+      await wacht();
+      check('testopzet: de tag in het laatste bericht is veranderd', veranderd);
+      check('de iPad heeft geen account en zegt dat het niet lukte: ' + ipad.scherm(), ipad.get('ACC === null') && !ipad.ziet('id="linkYes"') && /lukte niet/.test(ipad.scherm()));
+    } finally { __server.relay = null; }
+  });
+
+  await regel('[3.5] een gast die in de kamer komt en niets zegt: na een halve minuut nieuwe woorden op het oude apparaat', async function (check) {
+    const mees = maakApparaat('Mees');
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const vier = koppelwoorden(mees), kamer = mees.get('koppelZender.room');
+    const stil = new WebSocket('ws://test.local/v1/room/ws');
+    stil.onopen = function () { stil.send(JSON.stringify({ room: kamer, seat: __server.wsrooms[kamer].order[1] })); };
+    try {
+      await wacht(5000);
+      check('testopzet: de gast zit in de kamer en dezelfde woorden staan er nog', stil.readyState === 1 && koppelwoorden(mees).join() === vier.join());
+      await wacht(30000);
+      await wacht();
+      const nieuw = koppelwoorden(mees);
+      check('na een halve minuut nieuwe woorden (' + nieuw.join(' ') + ')', nieuw.length === 4 && nieuw.join() !== vier.join());
+    } finally { stil.close(); }
+  });
+
+  await regel('[3.5] een koppelcode waarvan het venster nooit in beeld kwam, zit niet in de kamer', async function (check) {
+    const mees = maakApparaat('Mees');
+    mees.ev('showModal("<p>Iets anders</p>")');
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const kamer = mees.get('koppelZender && koppelZender.room'), stoel = mees.get('koppelZender && koppelZender.seat');
+    check('testopzet: de code wacht achter een ander venster', !!kamer && mees.get('modalQueue.length') === 1 && !/linkWoorden/.test(mees.modal()));
+    mees.ev('meldInPlaats("<p>Een melding</p>")');
+    await wacht();
+    check('testopzet: het venster met de code ging weg zonder in beeld te komen', mees.get('modalQueue.length') === 0 && !/linkWoorden/.test(mees.modal()));
+    const rm = __server.wsrooms[kamer];
+    check('het oude apparaat zit niet in de kamer', !rm || !rm.joined[stoel]);
+  });
+
+  await regel('[3.5] een tweede koppelcode terwijl de eerste nog op de server komt: alleen de tweede staat in de koppeltabel', async function (check) {
+    const mees = maakApparaat('Mees');
+    let eerste = true;
+    for (const k in __server.links) delete __server.links[k];
+    mees.netwerk.haak = function (url, o, f) {
+      if (eerste && /\/v1\/link$/.test(url)) { eerste = false; mees.ev('linkShareFlow()'); }
+      return f(url, o);
+    };
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    await wacht();
+    const codes = mees.get('koppelZender.codes.slice().sort()');
+    check('testopzet: de tweede code staat er', koppelwoorden(mees).length === 4 && codes.length === 2);
+    check('de koppeltabel heeft alleen de twee sleutels van de tweede code (' + Object.keys(__server.links).length + ')',
+      JSON.stringify(Object.keys(__server.links).sort()) === JSON.stringify(codes));
+  });
+
+  await regel('[3.5] een relay die drie uitwisselingen achter elkaar breekt: één keer vanzelf een nieuwe code, dan de zin en geen code in een kamer, en Nieuwe code begint opnieuw', async function (check) {
+    relay(breekTag);
+    try {
+      const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+      await mees.ev('linkShareFlow()');
+      await wacht();
+      const poging = async function () {
+        const w = koppelwoorden(mees);
+        ipad.ev('closeModal(); linkEntryFlow()');
+        typ(ipad, 'wordInp', w);
+        ipad.tik('linkGo');
+        await wacht();
+        await wacht();
+        return w;
+      };
+      const een = await poging();
+      const twee = koppelwoorden(mees);
+      check('na de eerste vanzelf een nieuwe code, met de zin dat het niet lukte', twee.length === 4 && twee.join() !== een.join() &&
+        zichtbaar(mees, 'linkWoorden') && /Dat lukte niet\. Hier is een nieuwe code\./.test(mees.scherm()));
+      check('testopzet: de iPad kreeg niets', ipad.get('ACC === null') && /lukte niet/.test(ipad.scherm()));
+      await poging();
+      const k = JSON.parse(mees.get('JSON.stringify({ room: koppelZender.room, seat: koppelZender.seat, codes: koppelZender.codes })'));
+      const rm = __server.wsrooms[k.room];
+      check('na de tweede geen nieuwe code: de woorden en de QR-code weg, en de zin: ' + tekstVan(mees, 'linkTijd'),
+        !zichtbaar(mees, 'linkWoorden') && !zichtbaar(mees, 'linkQR') && /^Dat lukte niet\. Tik op Nieuwe code\.$/.test(tekstVan(mees, 'linkTijd').trim()));
+      check('en geen code meer in een kamer of in de koppeltabel', (!rm || !rm.seats[k.seat] || rm.seats[k.seat].readyState !== 1) &&
+        k.codes.length === 2 && k.codes.every(function (c) { return !(c in __server.links); }));
+      mees.tik('linkNieuw');
+      await wacht();
+      const drie = koppelwoorden(mees);
+      check('Nieuwe code geeft weer woorden, zonder de zin dat het niet lukte', drie.length === 4 && zichtbaar(mees, 'linkWoorden') && !/lukte niet/.test(mees.scherm()));
+      await poging();
+      const vier = koppelwoorden(mees);
+      check('en na een mislukte uitwisseling weer één keer vanzelf een nieuwe code', vier.length === 4 && vier.join() !== drie.join() &&
+        zichtbaar(mees, 'linkWoorden') && /Hier is een nieuwe code/.test(mees.scherm()));
+      check('de iPad kreeg nooit een account', ipad.get('ACC === null'));
+    } finally { __server.relay = null; }
+  });
+
+  await regel('[3.5] het nieuwe apparaat kiest Nee: het oude apparaat zegt dat het profiel daar klaarstaat, en nooit Gelukt', async function (check) {
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    ipad.ev('linkEntryFlow()');
+    typ(ipad, 'wordInp', koppelwoorden(mees));
+    ipad.tik('linkGo');
+    await wacht();
+    check('testopzet: de iPad vraagt of hij het profiel overneemt', ipad.ziet('id="linkNo"'));
+    check('het oude apparaat zegt dat het profiel klaarstaat: ' + tekstVan(mees, 'linkTijd'), klaarOpAnder(mees));
+    ipad.tik('linkNo');
+    check('nooit Gelukt op het oude apparaat', !(await zagOoit(function () { return /Gelukt/.test(mees.scherm()); }, 60000)));
+    check('testopzet: de iPad is niet gekoppeld', ipad.get('ACC === null'));
+  });
+
+  await regel('[3.5] het nieuwe apparaat kiest pas na elf minuten Ja: het oude apparaat blijft zeggen dat het profiel klaarstaat, en zegt dan Gelukt', async function (check) {
+    zetDatum('2026-12-31T10:00:00');
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    ipad.ev('linkEntryFlow()');
+    typ(ipad, 'wordInp', koppelwoorden(mees));
+    ipad.tik('linkGo');
+    await wacht();
+    check('testopzet: de iPad vraagt of hij het profiel overneemt', ipad.ziet('id="linkYes"'));
+    setTimeout(function () {}, 11 * 60000);
+    await wacht(11 * 60000);
+    check('na elf minuten nog steeds de zin dat het profiel klaarstaat, geen Gelukt: ' + tekstVan(mees, 'linkTijd'), klaarOpAnder(mees) && !/Gelukt/.test(mees.scherm()));
+    ipad.tik('linkYes');
+    check('Gelukt zodra het nieuwe apparaat in het profiel staat', await zagOoit(function () { return /Gelukt/.test(tekstVan(mees, 'linkTijd')); }, 40000));
+  });
+
+  await regel('[3.5] de kamer van de code is weg voor er een gast kwam: de code werkt niet meer, en er komt niet vanzelf een nieuwe', async function (check) {
+    const mees = maakApparaat('Mees');
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const kamer = mees.get('koppelZender.room'), stoel = mees.get('koppelZender.seat'), rm = __server.wsrooms[kamer];
+    check('testopzet: het oude apparaat zit in de kamer', !!rm && !!rm.seats[stoel] && rm.seats[stoel].readyState === 1);
+    delete __server.wsrooms[kamer];
+    rm.seats[stoel]._sluit(1006, '', false);
+    await wacht(15000);
+    check('de code werkt niet meer: ' + tekstVan(mees, 'linkTijd'), /Deze code werkt niet meer\./.test(tekstVan(mees, 'linkTijd')) && !zichtbaar(mees, 'linkWoorden'));
+    check('geen nieuwe code vanzelf', mees.get('koppelZender.room') === kamer && !/Hier is een nieuwe code/.test(mees.scherm()));
+  });
+
+  await regel('[3.5] de nieuwe QR-code uit de scanner van de app op een apparaat met een eigen profiel: eerst de gewone vraag, dan de tweede, en Nee verandert niets', async function (check) {
+    const vreemde = maakApparaat(null), kind = maakApparaat('Mees');
+    kind.ev('bump("xp", 30)');
+    await vreemde.ev('linkShareFlow()');
+    await wacht();
+    const code = (koppelAdres(vreemde) || '').split('#SHLINK2:')[1] || '';
+    const eigen = kind.get('JSON.stringify([localStorage.getItem("schaakheld1"), ACC])');
+    check('testopzet: een QR-code van nu', /^[0-9a-f]{32}$/.test(code));
+    kind.ev('handleLinkQR(' + JSON.stringify(code) + ')');
+    await wacht();
+    check('eerst de gewone vraag', kind.ziet('id="linkYes"'));
+    kind.tik('linkYes');
+    check('dan de tweede vraag', kind.ziet('id="linkNiet"') && kind.ziet('id="linkMijn"'));
+    kind.tik('linkNiet');
+    await wacht();
+    check('Nee laat het profiel en het account zoals ze waren', kind.get('JSON.stringify([localStorage.getItem("schaakheld1"), ACC])') === eigen);
+  });
+
+  await regel('[3.5] de QR-code koppelt één keer en alleen zolang het scherm open is: een derde apparaat met hetzelfde adres krijgt niets, en na Klaar ook niet', async function (check) {
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null), tel = maakApparaat(null);
+    mees.ev('bump("xp", 12)');
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const adres = koppelAdres(mees) || '';
+    check('testopzet: de QR-code draagt SHLINK2 en zestien bytes', /#SHLINK2:[0-9a-f]{32}$/.test(adres));
+    check('het adres noemt het account niet', geenAccountIn(adres, mees));
+    openAdres(ipad, adres);
+    await wacht();
+    check('de iPad vindt het profiel van Mees', ipad.ziet('id="linkYes"') && /Mees/.test(ipad.scherm()));
+    ipad.tik('linkYes');
+    await wacht();
+    check('de iPad is gekoppeld', ipad.get('ACC.id') === mees.get('ACC.id') && ipad.get('P.xp') === 12);
+    openAdres(tel, adres);
+    await wacht();
+    check('een derde apparaat met hetzelfde adres krijgt geen account', tel.get('ACC === null') && !tel.ziet('id="linkYes"'));
+    check('en hoort dat de code niet meer werkt: ' + tel.scherm(), /werkt niet meer/.test(tel.scherm()));
+    check('het oude apparaat zegt Gelukt', await zagOoit(function () { return /Gelukt/.test(tekstVan(mees, 'linkTijd')); }, 40000));
+    mees.tik('linkDone');
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const tweede = koppelAdres(mees) || '';
+    check('testopzet: een nieuwe QR-code', /#SHLINK2:[0-9a-f]{32}$/.test(tweede) && tweede !== adres);
+    mees.tik('linkDone');
+    await wacht();
+    const tab = maakApparaat(null);
+    openAdres(tab, tweede);
+    await wacht();
+    check('na Klaar krijgt een apparaat met dat adres geen account, en hoort het dat: ' + tab.scherm(),
+      tab.get('ACC === null') && !tab.ziet('id="linkYes"') && /werkt niet meer/.test(tab.scherm()));
+  });
+
+  await regel('[3.5] na Klaar werken de vier woorden niet meer: geen account, en de zin dat ze niet werken', async function (check) {
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const vier = koppelwoorden(mees);
+    check('testopzet: vier woorden', vier.length === 4);
+    mees.tik('linkDone');
+    await wacht();
+    ipad.ev('linkEntryFlow()');
+    typ(ipad, 'wordInp', vier);
+    ipad.tik('linkGo');
+    await wacht();
+    check('geen account en geen vraag', ipad.get('ACC === null') && !ipad.ziet('id="linkYes"'));
+    check('de zin zegt dat de woorden niet werken, en vraagt om een nieuwe code: ' + ipad.scherm(), /Deze woorden werken niet\. Vraag op het andere apparaat een nieuwe code\. Lukt dat niet\? Zet daar de nieuwste SchaakHeld op\./.test(ipad.scherm()));
+  });
+
+  await regel('[3.5] de nieuwe QR-code van buiten op een apparaat met een eigen profiel: de uitleg, geen verzoek, en de code koppelt daarna een nieuw apparaat', async function (check) {
+    const mees = maakApparaat('Mees'), kind = maakApparaat('Fien'), ipad = maakApparaat(null);
+    kind.ev('bump("xp", 3)');
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const adres = koppelAdres(mees) || '', voor = kind.get('JSON.stringify([ACC, DOC])');
+    const verzoeken = koppelVerzoeken(kind);
+    openAdres(kind, adres);
+    await wacht();
+    check('Fien krijgt de uitleg, geen vraag', kind.ziet('id="linkBegrepen"') && !kind.ziet('id="linkYes"'));
+    check('geen verzoek, en niets veranderd (' + verzoeken.join(', ') + ')', verzoeken.length === 0 && kind.get('JSON.stringify([ACC, DOC])') === voor);
+    openAdres(ipad, adres);
+    await wacht();
+    check('de code koppelt daarna nog een nieuw apparaat', ipad.ziet('id="linkYes"') && /Mees/.test(ipad.scherm()));
+  });
+
+  await regel('[3.5] compat: een oude QR-code (SHLINK1) koppelt een nieuw apparaat nog, en een apparaat met een eigen profiel krijgt de uitleg zonder verzoek', async function (check) {
+    const mees = maakApparaat('Mees');
+    mees.ev('bump("xp", 4)');
+    await mees.ev('ensureAccount(); syncNow()');
+    await wacht();
+    const oud = 'https://test.local/schaakheld/#SHLINK1:' + mees.get('ACC.id + "." + ACC.secret');
+    const ipad = maakApparaat(null);
+    check('testopzet: het oude adres wordt gelezen', openAdres(ipad, oud) === true);
+    await wacht();
+    ipad.tik('linkYes');
+    await wacht();
+    check('de iPad nam het profiel over', ipad.get('ACC.id') === mees.get('ACC.id') && ipad.get('P.xp') === 4);
+    const kind = maakApparaat('Fien');
+    kind.ev('bump("xp", 3)');
+    const voor = kind.get('JSON.stringify([ACC, DOC])'), verzoeken = koppelVerzoeken(kind);
+    openAdres(kind, oud);
+    await wacht();
+    check('Fien krijgt de uitleg, geen vraag, geen verzoek, en niets veranderd', kind.ziet('id="linkBegrepen"') && !kind.ziet('id="linkYes"') &&
+      verzoeken.length === 0 && kind.get('JSON.stringify([ACC, DOC])') === voor);
+  });
+
+  await regel('[3.5] vier woorden zonder plek op de server, ook die van een oud apparaat: alleen de vraag naar de plek van de eerste twee, en de zin over een nieuwe code en de nieuwste SchaakHeld', async function (check) {
+    const ipad = maakApparaat(null), code = 'lang-beloven-kaal-neer';
+    /* zo zette een oud apparaat zijn code: onder een snelle hash van alle vier de woorden */
+    const oudeCode = await ipad.ev('lookupCode("SHLINK1-zoek:", ' + JSON.stringify(code) + ')');
+    __server.links[oudeCode] = { payload: 'oud', tot: __busNu() + LINK_TTL };
+    try {
+      const plek = await ipad.ev('lookupCode("SHLINK2-plek:", "lang-beloven")');
+      const verzoeken = koppelVerzoeken(ipad);
+      ipad.ev('linkEntryFlow()');
+      typ(ipad, 'wordInp', code.split('-'));
+      ipad.tik('linkGo');
+      await wacht();
+      check('één verzoek, naar de plek van lang en beloven (' + verzoeken.join(', ') + ')', verzoeken.length === 1 &&
+        /^\/v1\/link\/redeem /.test(verzoeken[0]) && verzoeken[0].indexOf(plek) >= 0);
+      check('de code van het oude apparaat is niet gevraagd', oudeCode in __server.links);
+      check('geen account', ipad.get('ACC === null'));
+      check('de zin zegt dat de woorden niet werken, en noemt een nieuwe code en de nieuwste SchaakHeld: ' + ipad.scherm(),
+        /Deze woorden werken niet\. Vraag op het andere apparaat een nieuwe code\. Lukt dat niet\? Zet daar de nieuwste SchaakHeld op\./.test(ipad.scherm()));
+    } finally { delete __server.links[oudeCode]; }
+  });
+
+  await regel('[3.5] compat: woorden waarmee een apparaat een uitwisseling deed, blijven een dag geweigerd, en een lijst die er niet is of niet te lezen is, telt als leeg', async function (check) {
+    zetDatum('2026-12-30T10:00:00');
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null, { opslag: (function () { const o = maakOpslag(); o.setItem('schaakheld-koppelpogingen', 'kapot{'); return o; })() });
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const vier = koppelwoorden(mees), fout = eenAnderWoord(vier, 2);
+    ipad.ev('linkEntryFlow()');
+    typ(ipad, 'wordInp', fout);
+    ipad.tik('linkGo');
+    await wacht();
+    await wacht();
+    check('testopzet: met een kapotte lijst liep de uitwisseling, en lukte niet', /lukte niet/.test(ipad.scherm()));
+    const bewaard = ipad.opslag.getItem('schaakheld-koppelpogingen') || '';
+    check('de lijst staat er, zonder de woorden zelf', bewaard.length > 0 && fout.every(function (w) { return bewaard.indexOf(w) < 0; }));
+    let verzoeken = koppelVerzoeken(ipad);
+    typ(ipad, 'wordInp', fout);
+    ipad.tik('linkGo');
+    await wacht();
+    check('dezelfde woorden binnen de dag: geen verzoek', verzoeken.length === 0);
+    const tab = herlaad(ipad);
+    await wacht();
+    verzoeken = koppelVerzoeken(tab);
+    tab.ev('closeModal(); linkEntryFlow()');
+    typ(tab, 'wordInp', fout);
+    tab.tik('linkGo');
+    await wacht();
+    check('ook na een herstart: geen verzoek', verzoeken.length === 0);
+    zetDatum('2026-12-31T10:30:00');
+    typ(tab, 'wordInp', fout);
+    tab.tik('linkGo');
+    await wacht();
+    check('na een dag gaat de vraag naar de plek weer (' + verzoeken.join(', ') + ')', verzoeken.length === 1 && /^\/v1\/link\/redeem /.test(verzoeken[0]));
   });
 
   await regel('[4.1] een revanche die de ander niet meer vraagt, telt bij een groet niet meer: dan begint er geen potje', async function (check) {
@@ -4791,12 +5290,13 @@ async function orakelTwee() {
     await wacht();
     const vier = (vreemde.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
     check('testopzet: vier woorden', vier.length === 4);
-    vreemde.tik('linkDone');
     const eigenAcc = kind.get('JSON.stringify(ACC)');
     kind.ev('linkEntryFlow()');
     typ(kind, 'wordInp', vier);
     kind.tik('linkGo');
     await wacht();
+    /* de woorden werken alleen zolang het scherm met de code open is: Klaar pas als het nieuwe apparaat het profiel vond */
+    vreemde.tik('linkDone');
     kind.tik('linkYes');
     await wacht();
     check('testopzet: de tweede vraag staat er', kind.ziet('id="linkNiet"') && kind.ziet('id="linkMijn"'));
@@ -4821,6 +5321,31 @@ async function orakelTwee() {
     check('het kind zit in het account van de vreemde', r.kind.get('ACC.id') === r.vreemde.get('ACC.id'));
     check('het profiel van de vreemde bevat nu het kind', /Mees/.test(r.opServer) && /vriendsam/.test(r.opServer));
     check('de vreemde ziet een nieuw apparaat', r.vreemde.get('anderApparaat()') === true);
+  });
+
+  await regel('[3.5] koppelen met een code vanuit de instellingen, op een apparaat met een eigen profiel: eerst de gewone vraag, dan de tweede, en Nee verandert niets', async function (check) {
+    const vreemde = maakApparaat(null), kind = maakApparaat('Mees');
+    kind.ev('bump("xp", 50)');
+    await vreemde.ev('linkShareFlow()');
+    await wacht();
+    const vreemdeWoorden = koppelwoorden(vreemde);
+    check('instellingen: testopzet: de vreemde laat vier woorden zien', vreemdeWoorden.length === 4);
+    const stand = function () { return kind.get('JSON.stringify([localStorage.getItem("schaakheld1"), localStorage.getItem("schaakheld-acc"), ACC])'); };
+    const voorInst = stand();
+    kind.tik('setBtn');
+    check('instellingen: de rij Koppel met een code staat onder Speel op een ander apparaat',
+      /id="setLink"[\s\S]*id="setKoppel"[\s\S]*Koppel met een code/.test(kind.modal()));
+    kind.tik('setKoppel');
+    check('instellingen: de rij opent de woordkiezer zonder account of code', kind.ziet('id="wordInp"') && stand() === voorInst);
+    typ(kind, 'wordInp', vreemdeWoorden);
+    kind.tik('linkGo');
+    await wacht();
+    check('instellingen: een code van een vreemde geeft eerst de gewone vraag', kind.ziet('id="linkYes"'));
+    kind.tik('linkYes');
+    check('instellingen: dan de tweede vraag, en nog niets veranderd', kind.ziet('id="linkNiet"') && stand() === voorInst);
+    kind.tik('linkNiet');
+    await wacht();
+    check('instellingen: Nee, niet koppelen laat ACC en localStorage ongemoeid', stand() === voorInst && kind.get('ACC === null') && !kind.open());
   });
 
   /* zelfde grenzen als de Go-test van 4.10: na 9,5 minuten nog wel, na 10,5 niet meer */

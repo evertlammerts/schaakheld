@@ -427,6 +427,7 @@ async function orakelBlok(naam, blok, gebouwd) {
     /* Een kamer waar na de regel niemand meer in zit, gaat met haar apparaten weg. Een regel zet de klok vaak in de
        toekomst, en dan wijkt geen kamer meer voor een nieuwe: na vierenzestig is de nep-server vol. */
     if (typeof __server !== 'undefined') for (const id in __server.wsrooms) if (!__kamerBezet(__server.wsrooms[id])) delete __server.wsrooms[id];
+    if (typeof __server !== 'undefined') __server.relay = null;
     echteDatum();
     Math.random = __echteRandom;
   }

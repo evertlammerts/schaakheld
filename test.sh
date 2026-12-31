@@ -108,6 +108,9 @@ fi
 node tools/compat/gate.mjs || exit 1
 node tools/compat/selftest.mjs || { echo "FAIL compat-selftest"; exit 1; }
 
+# De wiskunde van koppelen met vier woorden (CPace op P-256) met de echte Web Crypto van node: de DOM-shim rekent nep.
+node test/koppel-cpace.mjs || { echo "FAIL koppel-cpace"; exit 1; }
+
 # Layoutcontroles in een echte browser-engine, voor wat op schermmaten
 # hangt. Zonder playwright-cli een waarschuwing, zoals bij go.
 if command -v playwright-cli >/dev/null 2>&1; then

@@ -424,6 +424,28 @@ function __nepDigest(bytes) {
   for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 16777619) >>> 0;
   return __bytesUit(h, 32);
 }
+/* Nep-CPace: een publieke sleutel van 65 bytes is een punt van P-256. De app controleert elk binnenkomend deel op de
+   echte kromme, dus elke x die de nep maakt, ligt erop (P-256 uit SEC 2). De nep onthoudt bij elke x uit welk punt en
+   welke geheimen hij kwam: a(bG) en b(aG) geven zo dezelfde x, en twee verschillende G nooit. */
+var __P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+var __P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+var __punten = {};
+function __opKromme(b) {
+  let x = 0n;
+  for (let i = 0; i < b.length; i++) x = x << 8n | BigInt(b[i]);
+  if (x >= __P256_P) return false;
+  let g = ((x * x - 3n) * x + __P256_B) % __P256_P, e = (__P256_P - 1n) / 2n, r = 1n;
+  for (; e; e >>= 1n, g = g * g % __P256_P) if (e & 1n) r = r * g % __P256_P;
+  return r <= 1n;
+}
+function __puntNaar(pub, priv) {
+  const x = __hexVan(pub.slice(1, 33)), bron = __punten[x] || { basis: x, geheimen: [] };
+  const naar = { basis: bron.basis, geheimen: bron.geheimen.concat([priv.join(',')]).sort() };
+  for (let i = 0; ; i++) {
+    const uit = __nepDigest(new TextEncoder().encode(JSON.stringify(naar) + '/' + i));
+    if (__opKromme(uit)) { __punten[__hexVan(uit)] = naar; return uit; }
+  }
+}
 var crypto = {
   getRandomValues(arr) {
     for (let i = 0; i < arr.length; i++) {
@@ -445,6 +467,7 @@ var crypto = {
        (beide kanten leiden hetzelfde af), pub = priv in deze nep */
     deriveBits(params, key, bits) {
       let seed;
+      if (params.name === 'ECDH' && params.public.ecdhPub.length === 65) return Promise.resolve(__puntNaar(params.public.ecdhPub, key.ecdhPriv).buffer);
       if (params.name === 'ECDH') {
         const a = key.ecdhPriv.join(','), b = params.public.ecdhPub.join(',');
         seed = a < b ? a + '/' + b : b + '/' + a;
@@ -460,6 +483,16 @@ var crypto = {
       return Promise.resolve({ publicKey: { ecdhPub: arr }, privateKey: { ecdhPriv: arr } });
     },
     exportKey(fmt, key) { return Promise.resolve(new Uint8Array(key.ecdhPub).buffer); },
+    /* HMAC: deterministisch uit sleutel en bericht; verify rekent na */
+    sign(alg, key, data) {
+      return Promise.resolve(__nepDigest(new TextEncoder().encode(key.k + '|' + Array.from(new Uint8Array(data)).join(','))).buffer);
+    },
+    verify(alg, key, sig, data) {
+      return crypto.subtle.sign(alg, key, data).then(function (s) {
+        const a = new Uint8Array(s), b = new Uint8Array(sig);
+        return a.length === b.length && a.every(function (v, i) { return v === b[i]; });
+      });
+    },
     encrypt(params, key, data) {
       data = data instanceof Uint8Array ? data : new Uint8Array(data);
       const ks = __ksBytes(key.k), tag = __keyTag(key.k), out = new Uint8Array(data.length + 8);
@@ -860,8 +893,10 @@ function WebSocket(url) {
     /* zoals room.go: een speler stuurt de berichten van de server zelf niet door */
     if (__serverBericht(data)) return;
     self._rm.bericht = __busNu();
-    const p = peer();
-    if (p) lever(p, data);
+    /* __server.relay(data, van, stuur) speelt een relay die een test kwaad maakt: stuur(data) brengt een bericht bij de
+       ander, en wat de haak niet stuurt, komt niet aan */
+    const stuur = function (d) { const p = peer(); if (p) lever(p, d); };
+    if (typeof __server.relay === 'function') __server.relay(data, self, stuur); else stuur(data);
   };
   /* code en reden zoals de browser ze meldt: 1008 met een reden als de server
      de verbinding weigert (room.go), 1006 als de lijn wegvalt zonder

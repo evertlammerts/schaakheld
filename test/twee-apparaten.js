@@ -318,12 +318,13 @@ async function alles() {
   const vier = (evert.modal().match(/<span class="w-chip"><b>\d<\/b> [a-z]+<\/span>/g) || []).map(function (x) { return x.replace(/<[^>]+>|\d/g, '').trim(); });
   const code4 = vier.length === 4 ? vier.join('-') : undefined;
   ok('koppelen: Evert krijgt vier woorden om over te typen', !!code4);
-  evert.tik('linkDone');
   ipad.ev('linkEntryFlow()');
   typ(ipad, 'wordInp', code4.split('-'));
   ipad.tik('linkGo');
   await tik();
   ok('koppelen: de iPad vindt Everts profiel', ipad.ziet('Profiel gevonden') && ipad.ziet('Evert'));
+  /* de woorden werken alleen zolang het scherm met de code open is */
+  evert.tik('linkDone');
   ipad.tik('linkYes');
   await tik();
   ok('koppelen: zelfde account, en naam, punten en vriend staan er ook op',

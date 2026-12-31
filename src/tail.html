@@ -501,14 +501,18 @@ function applyRemoteDoc(remote) {
    random, pas aangemaakt zodra er echt gekoppeld wordt; zonder account
    blijft alles puur lokaal. Het profiel gaat client-side versleuteld
    (AES-GCM, sleutel via HKDF uit het secret) naar de server: die bewaart
-   alleen onleesbare bytes. Koppelen kan op twee manieren:
-   - QR: de credentials staan in het URL-fragment (SHLINK1:), dat de
-     camera-app opent; een fragment verlaat de browser nooit richting een
-     server. Geen scanner in de app nodig (iOS Safari kan dat toch niet).
-   - Vier woorden: de woorden zijn het geheim. De server krijgt alleen een
-     hash als opzoeksleutel plus een blob die met de woorden versleuteld
-     is, eenmalig inwisselbaar en vijf minuten geldig. */
-const LINK_PREFIX = 'SHLINK1:';
+   alleen onleesbare bytes. Koppelen kan op twee manieren, en het account
+   gaat alleen over verzegeld onder een sleutel die de server niet kan maken:
+   - QR (SHLINK2:): het URL-fragment draagt 16 willekeurige bytes; het
+     account staat in de koppeltabel, verzegeld onder een sleutel uit die
+     bytes. Een fragment verlaat de browser nooit richting een server.
+   - Vier woorden: de eerste twee wijzen een kamer aan, en de twee
+     apparaten maken daar met alle vier een sleutel (CPace). Een server die
+     vals speelt, mag per code één keer raden, en niets offline proberen.
+   Elke code werkt één keer, en alleen zolang het scherm met de code open
+   is. Een QR-code van een oudere versie (SHLINK1:) draagt het account zelf
+   en koppelt nog steeds. */
+const LINK_PREFIX = 'SHLINK1:', LINK_PREFIX2 = 'SHLINK2:';
 let SYNC_URL = 'https://schaak.bottledbits.com';
 try { SYNC_URL = localStorage.getItem('schaakheld-server') || SYNC_URL; } catch (e) {}
 
@@ -579,11 +583,119 @@ async function openJSON(secretStr, info, bytes) {
    Het domein scheidt koppel- van speelcodes, zodat dezelfde woorden in de
    twee werelden nooit dezelfde sleutel geven. */
 async function lookupCode(domein, words) {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', utf8b(domein + words)));
+  return hexVan(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8b(domein + words))).slice(0, 16));
+}
+function hexVan(b) {
   let hex = '';
-  for (let i = 0; i < 16; i++) hex += (d[i] >> 4).toString(16) + (d[i] & 15).toString(16);
+  for (let i = 0; i < b.length; i++) hex += (b[i] >> 4).toString(16) + (b[i] & 15).toString(16);
   return hex;
 }
+
+/* begin cpace */
+/* CPace uit de CPace-draft van de CFRG (draft-irtf-cfrg-cpace), op P-256 met alleen x-coördinaten. Web Crypto
+   vermenigvuldigt met ECDH; BigInt controleert een punt en rekent zijn y uit. G komt uit try-and-increment in plaats
+   van de SSWU-kaart van RFC 9380: die vraagt expand_message_xmd, sqrt_ratio en sgn0 erbij, en de lus hier deelt zijn
+   controle met die van een binnenkomend deel. */
+/* P-256 uit SEC 2 (versie 2, paragraaf 2.4.2): het priemgetal p, de coëfficiënt b, en x van het basispunt */
+const P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+const P256_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+const P256_GX = 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n;
+const KP_DSI = 'CPaceP256_TAI_SchaakHeld', KP_KANAAL = 'koppel-woorden', KP_KANDIDATEN = 40;
+const KP_ECDH = { name: 'ECDH', namedCurve: 'P-256' };
+/* lv_cat uit de draft: elk deel met zijn lengte ervoor, in LEB128 */
+function kpLv(...delen) {
+  const uit = [];
+  for (const d of delen) {
+    let n = d.length;
+    do { uit.push(n > 127 ? n & 127 | 128 : n); n >>= 7; } while (n);
+    for (const b of d) uit.push(b);
+  }
+  return new Uint8Array(uit);
+}
+const kpGetal = b => { let x = 0n; for (const v of b) x = x << 8n | BigInt(v); return x; };
+const kpBytes = x => { const b = new Uint8Array(32); for (let i = 31; i >= 0; i--, x >>= 8n) b[i] = Number(x & 255n); return b; };
+function kpMacht(g, e) {
+  let r = 1n;
+  for (g %= P256_P; e; e >>= 1n, g = g * g % P256_P) if (e & 1n) r = r * g % P256_P;
+  return r;
+}
+const kpF = x => ((x * x - 3n) * x + P256_B) % P256_P;
+/* Euler: x^3 - 3x + b is een kwadraat als zijn macht (p - 1) / 2 gelijk is aan 0 of 1 */
+const kpOpKromme = x => x < P256_P && kpMacht(kpF(x), (P256_P - 1n) / 2n) <= 1n;
+/* het punt met deze x en een even y; p is 3 modulo 4, dus de wortel is een macht */
+function kpTil(xb) {
+  const x = kpGetal(xb);
+  let y = kpMacht(kpF(x), (P256_P + 1n) / 4n);
+  if (y & 1n) y = P256_P - y;
+  const punt = new Uint8Array(65);
+  punt[0] = 4;
+  punt.set(kpBytes(x), 1);
+  punt.set(kpBytes(y), 33);
+  return punt;
+}
+const kpSid = (kamer, nonceOntvanger, nonceZender) => kpLv(utf8b(kamer), nonceOntvanger, nonceZender);
+/* Altijd alle kandidaten, ook na een goede: hoeveel werk de kaart doet, zegt dan niets over de woorden. De nullen
+   zijn zpad uit generator_string in de draft: DSI en woorden vullen samen het eerste blok van SHA-256. */
+async function kpPunt(woorden, sid) {
+  const prs = utf8b(woorden), dsi = utf8b(KP_DSI);
+  const gen = kpLv(dsi, prs, new Uint8Array(Math.max(0, 64 - 1 - kpLv(prs).length - kpLv(dsi).length)), utf8b(KP_KANAAL), sid);
+  const xs = await Promise.all(Array.from({ length: KP_KANDIDATEN }, (_, i) => {
+    const kandidaat = new Uint8Array(gen.length + 1);
+    kandidaat.set(gen);
+    kandidaat[gen.length] = i;
+    return crypto.subtle.digest('SHA-256', kandidaat);
+  }));
+  const goed = xs.map(x => kpOpKromme(kpGetal(new Uint8Array(x))));
+  const i = goed.indexOf(true);
+  if (i < 0) throw new Error('geen punt');
+  return kpTil(new Uint8Array(xs[i]));
+}
+/* Web Crypto neemt elk punt aan; het basispunt of het eigen deel terug zou een sleutel geven die de server kent */
+function kpDeelGoed(xb, eigen) {
+  if (!(xb instanceof Uint8Array) || xb.length !== 32) return false;
+  const x = kpGetal(xb);
+  return x !== P256_GX && x !== kpGetal(eigen) && kpOpKromme(x);
+}
+/* niet te exporteren: het geheim hoort bij deze ene poging */
+async function kpBegin(woorden, sid) {
+  const G = await crypto.subtle.importKey('raw', await kpPunt(woorden, sid), KP_ECDH, true, []);
+  const paar = await crypto.subtle.generateKey(KP_ECDH, false, ['deriveBits']);
+  return { priv: paar.privateKey, deel: new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: G }, paar.privateKey, 256)) };
+}
+/* de zender eerst, aan beide kanten, anders verschilt ISK; een tagsleutel per rol, zodat een tag niet terug kan */
+async function kpSleutels(eigen, ander, ontvanger, sid) {
+  if (!kpDeelGoed(ander, eigen.deel)) return null;
+  const A = await crypto.subtle.importKey('raw', kpTil(ander), KP_ECDH, true, []);
+  const K = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: A }, eigen.priv, 256));
+  const z = ontvanger ? ander : eigen.deel, o = ontvanger ? eigen.deel : ander;
+  const isk = new Uint8Array(await crypto.subtle.digest('SHA-256', kpLv(utf8b(KP_DSI + '_ISK'), sid, K, z, o, utf8b(KP_KANAAL))));
+  const basis = await crypto.subtle.importKey('raw', isk, 'HKDF', false, ['deriveKey']);
+  const leid = (info, alg, gebruik) => crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8b(info) },
+    basis, alg, false, gebruik);
+  const mac = { name: 'HMAC', hash: 'SHA-256', length: 256 };
+  return { isk, z, o, tagO: await leid('tag-ontvanger', mac, ['sign', 'verify']), tagZ: await leid('tag-zender', mac, ['sign', 'verify']),
+    zegel: await leid('zegel', { name: 'AES-GCM', length: 256 }, ['encrypt', 'decrypt']) };
+}
+async function kpTag(s, ontvanger) {
+  return new Uint8Array(await crypto.subtle.sign('HMAC', ontvanger ? s.tagO : s.tagZ, kpLv(s.z, s.o)));
+}
+async function kpTagGoed(s, ontvanger, tag) {
+  try { return tag instanceof Uint8Array && await crypto.subtle.verify('HMAC', ontvanger ? s.tagO : s.tagZ, tag, kpLv(s.z, s.o)); } catch (e) { return false; }
+}
+async function kpVerzegel(s, obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, s.zegel, utf8b(JSON.stringify(obj))));
+  const uit = new Uint8Array(12 + ct.length);
+  uit.set(iv);
+  uit.set(ct, 12);
+  return uit;
+}
+async function kpOpen(s, bytes) {
+  try {
+    return JSON.parse(new TextDecoder().decode(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, s.zegel, bytes.slice(12)))));
+  } catch (e) { return null; }
+}
+/* einde cpace */
 
 /* sync: eerst andermans stand ophalen en mergen, dan de samengevoegde
    stand terugzetten. Elk falen is stil; offline is gewoon een dag zonder
@@ -727,39 +839,22 @@ function deelAdres() {
   return /^https?:\/\//.test(location.origin) ? location.origin + location.pathname : WEBADRES;
 }
 
-function linkURL() {
-  return deelAdres() + '#' + LINK_PREFIX + ACC.id + '.' + ACC.secret;
-}
-
-/* oud apparaat: account (zo nodig) aanmaken, woordcode registreren,
-   profiel naar de server, en QR plus woorden tonen */
+/* Oud apparaat: een code laten zien. Het account gaat pas over als de sync het profiel onder de afgeleide sleutel zette
+   (toegang): het nieuwe apparaat hoeft het geheim dan nooit naar de server te sturen. De code werkt hoogstens één keer,
+   en alleen zolang zijn scherm open is: dicht, gelukt of mislukt haalt hem van de server. */
 const LINK_MS = 10 * 60000; /* linkTTL in server.go */
-let linkKlok = 0;
-async function linkShareFlow() {
+const KOPPEL_STIL_MS = 30000;
+let linkKlok = 0, koppelZender = null;
+async function linkShareFlow(opnieuw) {
   ensureAccount();
   clearTimeout(linkKlok);
-  const w = [];
-  for (let i = 0; i < 4; i++) {
-    const b = randBytes(2);
-    w.push(WOORDEN[(b[0] << 8 | b[1]) % WOORDEN.length]); /* 65536 % 1024 = 0: geen bias */
-  }
-  const code = w.join('-');
-  let serverOk = false;
-  /* wie de QR-code scant, rekent erop dat het profiel onder de afgeleide sleutel staat: eerst syncen */
-  const gesynct = syncHelemaal();
-  if (netAvailable()) {
-    try {
-      const payload = b64url(await sealJSON(code, 'koppel', ACC));
-      const r = await fetch(SYNC_URL + '/v1/link', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: await lookupCode('SHLINK1-zoek:', code), payload })
-      });
-      serverOk = r.status === 204;
-    } catch (e) {}
-  }
+  if (koppelZender) sluitKoppelcode(koppelZender);
+  const kz = koppelZender = { weg: false, gast: false, stap: 'leeg', ws: null, timer: 0, poging: 0, codes: [],
+    qr: '', room: null, seat: null, acc: null, woorden: '', gelukt: null, overgegeven: null, opnieuw: null };
   /* een server die een verzoek niet afmaakt, mag de code niet voor altijd tegenhouden */
-  const poging = await Promise.race([gesynct, new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
-  /* weigert de server het profiel, dan vindt het andere apparaat niets: dan geen code, hoe goed de code zelf ook aankwam */
+  const poging = await Promise.race([syncHelemaal(), new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
+  if (kz !== koppelZender || kz.weg) return;
+  /* weigert de server het profiel, dan vindt het andere apparaat niets: dan geen code */
   if (poging && poging.geweigerd) {
     showModal('<div class="m-emoji">🔑</div><h2>Nieuw apparaat koppelen</h2>' +
       '<p id="linkUitleg">De server is nu druk, dus ik kan nog geen code maken. Probeer het later nog eens!</p>' +
@@ -770,37 +865,70 @@ async function linkShareFlow() {
       });
     return;
   }
+  const w = [];
+  for (let i = 0; i < 4; i++) {
+    const b = randBytes(2);
+    w.push(WOORDEN[(b[0] << 8 | b[1]) % WOORDEN.length]); /* 65536 % 1024 = 0: geen bias */
+  }
+  kz.acc = ACC;
+  kz.woorden = w.join('-');
+  let serverOk = false;
+  /* het andere apparaat vindt het profiel alleen als deze sync het onder de afgeleide sleutel zette */
+  if (netAvailable() && poging && poging.ok && ACC.toegang === true) {
+    try { serverOk = await zetKoppelcode(kz, w); } catch (e) {}
+  }
+  if (kz !== koppelZender || kz.weg) return;
+  if (!serverOk) sluitKoppelcode(kz);
   const tot = Date.now() + LINK_MS;
   showModal('<div class="m-emoji">🔑</div><h2>Nieuw apparaat koppelen</h2>' +
     (serverOk
-      ? '<p id="linkUitleg">Tik op het nieuwe apparaat op Ik heb al een profiel. Typ daar deze vier woorden, of scan de code met de 📷-knop daar.</p>' +
+      ? (opnieuw === true ? '<p id="linkMis">Dat lukte niet. Hier is een nieuwe code.</p>' : '') +
+        '<p id="linkUitleg">Tik op het nieuwe apparaat op Ik heb al een profiel. Typ daar deze vier woorden, of scan de code met de 📷-knop daar.</p>' +
         '<div class="w-chips vier code-woorden" id="linkWoorden">' + w.map((x, i) => '<span class="w-chip"><b>' + (i + 1) + '</b> ' + x + '</span>').join('') + '</div>' +
-        '<p id="linkTijd"></p>'
-      : '<p><small>Geen verbinding met de server: alleen de QR-route werkt nu.</small></p>') +
-    '<div id="linkQR">' + QR.qrSvg(linkURL()) + '</div>' +
-    '<div class="m-btns"><button class="btn sun hidden" id="linkNieuw">Nieuwe code</button>' +
+        '<p id="linkTijd"></p>' +
+        '<p id="linkOpen"><small>Laat dit scherm open tot het andere apparaat klaar is. Dat heeft de nieuwste SchaakHeld nodig.</small></p>' +
+        '<div id="linkQR">' + QR.qrSvg(kz.qr) + '</div>'
+      : '<p>De server doet even niet mee. Probeer het zo nog eens! 🛜</p>') +
+    '<div class="m-btns"><button class="btn sun" id="linkNieuw">Nieuwe code</button>' +
     '<button class="btn plain" id="linkDone">Klaar</button></div>', () => {
       let open = true;
-      $('linkDone').addEventListener('click', () => { open = false; clearTimeout(linkKlok); closeModal(); });
-      $('linkNieuw').addEventListener('click', () => { open = false; closeModal(); linkShareFlow(); });
+      modalWeg = () => { open = false; clearTimeout(linkKlok); sluitKoppelcode(kz); };
+      $('linkDone').addEventListener('click', closeModal);
+      $('linkNieuw').addEventListener('click', () => { closeModal(); linkShareFlow(); });
       if (!serverOk) return;
-      koppelKijken(tot, () => open && modalOpen, () => {
-        open = false;
+      /* de oude woorden en de QR weg: anders probeert het kind ze toch */
+      const verberg = tekst => {
         clearTimeout(linkKlok);
-        for (const id of ['linkUitleg', 'linkWoorden', 'linkQR']) if ($(id)) $(id).style.display = 'none';
-        $('linkTijd').textContent = 'Gelukt! Je level, sterren en trofeeën staan nu ook op je andere apparaat.';
-      });
+        sluitKoppelcode(kz);
+        for (const id of ['linkMis', 'linkUitleg', 'linkWoorden', 'linkQR', 'linkOpen']) if ($(id)) $(id).style.display = 'none';
+        $('linkTijd').textContent = tekst;
+      };
+      const klaar = tekst => { open = false; verberg(tekst); };
+      kz.gelukt = () => {
+        if (!open) return;
+        klaar('Gelukt! Je level, sterren en trofeeën staan nu ook op je andere apparaat.');
+        $('linkNieuw').classList.add('hidden');
+      };
+      /* pas Ja op het andere apparaat koppelt: tot dan blijft het venster kijken, en zegt het nog geen Gelukt */
+      kz.overgegeven = () => { if (open) verberg('Je profiel staat klaar op het andere apparaat. Kies daar Ja, koppel!'); };
+      /* Na een poging die misging één keer vanzelf een nieuwe code; daarna beslist het kind, zodat een relay die vals
+         speelt niet zonder tik kan blijven raden. Zonder poging was er niets te raden. */
+      kz.opnieuw = poging => {
+        if (!open) return;
+        if (!poging) klaar('Deze code werkt niet meer.');
+        else if (opnieuw === true) klaar('Dat lukte niet. Tik op Nieuwe code.');
+        else { closeModal(); linkShareFlow(true); }
+      };
+      /* een venster dat in de rij wachtte, kan een code laten zien die intussen al weg is */
+      if (kz.weg) { klaar('Deze code werkt niet meer.'); return; }
+      /* pas in de kamer als de woorden in beeld zijn: een venster dat wacht, kan wegvallen zonder dat iets het sluit */
+      koppelZenderVerbind(kz);
+      koppelKijken(tot, () => open && modalOpen, kz.gelukt);
       /* hele minuten, nooit tikkende seconden: de tijd telt mee met de klok van het apparaat */
       const toon = () => {
         if (!$('linkTijd') || !open) return;
         const over = tot - Date.now();
-        if (over <= 0) {
-          $('linkTijd').textContent = 'Deze code werkt niet meer.';
-          /* de oude woorden en de QR weg: anders probeert het kind ze toch */
-          for (const id of ['linkUitleg', 'linkWoorden', 'linkQR']) if ($(id)) $(id).style.display = 'none';
-          $('linkNieuw').classList.remove('hidden');
-          return;
-        }
+        if (over <= 0) { klaar('Deze code werkt niet meer.'); return; }
         const min = Math.ceil(over / 60000);
         $('linkTijd').textContent = 'Werkt nog ' + min + (min === 1 ? ' minuut.' : ' minuten.');
         linkKlok = setTimeout(toon, (over % 60000) || 60000);
@@ -809,16 +937,123 @@ async function linkShareFlow() {
     });
 }
 
+/* De QR-route verzegeld in de koppeltabel, een kamer, en de plek van die kamer onder de eerste twee woorden. Een code
+   staat in codes voor zijn verzoek vertrekt, zodat sluiten hem ook weghaalt als het antwoord zoekraakte; ging de code
+   dicht terwijl zijn verzoek onderweg was, dan kan het weghalen eerder aankomen, en haalt het verzoek hem zelf weg. */
+async function zetKoppelcode(kz, w) {
+  const weg = code => fetch(SYNC_URL + '/v1/link/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }) }).catch(() => {});
+  const zet = async (code, payload) => {
+    kz.codes.push(code);
+    const gezet = (await fetch(SYNC_URL + '/v1/link', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, payload }) })).status === 204;
+    if (gezet && kz.weg) weg(code);
+    return gezet && !kz.weg;
+  };
+  const hex = hexVan(randBytes(16));
+  const doos = await sealJSON(hex, 'koppel-qr', { id: kz.acc.id, secret: kz.acc.secret, toegang: true });
+  if (kz.weg || !await zet(await lookupCode('SHLINK2-qr:', hex), b64url(doos))) return false;
+  kz.qr = deelAdres() + '#' + LINK_PREFIX2 + hex;
+  const r = await fetch(SYNC_URL + '/v1/room', { method: 'POST' });
+  if (r.status !== 200 || kz.weg) return false;
+  const kamer = await r.json();
+  if (!kamer || !ID_RE.test(kamer.room) || !ID_RE.test(kamer.seat) || !ID_RE.test(kamer.guest)) return false;
+  kz.room = kamer.room;
+  kz.seat = kamer.seat;
+  return zet(await lookupCode('SHLINK2-plek:', w[0] + '-' + w[1]), kamer.room + '.' + kamer.guest);
+}
+function sluitKoppelcode(kz) {
+  if (kz.weg) return;
+  kz.weg = true;
+  clearTimeout(kz.timer);
+  try { if (kz.ws) kz.ws.close(); } catch (e) {}
+  if (!netAvailable()) return;
+  for (const code of kz.codes) {
+    fetch(SYNC_URL + '/v1/link/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })
+      .catch(() => {});
+  }
+}
+/* een uitwisseling die anders eindigt dan gelukt, kost de code */
+function koppelMis(kz) {
+  if (kz.weg) return;
+  sluitKoppelcode(kz);
+  if (kz.opnieuw) kz.opnieuw(kz.gast);
+}
+function koppelWacht(kz) {
+  clearTimeout(kz.timer);
+  kz.timer = setTimeout(() => koppelMis(kz), KOPPEL_STIL_MS);
+}
+function koppelZenderVerbind(kz) {
+  if (kz.weg || typeof WebSocket === 'undefined') return;
+  let ws;
+  try { ws = new WebSocket(SYNC_URL.replace(/^http/, 'ws') + '/v1/room/ws'); } catch (e) { koppelMis(kz); return; }
+  kz.ws = ws;
+  ws.onopen = () => { if (kz.ws === ws && !kz.weg) ws.send(JSON.stringify({ room: kz.room, seat: kz.seat })); };
+  ws.onmessage = ev => { if (kz.ws === ws && !kz.weg) koppelZenderBericht(kz, ev.data); };
+  ws.onclose = ev => {
+    if (kz.ws !== ws || kz.weg) return;
+    /* zolang niemand in de kamer kwam, is er niets uitgewisseld en mag de lijn terugkomen; een kamer die weg is niet */
+    if (kz.gast || (ev && ev.code === 1008)) { koppelMis(kz); return; }
+    kz.poging++;
+    kz.timer = setTimeout(() => koppelZenderVerbind(kz), Math.min(1000 * 2 ** (kz.poging - 1), 10000));
+  };
+}
+function koppelGast(kz) {
+  kz.gast = true;
+  kz.stap = 'nonce';
+  koppelWacht(kz);
+}
+/* De zender neemt de eerste gast in de kamer en geen andere, en geeft het account pas als de tag van de ontvanger
+   klopt. Een bericht dat komt terwijl hij nog rekent, of dat niet op zijn beurt komt, kost de code. */
+async function koppelZenderBericht(kz, data) {
+  let m = null;
+  try { m = JSON.parse(data); } catch (e) {}
+  if (m && m.t === 'welkom' && !kz.gast) { kz.poging = 0; if (m.peer) koppelGast(kz); return; }
+  if (m && m.t === 'peer' && m.aan && !kz.gast) { koppelGast(kz); return; }
+  const stap = kz.stap;
+  kz.stap = 'bezig';
+  clearTimeout(kz.timer);
+  try {
+    if (!m || m.t !== 'koppel') throw new Error('geen koppelbericht');
+    if (stap === 'nonce') {
+      const nO = typeof m.nonce === 'string' ? b64urlBytes(m.nonce) : null;
+      if (!nO || nO.length !== 16 || m.deel != null) throw new Error('geen nonce');
+      const nZ = randBytes(16);
+      kz.sid = kpSid(kz.room, nO, nZ);
+      kz.eigen = await kpBegin(kz.woorden, kz.sid);
+      if (kz.weg || kz.stap !== 'bezig') return;
+      kz.ws.send(JSON.stringify({ t: 'koppel', nonce: b64url(nZ), deel: b64url(kz.eigen.deel) }));
+      kz.stap = 'deel';
+      koppelWacht(kz);
+      return;
+    }
+    if (stap === 'deel') {
+      const deel = typeof m.deel === 'string' ? b64urlBytes(m.deel) : null, tag = typeof m.tag === 'string' ? b64urlBytes(m.tag) : null;
+      const s = deel && tag ? await kpSleutels(kz.eigen, deel, false, kz.sid) : null;
+      if (!s || !await kpTagGoed(s, true, tag)) throw new Error('tag klopt niet');
+      const account = b64url(await kpVerzegel(s, { id: kz.acc.id, secret: kz.acc.secret, toegang: true }));
+      const eigenTag = b64url(await kpTag(s, false));
+      if (kz.weg || kz.stap !== 'bezig') return;
+      kz.ws.send(JSON.stringify({ t: 'koppel', tag: eigenTag, account }));
+      sluitKoppelcode(kz);
+      if (kz.overgegeven) kz.overgegeven();
+      return;
+    }
+    throw new Error('niet aan de beurt');
+  } catch (e) { koppelMis(kz); }
+}
+
 /* Na een koppelcode kijkt dit apparaat om de vijf tellen of er een nieuw apparaat in het profiel staat, tot de tien
-   minuten van de code om zijn, ook als het venster al dicht is. Wat er al was, telt niet: de lijst van eerst komt na
-   de eerste keer lezen, anders zou een eerder gekoppeld apparaat als nieuw tellen. */
+   minuten van de code om zijn, ook als het venster al dicht is, en daarna zolang het venster nog op Ja wacht. Wat er al
+   was, telt niet: de lijst van eerst komt na de eerste keer lezen, anders zou een eerder gekoppeld apparaat als nieuw
+   tellen. */
 let koppelKlok = 0;
 async function koppelKijken(tot, inVenster, gelukt) {
   clearTimeout(koppelKlok);
   await leesProfiel();
   const eerder = andereApparaten();
   const kijk = async () => {
-    if (Date.now() > tot) return;
+    if (Date.now() > tot && !inVenster()) return;
     await leesProfiel();
     if ([...andereApparaten()].some(d => !eerder.has(d))) { if (inVenster()) gelukt(); return; }
     koppelKlok = setTimeout(kijk, 5000);
@@ -918,20 +1153,113 @@ function woordInvoer(n, ids, onbekend) {
   };
 }
 
-/* nieuw apparaat: woorden inwisselen bij de server en ontsleutelen */
-async function redeemWords(code) {
-  if (!netAvailable()) return null;
+/* Nieuw apparaat: woorden waarmee het al een uitwisseling deed, een dag lang, als hash; de woorden zelf staan nergens.
+   Zo raadt een server die vals speelt per code hoogstens één keer tegen dit apparaat. */
+const POGINGEN_KEY = 'schaakheld-koppelpogingen', POGING_MS = 86400000;
+function leesPogingen() {
+  let d = null;
+  try { d = JSON.parse(opslag(POGINGEN_KEY)); } catch (e) {}
+  const nu = Date.now();
+  return d && d.v === 1 && Array.isArray(d.pogingen) ?
+    d.pogingen.filter(p => p && typeof p.h === 'string' && typeof p.t === 'number' && nu - p.t < POGING_MS) : [];
+}
+function bewaarPoging(h) {
+  return opslag(POGINGEN_KEY, JSON.stringify({ v: 1, pogingen: leesPogingen().concat([{ h, t: Date.now() }]) })) === true;
+}
+/* de woordroute: de plek van de kamer onder de eerste twee woorden, en dan de uitwisseling met alle vier; geeft het
+   account of null, en waarom het niet lukte aan fout: net, onbekend, al of mislukt */
+async function redeemWords(code, fout) {
+  const mis = reden => { if (fout) fout(reden); return null; };
+  if (!netAvailable()) return mis('net');
+  const w = code.split('-'), poging = await lookupCode('SHLINK2-poging:', code);
+  if (leesPogingen().some(p => p.h === poging)) return mis('al');
+  let r, plek = '';
   try {
-    const r = await fetch(SYNC_URL + '/v1/link/redeem', {
+    r = await fetch(SYNC_URL + '/v1/link/redeem', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: await lookupCode('SHLINK1-zoek:', code) })
+      body: JSON.stringify({ code: await lookupCode('SHLINK2-plek:', w[0] + '-' + w[1]) })
     });
-    if (r.status !== 200) return null;
-    const bytes = b64urlBytes((await r.json()).payload);
-    if (!bytes) return null;
-    const acc = await openJSON(code, 'koppel', bytes);
-    return geldigAcc(acc) ? { id: acc.id, secret: acc.secret, toegang: acc.toegang === true } : null;
-  } catch (e) { return null; }
+    if (r.status === 200) plek = String((await r.json()).payload || '');
+  } catch (e) { return mis('net'); }
+  if (r.status !== 200) return mis(r.status === 404 ? 'onbekend' : 'net');
+  const punt = plek.indexOf('.'), room = plek.slice(0, punt), seat = plek.slice(punt + 1);
+  if (punt < 0 || !ID_RE.test(room) || !ID_RE.test(seat)) return mis('onbekend');
+  /* wat niet bewaard kan worden, kan ook niet geweigerd worden: dan geen uitwisseling */
+  if (!bewaarPoging(poging)) return mis('mislukt');
+  return await koppelOntvang(room, seat, code) || mis('mislukt');
+}
+/* De ontvanger stuurt zijn nonce, krijgt nonce en deel van de zender, en stuurt zijn deel met zijn tag; pas als de tag
+   van de zender klopt, opent hij het account. Alles anders dan precies dat, op zijn beurt, is een mislukte poging. */
+function koppelOntvang(room, seat, woorden) {
+  return new Promise(klaar => {
+    if (typeof WebSocket === 'undefined') { klaar(null); return; }
+    let ws = null, stap = 'wacht', timer = 0, uit = false, sid = null, eigen = null, sleutels = null;
+    const nO = randBytes(16);
+    const einde = acc => {
+      if (uit) return;
+      uit = true;
+      clearTimeout(timer);
+      try { ws.close(); } catch (e) {}
+      klaar(acc);
+    };
+    const wacht = () => { clearTimeout(timer); timer = setTimeout(() => einde(null), KOPPEL_STIL_MS); };
+    const begin = () => { stap = 'deel'; ws.send(JSON.stringify({ t: 'koppel', nonce: b64url(nO) })); wacht(); };
+    try { ws = new WebSocket(SYNC_URL.replace(/^http/, 'ws') + '/v1/room/ws'); } catch (e) { klaar(null); return; }
+    ws.onopen = () => { if (!uit) ws.send(JSON.stringify({ room, seat })); };
+    /* na het laatste bericht gaat de zender meteen weg: wat de relay dan nog meldt, telt niet meer */
+    ws.onclose = () => { if (stap !== 'slot') einde(null); };
+    ws.onmessage = async ev => {
+      if (uit || stap === 'slot') return;
+      let m = null;
+      try { m = JSON.parse(ev.data); } catch (e) {}
+      if (m && m.t === 'welkom' && stap === 'wacht') { if (m.peer) begin(); return; }
+      if (m && m.t === 'peer' && m.aan && stap === 'wacht') { begin(); return; }
+      const nu = stap;
+      stap = nu === 'account' ? 'slot' : 'bezig';
+      clearTimeout(timer);
+      try {
+        if (!m || m.t !== 'koppel') throw new Error('geen koppelbericht');
+        if (nu === 'deel') {
+          const nZ = typeof m.nonce === 'string' ? b64urlBytes(m.nonce) : null, deel = typeof m.deel === 'string' ? b64urlBytes(m.deel) : null;
+          if (!nZ || nZ.length !== 16 || !deel) throw new Error('geen deel');
+          sid = kpSid(room, nO, nZ);
+          eigen = await kpBegin(woorden, sid);
+          sleutels = await kpSleutels(eigen, deel, true, sid);
+          if (!sleutels) throw new Error('deel geweigerd');
+          const tag = b64url(await kpTag(sleutels, true));
+          if (uit || stap !== 'bezig') return;
+          ws.send(JSON.stringify({ t: 'koppel', deel: b64url(eigen.deel), tag }));
+          stap = 'account';
+          wacht();
+          return;
+        }
+        if (nu === 'account') {
+          const tag = typeof m.tag === 'string' ? b64urlBytes(m.tag) : null, doos = typeof m.account === 'string' ? b64urlBytes(m.account) : null;
+          if (!tag || !doos || !await kpTagGoed(sleutels, false, tag)) throw new Error('tag klopt niet');
+          const acc = await kpOpen(sleutels, doos);
+          einde(geldigAcc(acc) ? { id: acc.id, secret: acc.secret, toegang: true } : null);
+          return;
+        }
+        throw new Error('niet aan de beurt');
+      } catch (e) { einde(null); }
+    };
+    wacht();
+  });
+}
+async function haalQRAccount(hex) {
+  if (!netAvailable()) return { fout: 'net' };
+  let r, payload = '';
+  try {
+    r = await fetch(SYNC_URL + '/v1/link/redeem', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: await lookupCode('SHLINK2-qr:', hex) })
+    });
+    if (r.status === 200) payload = String((await r.json()).payload || '');
+  } catch (e) { return { fout: 'net' }; }
+  if (r.status !== 200) return { fout: r.status === 404 ? 'weg' : 'net' };
+  let acc = null;
+  try { const bytes = b64urlBytes(payload); acc = bytes ? await openJSON(hex, 'koppel-qr', bytes) : null; } catch (e) {}
+  return geldigAcc(acc) ? { acc: { id: acc.id, secret: acc.secret, toegang: true } } : { fout: 'weg' };
 }
 async function fetchRemoteProfile(acc) {
   try {
@@ -1045,6 +1373,20 @@ function handleLinkString(rest) {
   confirmLinkFlow(acc);
   return true;
 }
+const QR_CODE_RE = /^[0-9a-f]{32}$/;
+function handleLinkQR(rest) {
+  if (!QR_CODE_RE.test(rest)) return false;
+  haalQRAccount(rest).then(uit => {
+    if (uit.acc) { confirmLinkFlow(uit.acc); return; }
+    showModal('<div class="m-emoji">🔑</div>' + (uit.fout === 'net'
+      ? '<h2>Geen verbinding</h2><p>De server doet even niet mee. Scan de code zo nog eens! 🛜</p>'
+      : '<h2>Deze code werkt niet meer</h2><p>Een code werkt één keer. Tik op het andere apparaat op Nieuwe code, en scan die.</p>') +
+      '<div class="m-btns"><button class="btn sun" id="linkWeg">Oké</button></div>', () => {
+        $('linkWeg').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
+      });
+  });
+  return true;
+}
 
 /* QR-route via het adres: de camera-app opent de PWA met de credentials in
    het fragment; dat halen we meteen uit de adresbalk en de historie. Werkt
@@ -1053,11 +1395,12 @@ function handleLinkString(rest) {
 function checkLinkFragment() {
   let h = '';
   try { h = location.hash || ''; } catch (e) {}
-  if (h.indexOf('#' + LINK_PREFIX) !== 0) return false;
-  const rest = h.slice(('#' + LINK_PREFIX).length);
+  const prefix = [LINK_PREFIX2, LINK_PREFIX].find(p => h.indexOf('#' + p) === 0);
+  if (!prefix) return false;
+  const rest = h.slice(prefix.length + 1), nu = prefix === LINK_PREFIX2;
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  if (eigenProfielNu() && linkAcc(rest)) { legUitLinkVanBuiten(); return true; }
-  return handleLinkString(rest);
+  if (eigenProfielNu() && (nu ? QR_CODE_RE.test(rest) : linkAcc(rest))) { legUitLinkVanBuiten(); return true; }
+  return nu ? handleLinkQR(rest) : handleLinkString(rest);
 }
 
 /* een link van buiten de app koppelt nooit een apparaat dat al een profiel heeft: wie hem opent, hoeft het kind niet te zijn */
@@ -1069,6 +1412,12 @@ function legUitLinkVanBuiten() {
     });
 }
 
+const KOPPEL_FOUT = {
+  onbekend: 'Deze woorden werken niet. Vraag op het andere apparaat een nieuwe code. Lukt dat niet? Zet daar de nieuwste SchaakHeld op.',
+  al: 'Deze woorden zijn al gebruikt. Tik op het andere apparaat op Nieuwe code.',
+  mislukt: 'Dat lukte niet. Tik op het andere apparaat op Nieuwe code.',
+  net: 'De server doet even niet mee. Probeer het zo nog eens! 🛜'
+};
 /* woordroute: kiezer met suggesties uit de (publieke) lijst; dat kost
    geen entropie en voorkomt typefouten */
 let koppelUitInstellingen = false;
@@ -1076,24 +1425,40 @@ function linkEntryFlow(uitInstellingen) {
   koppelUitInstellingen = uitInstellingen === true;
   showModal('<div class="m-emoji">🔑</div><h2>Profiel ophalen</h2>' +
     '<p class="bij-typen-weg">Vraag op het andere apparaat een koppelcode: tik daar op ⚙️ bovenaan, dan op Speel op een ander apparaat.</p>' +
+    '<p id="linkZin" class="hidden"></p>' +
     '<div id="wordChips" class="w-chips"></div>' + woordVeld('wordInp', 'typ de vier woorden') + '<div id="wordSugg" class="w-suggs"></div>' +
     '<div class="m-btns"><button class="btn sun" id="linkGo" disabled>Koppel! 🔑</button>' +
     '<button class="btn plain" id="linkScan">📷 Of scan de QR</button>' +
     '<button class="btn plain" id="linkTerug">Terug</button></div>', () => {
       $('linkScan').addEventListener('click', () => { closeModal(); openScanner('link'); });
       const invoer = woordInvoer(4, { chips: 'wordChips', inp: 'wordInp', sugg: 'wordSugg', knop: 'linkGo' });
-      $('linkGo').addEventListener('click', async () => {
+      const knop = $('linkGo');
+      let bezig = false;
+      /* wat er misging is wat het kind nu moet weten: de zin komt op de plek van de uitleg, en het woordveld blijft in beeld,
+         op een laag scherm ook zonder het plaatje */
+      const uitleg = $('modalBox').querySelector('.bij-typen-weg'), plaatje = $('modalBox').querySelector('.m-emoji');
+      const zin = tekst => {
+        $('linkZin').textContent = tekst;
+        $('linkZin').classList.toggle('hidden', !tekst);
+        uitleg.style.display = tekst ? 'none' : '';
+        plaatje.classList.toggle('laag-weg', !!tekst);
+      };
+      knop.addEventListener('click', async () => {
         const woorden = invoer.woorden();
-        if (!woorden) return;
-        $('linkGo').disabled = true;
-        const acc = await redeemWords(woorden.join('-'));
-        if (!acc) {
-          showToast('Die code klopt niet (meer). Vraag een nieuwe! 🔑');
-          invoer.wis();
-          return;
-        }
-        closeModal();
-        confirmLinkFlow(acc);
+        if (!woorden || bezig) return;
+        bezig = true;
+        invoer.wacht(true);
+        zin('Even verbinden… ⏳');
+        let reden = 'mislukt';
+        const acc = await redeemWords(woorden.join('-'), r => { reden = r; });
+        const hier = $('linkGo') === knop;
+        /* het andere apparaat zegt al Gelukt: ook als het kind intussen terugging, komt de vraag */
+        if (acc) { if (hier) closeModal(); confirmLinkFlow(acc); return; }
+        if (!hier) return;
+        bezig = false;
+        invoer.wacht(false);
+        invoer.wis();
+        zin(KOPPEL_FOUT[reden] || KOPPEL_FOUT.mislukt);
       });
       $('linkTerug').addEventListener('click', () => {
         closeModal();
@@ -4221,8 +4586,9 @@ function stopScan() {
   }
 }
 function openScanner(kind) {
-  const prefix = kind === 'play' ? PLAY_PREFIX : LINK_PREFIX;
-  const ander = kind === 'play' ? LINK_PREFIX : PLAY_PREFIX;
+  const prefixen = kind === 'play' ? [PLAY_PREFIX] : [LINK_PREFIX2, LINK_PREFIX];
+  const anderen = kind === 'play' ? [LINK_PREFIX2, LINK_PREFIX] : [PLAY_PREFIX];
+  const doe = { [PLAY_PREFIX]: handlePlayString, [LINK_PREFIX2]: handleLinkQR, [LINK_PREFIX]: handleLinkString };
   const titel = kind === 'play' ? 'Scan de speel-QR 🤝' : 'Scan de koppel-QR 🔑';
   const terug = kind === 'play' ? () => showHomeTab('vrienden') : () => linkEntryFlow(koppelUitInstellingen);
   const gum = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
@@ -4256,14 +4622,14 @@ function openScanner(kind) {
               res = jsQR(img.data, img.width, img.height);
             } catch (e) {}
             if (res && res.data) {
-              const txt = res.data, i = txt.indexOf(prefix);
-              if (i >= 0) {
+              const txt = res.data, prefix = prefixen.find(p => txt.indexOf(p) >= 0);
+              if (prefix) {
                 stopScan();
                 closeModal();
-                (kind === 'play' ? handlePlayString : handleLinkString)(txt.slice(i + prefix.length));
+                doe[prefix](txt.slice(txt.indexOf(prefix) + prefix.length));
                 return;
               }
-              if (txt.indexOf(ander) >= 0) $('scanHint').textContent = 'Dat is de andere soort code. 🙈';
+              if (anderen.some(p => txt.indexOf(p) >= 0)) $('scanHint').textContent = 'Dat is de andere soort code. 🙈';
             }
           }
           scanRAF = requestAnimationFrame(tick);
@@ -4739,7 +5105,7 @@ function spin(show, txt) {
    Met cancelable=true krijgt de modal een ✕ en sluit hij ook via een tik
    naast de kaart of Escape. Zonder die vlag sluit alleen een eigen knop,
    zodat keuzes met gevolgen (wissen, level-up, verbinden) bewust blijven. */
-let modalQueue = [], modalOpen = false, modalCancelable = false, modalKey = null, naVensterFns = [];
+let modalQueue = [], modalOpen = false, modalCancelable = false, modalKey = null, naVensterFns = [], modalWeg = null;
 function renderModal(html, setup, cancelable, key) {
   modalCancelable = !!cancelable;
   modalKey = key || null;
@@ -4761,6 +5127,10 @@ let modalVast = false;
 function closeModal() {
   if (modalVast) return;
   stopScan(); /* een openstaande camera vrijgeven zodra de modal wijzigt */
+  /* een koppelcode werkt alleen zolang zijn venster er is, hoe het ook weggaat */
+  const weg = modalWeg;
+  modalWeg = null;
+  if (weg) weg();
   if (modalQueue.length) {
     const next = modalQueue.shift();
     renderModal(next[0], next[1], next[2], next[3]);

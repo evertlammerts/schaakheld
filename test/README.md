@@ -12,6 +12,7 @@
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
 | nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh` | nginx en openssl, sh |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
+| koppelen | `koppel-cpace.mjs` | node, met de echte Web Crypto |
 | ios | `ios/Tests/`, via `ios/test.sh` | Xcode, iOS-simulator |
 
 De runners `run-engine.js`, `run-flow.js` en `run-twee.js` laden de
@@ -77,6 +78,13 @@ geladen is.
   nooit, een goed antwoord wel.
 - `layout/run.mjs`: alles wat op schermmaten hangt. Elke melding van de
   browser over het beleid van de pagina laat het geval falen.
+- `koppel-cpace.mjs`: de wiskunde van koppelen met vier woorden (CPace op
+  P-256). Het leest het stuk tussen `begin cpace` en `einde cpace` uit
+  `src/tail.html`, nooit een kopie, en rekent na met de echte Web Crypto
+  van node en een eigen kaart naar de kromme: de vaste waarden, beide kanten
+  dezelfde sleutel en een ander woord een andere, de controle van een deel
+  van de ander, en vaste vectoren voor het punt G. De DOM-shim rekent nep:
+  twee kanten worden het daar alleen eens met dezelfde woorden.
 
 ## Het orakel: gedrag dat nog niet gebouwd is
 
@@ -114,6 +122,10 @@ gedeeld.
   zodat een zet meteen staat) en `klokAf` (de klok van dit apparaat loopt
   zoveel ms voor of achter). `app.netwerk.haak = (url, o, fetch) => ...`
   stuurt de verzoeken van alleen dit apparaat.
+- `__server.relay = (bericht, van, stuur) => ...` maakt de relay kwaad
+  voor één test: elk bericht tussen twee stoeltjes gaat erdoor, en alleen
+  wat `stuur(bericht)` krijgt, komt bij de ander. Aan het eind van elke
+  test staat de relay weer gewoon.
 - `verzegelParen(opslag)` verzegelt de staten van een paar die een test in
   de opslag zet, zoals een apparaat ze bewaart: als tekst, met de versie.
 - `herlaad(app)`: de app gaat dicht (timers en sockets stoppen) en start
