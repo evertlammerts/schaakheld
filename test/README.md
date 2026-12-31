@@ -85,9 +85,13 @@ geladen is.
   woorden, alleenWoorden)` is een relay met eigen sleutels (`raad` is wat
   hij van het geheim van een link of uitnodiging denkt, `woorden` zijn gok
   voor het wachtwoord van een speelcode); `kNaRelay` zegt wat beide
-  kinderen dan moeten zien; `kVerbonden()` is een kamer van een speellink
-  met twee verbonden kinderen; `kWoorden(a, b)` verbindt twee kinderen met
-  een speelcode en geeft hun woorden.
+  kinderen dan moeten zien; `kLink(a, b)` brengt twee kinderen met een
+  speellink in een kamer en `kVerbonden()` doet dat met twee nieuwe
+  kinderen tot ze verbonden zijn; `kUitnodigingPotje()` is een potje van twee
+  vrienden in de kamer van een uitnodiging, met een zet van elk;
+  `kWoorden(a, b)` verbindt twee kinderen met een speelcode en geeft hun
+  woorden; `kTelKijk(app)` telt vanaf nu elk "kijk" dat de app van de ander
+  aannam, om een bericht dat de relay opnieuw aflevert te zien wegvallen.
 - `kamersleutel.mjs`: de wiskunde van de sleutel met de echte Web Crypto van
   node. Het haalt de functies uit `src/tail.html`, tussen de twee
   kommentaarregels die het blok openen en sluiten, en nooit uit een kopie.

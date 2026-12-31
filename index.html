@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-seG5s8MIqjactrhEVJ51wkc35lfvGszP5M0vh2aoiL4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6axQKUZ3xctkLvT9unFfwrag8lbssV0irokU2CuuaO0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -5304,8 +5304,10 @@ function leesSamenAlles() {
   return uit;
 }
 /* de vorm van een bewaard vriendenpotje, zonder de zetten na te spelen */
-/* een potje in een kamer heeft de sleutel van die kamer: zonder praat de app er niet */
-function samenVorm(r, k) { return samenVormZonderSleutel(r, k) && (r.room == null || geldigeSleutel(r.sleutel)); }
+/* een lopend potje in een kamer heeft de sleutel van die kamer, want zonder praat de app er niet; een afgelopen potje
+   van voor de sleutel hoeft niet meer in zijn kamer */
+function samenVorm(r, k) { return samenVormZonderSleutel(r, k) && (r.room == null || geldigeSleutel(r.sleutel) || !!geldigeUitslag(r.result)); }
+const vanVoorSleutel = r => r.room != null && !geldigeSleutel(r.sleutel);
 function samenVormZonderSleutel(r, k) {
   const id = x => typeof x === 'string' && ID_RE.test(x);
   /* een potje met een vriend kan zonder kamer bestaan: begonnen als uitdaging, of de kamer is weg */
@@ -5348,8 +5350,9 @@ function wisKapotteSamen() {
 }
 /* het potje van de verbinding: het lopende, anders het afgelopen potje dat het laatst veranderde */
 function leesSamen() {
-  /* met een weggehaalde vriend is er geen verbinding meer; wat die nog moet horen, staat in de staat van het paar */
-  const alle = leesSamenAlles().filter(b => !(b.r.fid && P.friends[b.r.fid] && P.friends[b.r.fid].weg));
+  /* met een weggehaalde vriend is er geen verbinding meer; wat die nog moet horen, staat in de staat van het paar. Een
+     potje van voor de sleutel kan zijn kamer niet meer in. */
+  const alle = leesSamenAlles().filter(b => !(b.r.fid && P.friends[b.r.fid] && P.friends[b.r.fid].weg) && !vanVoorSleutel(b.r));
   const af = alle.filter(b => b.r.result).sort((x, y) => (+y.r.updated || 0) - (+x.r.updated || 0));
   return alle.find(b => !b.r.result && b.r.state !== 'uitdaging') || af[0] || null;
 }
@@ -5493,26 +5496,28 @@ function samenHervat(b) {
   MP.paar = b.r.paar || null;
   Object.assign(MP, { over: !!MP.result, bekend: !!MP.result && uitslagVanAnderKant(MP.result, MP.myColor) });
   if (!MP.route) MP.route = { soort: 'geen' };
-  if (MP.isk) kamerZegelsVan(MP);
+  if (MP.isk) { const mp = MP; kamerZegelsVan(mp).catch(() => { if (MP === mp) kamerKapot(); }); }
   bewaarSamen();
 }
-/* Een potje in een kamer van voor de sleutel kan niet verder: die kamer heeft geen sleutel, en zonder praat de app in
-   geen kamer. Bij het openen gaat het weg; liep het nog, dan zegt de app waarom. Een potje dat ook zonder die reden niet
+/* Een lopend potje in een kamer van voor de sleutel kan niet verder: die kamer heeft geen sleutel, en zonder praat de
+   app in geen kamer. Bij het openen gaat het weg, en de app zegt waarom. Een afgelopen potje blijft: zijn einde komt
+   uit de opslag en telt dan één keer. De kaart wordt gelezen zoals hij bewaard staat, want een potje met een vriend
+   is pas te zien als de server zegt dat hij geen staten met een versie kent. Een potje dat ook zonder die reden niet
    te lezen is, blijft staan tot het kind het weghaalt, zoals elk potje dat niet te lezen is. */
 function samenZonderSleutelWeg() {
-  const g = samenRauw();
-  if (!g) return;
-  let weg = false, liep = false;
-  for (const k in g) {
-    const r = g[k];
-    if (!r || typeof r !== 'object' || r.room == null || geldigeSleutel(r.sleutel) || !leesSamenRecord(r, k, samenVormZonderSleutel)) continue;
+  let d;
+  try { d = JSON.parse(opslag(SAMEN_KEY)); } catch (e) { return; }
+  if (!(d && d.v === 1 && d.games && typeof d.games === 'object' && !Array.isArray(d.games))) return;
+  let weg = false;
+  for (const k in d.games) {
+    const r = d.games[k];
+    if (!r || typeof r !== 'object' || !vanVoorSleutel(r) || r.result != null || !leesSamenRecord(r, k, samenVormZonderSleutel)) continue;
     weg = true;
-    if (!r.result) liep = true;
-    delete g[k];
+    delete d.games[k];
   }
   if (!weg) return;
-  schrijfSamen(g);
-  if (liep) naarHuisMelding(...BIJGEWERKT);
+  opslag(SAMEN_KEY, Object.keys(d.games).length ? JSON.stringify(d) : null);
+  naarHuisMelding(...BIJGEWERKT);
 }
 /* de hele stand, voor de ander na elke verbinding en zodra die terug is */
 function samenStand() {
@@ -5764,10 +5769,13 @@ function hexBytes(h) {
   return b;
 }
 const bytesHex = b => Array.from(b, x => (x < 16 ? '0' : '') + x.toString(16)).join('');
+/* zonder het geheim van zijn route kan een relay ertussen de uitwisseling afmaken: dan liever geen sleutel */
 async function kamerGeheim(mp) {
   const r = mp.route || {}, f = r.soort === 'uitnodiging' && P.friends[r.fid];
-  if (r.soort === 'link' && typeof r.geheim === 'string') return hexBytes(r.geheim);
-  return f ? hkdfBits(f.k, 'kamer', 32) : new Uint8Array(0);
+  if (r.soort === 'link') { if (typeof r.geheim === 'string' && /^[0-9a-f]{32}$/.test(r.geheim)) return hexBytes(r.geheim); }
+  else if (r.soort === 'uitnodiging') { if (f) return hkdfBits(f.k, 'kamer', 32); }
+  else return new Uint8Array(0);
+  throw new Error('geen geheim');
 }
 /* de zegels en de plaatjes volgen uit de sleutel; na een herlading komen ze uit de bewaarde sleutel */
 function kamerZegelsVan(mp) {
@@ -5776,6 +5784,8 @@ function kamerZegelsVan(mp) {
   return Promise.all([mp.zegels, kamerAfdruk(isk).then(d => { mp.plaatjes = mpEmojiTrio(b64url(d)); })]);
 }
 const kamerCode = mp => !!mp.route && mp.route.soort === 'code';
+/* er loopt een uitwisseling: de eerste, of in een kamer van een uitnodiging een nieuwe terwijl de oude sleutel nog geldt */
+const kamerRuilt = mp => !mp.isk || (!!mp.ruil && !mp.ruil.klaar);
 function kamerLees(m, code) {
   const nonce = typeof m.nonce === 'string' && b64urlBytes(m.nonce);
   if (!nonce || nonce.length !== 16) return null;
@@ -5804,8 +5814,9 @@ async function kamerStuurEerste(mp, wacht) {
   mpKaal(kamerEerste(e));
   if (r.woord) mpKaal({ t: 'deel', deel: b64url(r.woord.eigen.deel) });
   if (r.tag) mpKaal({ t: 'bevestig', tag: b64url(r.tag) });
-  /* wist dit apparaat niet of de ander er was, dan gaat het eerste bericht opnieuw als dat van de ander binnenkomt */
-  if (wacht) { r.verstuurd = true; kamerWacht(mp); }
+  /* wist dit apparaat niet of de ander er was, dan gaat het eerste bericht opnieuw als dat van de ander binnenkomt; de
+     dertig tellen beginnen bij het eerste versturen, en een volgend bericht van de relay begint ze niet opnieuw */
+  if (wacht) { if (!r.verstuurd) kamerWacht(mp); r.verstuurd = true; }
 }
 /* had de ander na de uitwisseling nog niets verzegeld gestuurd (er is geen ontvangen paar), dan miste hij misschien de
    eigen tag; die volgt uit de sleutel, dus ook na een herlading */
@@ -5818,12 +5829,13 @@ async function kamerTagOpnieuw() {
 async function kamerSleutel(m) {
   const mp = MP, e = kamerLees(m, kamerCode(mp));
   if (!e) return;
-  if (mp.isk) {
+  if (!kamerRuilt(mp)) {
     if (mp.ruil && mp.ruil.hun && mp.ruil.hun.tekst === e.tekst) return;
     /* alleen in een kamer van een uitnodiging kan het andere apparaat van hetzelfde kind het stoeltje overnemen: dat
-       kent het geheim van de vrienden, dus een nieuwe uitwisseling kan lukken */
+       kent het geheim van de vrienden, dus een nieuwe uitwisseling kan lukken. De oude sleutel blijft, en het potje
+       daarmee bewaard, tot de tag van de nieuwe uitwisseling klopt. */
     if (mp.route.soort !== 'uitnodiging') { kamerKapot(); return; }
-    Object.assign(mp, { isk: null, zegels: null, ruil: null, ontvangen: null });
+    mp.ruil = null;
   }
   const r = kamerRuil(mp);
   if (r.hun) { if (r.hun.tekst !== e.tekst) kamerKapot(); return; }
@@ -5995,9 +6007,9 @@ function mpMsg(m) {
       MP.peerOn = m.peer === true;
       MP.peerWeg = m.peer === false;
       naEindeOpnieuw();
-      /* zonder sleutel eerst de uitwisseling; met sleutel gaat het verder waar het was: midden in of na een potje
+      /* loopt er een uitwisseling, dan eerst die; anders gaat het verder waar het was: midden in of na een potje
          (weer) verbonden, de hele stand naar de ander */
-      if (!MP.isk) { if (m.peer !== false) kamerStuurEerste(MP, m.peer === true); }
+      if (kamerRuilt(MP)) { if (m.peer !== false) kamerStuurEerste(MP, m.peer === true); }
       else { kamerTagOpnieuw(); mpHallo(); stuurStand(); }
       if (MP.S) thuisVerversen();
       if (samenInBeeld() && samenLoopt() && (MP.pogingen > 0 || MP.zetZonderNet)) zegBeurt();
@@ -6010,7 +6022,7 @@ function mpMsg(m) {
          miste alles van voor zijn verbinding */
       if (m.aan) {
         MP.beantwoord = null;
-        if (!MP.isk) kamerStuurEerste(MP, true); else { kamerTagOpnieuw(); mpHallo(); stuurStand(); }
+        if (kamerRuilt(MP)) kamerStuurEerste(MP, true); else { kamerTagOpnieuw(); mpHallo(); stuurStand(); }
       }
       /* eerlijk: de ander is weg, het potje blijft staan; geen belofte dat zetten vanzelf komen */
       if (samenInBeeld() && !session.over) {

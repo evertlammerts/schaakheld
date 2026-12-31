@@ -11,6 +11,8 @@ var K_OUD = 'Je maatje heeft een oudere SchaakHeld. Zet de app bij je maatje op 
 var K_AL = 'Deze woorden zijn al gebruikt.';
 var K_ZELFDE = 'Dat eerste woord heb jij ook.';
 var K_BIJGEWERKT = 'Jullie potje samen kan niet verder, want SchaakHeld is bijgewerkt. Begin samen een nieuw potje!';
+/* een kant die een goede tag kreeg, weet niet wat er bij de ander misging: voor hem kwam zijn maatje niet */
+var K_NIET_GEKOMEN = 'Je maatje is er nu even niet';
 
 /* de klok in stapjes vooruit, zodat elk bericht zijn beloftes afmaakt voor een timer van later afgaat, zoals op een echt apparaat */
 async function kTijd(ms) { await zagOoit(function () { return false; }, ms); }
@@ -29,7 +31,14 @@ function kLeesbaar(app, data) {
   return JSON.stringify(kaal) + '\n' + bytes.join('\n');
 }
 function kGastheer(app) { const rm = __server.wsrooms[app.get('MP.room')]; return rm ? rm.order[0] : null; }
+function kIsGast(van) { return __server.wsrooms[van._room].order[1] === van._seat; }
 function kSocket(room, seat) { const rm = __server.wsrooms[room]; return rm ? rm.seats[seat] : null; }
+/* hoe vaak de app van dit kind een "kijk" van de ander aannam, vanaf nu */
+function kTelKijk(x) {
+  const n = '__kijk' + x.naam;
+  x.ev('globalThis.' + n + ' = 0; var __kmk = mpMsg; mpMsg = function (m) { if (m && m.t === "kijk") globalThis.' + n + '++; return __kmk(m); }');
+  return function () { return globalThis[n]; };
+}
 function kGeheimen(x) { return x.get('Object.keys(P.friends).filter(function (k) { return !P.friends[k].weg; }).map(function (k) { return P.friends[k].k; }).join()'); }
 /* de functies van het blok van de sleutel, uit een apparaat: zo rekent een test met dezelfde code als de app */
 function kFuncties(app) {
@@ -137,16 +146,38 @@ function kNaRelay(check, a, b, st, vriendenVoor) {
   check('beide kinderen lezen dat verbinden niet veilig lukte (' + a.scherm() + ' | ' + b.scherm() + ')', a.ziet(K_FOUT) && b.ziet(K_FOUT));
 }
 
-/* een kamer met een speellink waarin beide kinderen het verbonden-venster zien */
-async function kVerbonden() {
-  const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+/* a maakt een speellink, b scant hem en zegt ja */
+async function kLink(a, b) {
   await a.ev('mpHostQR()');
   await wacht();
   scanQR(a, b);
   await wacht();
   b.tik('mpJa');
+}
+/* een kamer met een speellink waarin beide kinderen het verbonden-venster zien */
+async function kVerbonden() {
+  const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+  await kLink(a, b);
   await wacht();
   return { a, b };
+}
+/* Fien en Daan zijn vrienden, Fien nodigt Daan uit, en ze doen elk een zet in de kamer van de uitnodiging */
+async function kUitnodigingPotje() {
+  const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+  const fid = await wordenVrienden(a, b);
+  a.ev('mpVerlaat()');
+  b.ev('mpVerlaat()');
+  await wacht();
+  await nodigUit(a);
+  await b.ev('friendPoll()');
+  await wacht();
+  b.tik('invJa');
+  await wacht();
+  a.tik('mpGo');
+  await wacht();
+  await speel(a, b, 'e2e4');
+  await speel(a, b, 'e7e5');
+  return { a, b, fid };
 }
 /* een potje via een speellink met een zet van elk */
 async function kPotje() {
@@ -184,7 +215,7 @@ async function kWoorden(a, b) {
   await kWoordenVerbind(a, b);
   return w;
 }
-/* het wachtwoord zoals plan punt 1 het zegt: de twee tweede woorden, in de volgorde van de codes van de eerste woorden */
+/* het wachtwoord van een speelcode: de twee tweede woorden, in de volgorde van de codes van de eerste woorden */
 async function kWachtwoord(app, wa, wb) {
   const c = await app.ev('Promise.all([lookupCode("SHPLAY2-zoek:", ' + JSON.stringify(wa[0]) + '), lookupCode("SHPLAY2-zoek:", ' + JSON.stringify(wb[0]) + ')])');
   return (c[0] < c[1] ? [wa[1], wb[1]] : [wb[1], wa[1]]).join('-');
@@ -229,6 +260,46 @@ async function orakelKamer() {
       await kTijd(40000);
       kNaRelay(check, a, b, st, voor);
     } finally { __server.relay = null; }
+  });
+
+  await regel('[K1] de relay verandert alleen de tag van de gast en laat verder alles door: de kamer stopt aan beide kanten, en de gastheer leest dat verbinden niet veilig lukte', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan'), K = kFuncties(a);
+    let gedaan = false;
+    zetRelay(function (data, van) {
+      if (gedaan || kSoort(data) !== 'bevestig' || !kIsGast(van)) return undefined;
+      gedaan = true;
+      const t = K.b64urlBytes(JSON.parse(data).tag);
+      t[0] ^= 1;
+      return JSON.stringify({ t: 'bevestig', tag: K.b64url(t) });
+    });
+    try {
+      await kLink(a, b);
+      await kTijd(40000);
+      check('testopzet: de relay veranderde de tag', gedaan);
+      check('geen potje en geen kamer (' + a.get('!!MP') + ', ' + b.get('!!MP') + ')', a.get('MP === null && !session') && b.get('MP === null && !session'));
+      check('de gastheer leest dat verbinden niet veilig lukte (' + a.scherm() + ')', a.ziet(K_FOUT));
+      check('de gast leest dat het niet lukte of dat zijn maatje niet kwam (' + b.scherm() + ')', b.ziet(K_FOUT) || b.ziet(K_NIET_GEKOMEN));
+    } finally { __server.relay = null; }
+  });
+
+  /* zonder het geheim van de route zou de sleutel alleen uit ECDH komen, en die kan een relay ertussen afmaken */
+  await regel('[K1] een speellink of uitnodiging zonder zijn geheim geeft geen sleutel: missen beide kanten het geheim van de link, dan stopt de kamer toch', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+    const geheim = function (route) {
+      return a.ev('kamerGeheim({ route: ' + JSON.stringify(route) + ' }).then(function () { return "een geheim"; }, function () { return "geweigerd"; })');
+    };
+    check('een link zonder de bytes', await geheim({ soort: 'link' }) === 'geweigerd');
+    check('een uitnodiging van een vriend die dit apparaat niet kent', await geheim({ soort: 'uitnodiging', fid: 'abcdefabcdefabcd' }) === 'geweigerd');
+    await a.ev('mpHostQR()');
+    await wacht();
+    scanQR(a, b);
+    a.ev('delete MP.route.geheim');
+    await wacht();
+    b.tik('mpJa');
+    b.ev('delete MP.route.geheim');
+    await kTijd(40000);
+    check('geen potje en geen kamer (' + a.get('!!MP') + ', ' + b.get('!!MP') + ')', a.get('MP === null && !session') && b.get('MP === null && !session'));
+    check('beide kinderen lezen dat verbinden niet veilig lukte (' + a.scherm() + ' | ' + b.scherm() + ')', a.ziet(K_FOUT) && b.ziet(K_FOUT));
   });
 
   /* de woorden van een speelcode zijn het wachtwoord van een uitwisseling die de relay niet kan afmaken; die komt pas
@@ -338,15 +409,37 @@ async function orakelKamer() {
 
   /* ================= [K2] één uitwisseling per verblijf ================= */
 
-  await regel('[K2] een tweede eerste bericht na de uitwisseling, in een kamer van een speellink: de kamer stopt aan beide kanten', async function (check) {
+  await regel('[K2] een tweede eerste bericht na de uitwisseling, in een kamer van een speellink: de kamer stopt aan beide kanten, en de gastheer stuurt geen nieuw eerste bericht en geen tag', async function (check) {
     const { a, b } = await kVerbonden();
     check('testopzet: allebei verbonden', a.ziet('Verbonden met Daan') && b.ziet('Verbonden met Fien'));
-    const room = a.get('MP.room');
-    __server.lever(kSocket(room, kGastheer(a)), await kEerste(a));
-    await kTijd(40000);
-    check('geen potje', a.get('!session') && b.get('!session'));
-    check('beide stopten de kamer', a.get('MP === null') && b.get('MP === null'));
-    check('beide kinderen lezen het (' + a.scherm() + ' | ' + b.scherm() + ')', a.ziet(K_FOUT) && b.ziet(K_FOUT));
+    const room = a.get('MP.room'), zetelA = a.get('MP.seat'), log = __server.relayLog = [];
+    try {
+      __server.lever(kSocket(room, kGastheer(a)), await kEerste(a));
+      await kTijd(40000);
+      check('geen potje', a.get('!session') && b.get('!session'));
+      check('beide stopten de kamer', a.get('MP === null') && b.get('MP === null'));
+      check('beide kinderen lezen het (' + a.scherm() + ' | ' + b.scherm() + ')', a.ziet(K_FOUT) && b.ziet(K_FOUT));
+      const soorten = log.filter(function (x) { return x.van === zetelA; }).map(function (x) { return kSoort(x.data); });
+      check('geen eerste bericht of tag van de gastheer (' + soorten.join(' ') + ')', !soorten.some(function (t) { return t === 'sleutel' || t === 'bevestig'; }));
+    } finally { __server.relayLog = null; }
+  });
+
+  await regel('[K2] de relay stuurt de gastheer na het eerste bericht van de gast nog een ander eerste bericht en laat verder alles door: de kamer stopt aan beide kanten, en de gastheer leest dat verbinden niet veilig lukte', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan'), nieuw = await kEerste(a);
+    let gedaan = false;
+    zetRelay(function (data, van) {
+      if (gedaan || kSoort(data) !== 'sleutel' || !kIsGast(van)) return undefined;
+      gedaan = true;
+      return [data, nieuw];
+    });
+    try {
+      await kLink(a, b);
+      await kTijd(40000);
+      check('testopzet: de relay stuurde een tweede eerste bericht', gedaan);
+      check('geen potje en geen kamer (' + a.get('!!MP') + ', ' + b.get('!!MP') + ')', a.get('MP === null && !session') && b.get('MP === null && !session'));
+      check('de gastheer leest dat verbinden niet veilig lukte (' + a.scherm() + ')', a.ziet(K_FOUT));
+      check('de gast leest dat het niet lukte of dat zijn maatje niet kwam (' + b.scherm() + ')', b.ziet(K_FOUT) || b.ziet(K_NIET_GEKOMEN));
+    } finally { __server.relay = null; }
   });
 
   await regel('[K2] de relay houdt de tag van de gastheer tegen en stuurt de gast een nieuw eerste bericht: de kamer stopt aan beide kanten', async function (check) {
@@ -400,6 +493,46 @@ async function orakelKamer() {
     } finally { __server.relay = null; __server.relayLog = null; }
   });
 
+  /* met een nieuwe nonce rekent een kant een nieuw deel en een nieuwe tag uit: dat zou de relay een tweede gok geven */
+  await regel('[K2] een tweede eerste bericht tijdens de uitwisseling in een kamer van een speelcode: de kamer stopt, en er gaat geen tweede deel of tag uit', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan'), K = kFuncties(a), log = __server.relayLog = [];
+    let naar = null;
+    zetRelay(function (data, van, n) {
+      if (naar || kSoort(data) !== 'sleutel') return undefined;
+      naar = n._seat;
+      return [data, JSON.stringify({ t: 'sleutel', nonce: K.b64url(new Uint8Array(16).fill(9)) })];
+    });
+    try {
+      await kWoorden(a, b);
+      await kTijd(40000);
+      const anders = function (t, veld) {
+        const l = log.filter(function (x) { return x.van === naar && kSoort(x.data) === t; }).map(function (x) { return JSON.parse(x.data)[veld]; });
+        return l.filter(function (d, i) { return l.indexOf(d) === i; }).length;
+      };
+      check('testopzet: de relay stuurde een tweede eerste bericht', !!naar);
+      check('hoogstens één deel (' + anders('deel', 'deel') + ')', anders('deel', 'deel') <= 1);
+      check('hoogstens één tag (' + anders('bevestig', 'tag') + ')', anders('bevestig', 'tag') <= 1);
+      check('geen kamer (' + a.get('!!MP') + ', ' + b.get('!!MP') + ')', a.get('MP === null') && b.get('MP === null'));
+    } finally { __server.relay = null; __server.relayLog = null; }
+  });
+
+  /* de dertig tellen lopen per stap van de uitwisseling: een bericht van de relay is geen stap */
+  await regel('[K2] de relay houdt het eerste bericht van de gast tegen en meldt de gastheer elke twintig tellen dat de ander er is: na dertig tellen stopt de kamer toch', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+    zetRelay(function (data, van) { return kIsGast(van) ? null : undefined; });
+    try {
+      await kLink(a, b);
+      const sock = kSocket(a.get('MP.room'), a.get('MP.seat'));
+      let stopte = null;
+      for (let i = 1; i <= 6 && stopte === null; i++) {
+        await kTijd(20000);
+        if (a.get('MP === null')) stopte = i * 20; else __server.lever(sock, JSON.stringify({ t: 'peer', aan: true }));
+      }
+      check('de gastheer stopte de kamer tussen twintig en veertig tellen (' + stopte + ')', stopte === 40);
+      check('en het kind leest het (' + a.scherm() + ')', a.ziet(K_FOUT));
+    } finally { __server.relay = null; }
+  });
+
   await regel('[K2] een herlading midden in een potje houdt de sleutel en de plaatjes, en er komt geen nieuwe uitwisseling', async function (check) {
     let { a, b } = await kPotje();
     const sleutel = b.get('MP.isk'), plaatjes = b.get('MP.plaatjes');
@@ -440,6 +573,110 @@ async function orakelKamer() {
     a.tik('mpGo');
     await wacht();
     check('en ze spelen', a.get('!!session && session.online') && ipad.get('!!session && session.online') && a.fen() === ipad.fen());
+  });
+
+  await regel('[K2] het andere apparaat van het kind neemt het stoeltje over en mist het eerste bericht van de gastheer: komt het terug in de kamer, dan stuurt de gastheer het opnieuw en spelen ze door', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+    await wordenVrienden(a, b);
+    a.ev('mpVerlaat()');
+    b.ev('mpVerlaat()');
+    await wacht();
+    const ipad = await tweedeApparaat(b);
+    await wacht();
+    await nodigUit(a);
+    await b.ev('friendPoll()');
+    await ipad.ev('friendPoll()');
+    await wacht();
+    b.tik('invJa');
+    await wacht();
+    const eerst = a.get('MP && MP.isk'), zetelA = a.get('MP.seat'), st = { houd: true, weg: 0 };
+    check('testopzet: Daan zit in de kamer', !!eerst && b.get('MP && MP.isk') === eerst);
+    zetRelay(function (data, van) {
+      if (!st.houd || van._seat !== zetelA || (kSoort(data) !== 'sleutel' && kSoort(data) !== 'bevestig')) return undefined;
+      st.weg++;
+      return null;
+    });
+    try {
+      ipad.tik('invJa');
+      await wacht(3000);
+      check('testopzet: de relay hield het eerste bericht en de tag van Fien tegen', st.weg >= 2 && !ipad.get('MP && MP.isk'));
+      st.houd = false;
+      geenNetwerk(ipad);
+      await wacht(2000);
+      weerNetwerk(ipad);
+      await wacht(10000);
+      check('een nieuwe sleutel, dezelfde aan beide kanten', !!ipad.get('MP && MP.isk') && ipad.get('MP.isk') === a.get('MP && MP.isk') && a.get('MP.isk') !== eerst);
+      a.tik('mpGo');
+      await wacht();
+      check('en ze spelen', a.get('!!session && session.online') && ipad.get('!!session && session.online') && a.fen() === ipad.fen());
+    } finally { __server.relay = null; }
+  });
+
+  /* de oude sleutel blijft, en het potje daarmee bewaard, tot de tag van een nieuwe uitwisseling klopt */
+  await regel('[K2] in een kamer van een uitnodiging zet de relay midden in een potje een nieuw eerste bericht bij het kind aan zet: het houdt zijn sleutel, zet, herlaadt en speelt verder, zonder de zin over de update', async function (check) {
+    const p = await kUitnodigingPotje();
+    let x = aanZet(p.a, p.b);
+    const y = x === p.a ? p.b : p.a;
+    check('testopzet: een potje op de staat van het paar', x.fen() === y.fen() && x.get('MP.S.hist.length') === 2 && x.get('opStaat()'));
+    const zetel = x.get('MP.seat'), sleutel = x.get('MP.isk'), log = __server.relayLog = [];
+    zetRelay(function (data, van) { return van._seat === zetel ? null : undefined; });
+    try {
+      __server.lever(kSocket(x.get('MP.room'), zetel), await kEerste(y));
+      await kTijd(2000);
+      check('testopzet: een nieuwe uitwisseling begon', log.some(function (r) { return r.van === zetel && kSoort(r.data) === 'sleutel'; }));
+      check('de sleutel blijft zolang de nieuwe tag niet klopt', x.get('MP.isk') === sleutel);
+      await speel(x, y, 'g1f3');
+      __server.relay = null;
+      x = await kTerug(x);
+      await wacht(5000);
+      check('geen zin over de update (' + x.scherm() + ')', !x.ziet(K_BIJGEWERKT));
+      check('terug in het potje, met de zet (' + x.get('MP && MP.S && MP.S.hist.length') + ', ' + y.get('MP.S.hist.length') + ')',
+        x.get('!!(MP && session && session.online && !session.over)') && x.get('MP.S.hist.length') === 3 && x.fen() === y.fen());
+      await speel(x, y, 'b8c6');
+      check('en ze spelen verder', await zagOoit(function () { return x.fen() === y.fen() && x.get('MP.S.hist.length') === 4; }, 60000));
+    } finally { __server.relay = null; __server.relayLog = null; }
+  });
+
+  await regel('[K2] zonder staten met een versie: in een kamer van een uitnodiging zet de relay midden in een potje een nieuw eerste bericht bij het kind aan zet; het zet, zijn potje blijft bewaard met de oude sleutel, en na een herlading spelen ze verder', async function (check) {
+    const echt = fetch;
+    fetch = oudeServer(echt);
+    const log = __server.relayLog = [];
+    try {
+      const p = await kUitnodigingPotje();
+      let x = aanZet(p.a, p.b);
+      const y = x === p.a ? p.b : p.a;
+      check('testopzet: een potje in de kamer van de uitnodiging, niet op de staat', x.fen() === y.fen() && x.get('MP.S.hist.length') === 2 &&
+        !x.get('opStaat()') && x.get('MP.route.soort') === 'uitnodiging');
+      const zetel = x.get('MP.seat'), sleutel = x.get('MP.isk'), tot = log.length;
+      zetRelay(function (data, van) { return van._seat === zetel ? null : undefined; });
+      __server.lever(kSocket(x.get('MP.room'), zetel), await kEerste(y));
+      await kTijd(2000);
+      check('testopzet: een nieuwe uitwisseling begon', log.slice(tot).some(function (r) { return r.van === zetel && kSoort(r.data) === 'sleutel'; }));
+      await speel(x, y, 'g1f3');
+      const g = JSON.parse(x.opslag.getItem('schaakheld-samen')).games, r = g[Object.keys(g)[0]];
+      check('bewaard met de kamer, de oude sleutel en de zet (' + JSON.stringify([Object.keys(g).length, r.room, r.sleutel === sleutel, r.moves.length]) + ')',
+        Object.keys(g).length === 1 && !!r.room && r.sleutel === sleutel && r.moves.length === 3);
+      __server.relay = null;
+      x = await kTerug(x);
+      await wacht(5000);
+      check('het potje is niet kapot (' + tekstVan(x, 'verder') + ')', !x.get('samenKapot()') && !x.ziet(K_BIJGEWERKT));
+      check('terug in het potje met de oude sleutel', x.get('!!(MP && session && session.online && !session.over)') && x.get('MP.isk') === sleutel);
+      await speel(x, y, 'b8c6');
+      check('en ze spelen verder (' + y.get('MP && MP.S && MP.S.hist.length') + ')', x.fen() === y.fen() && y.get('MP.S.hist.length') === 4);
+    } finally { fetch = echt; __server.relay = null; __server.relayLog = null; }
+  });
+
+  await regel('[K2] een bewaarde sleutel waar Web Crypto na een herlading niets mee kan, stopt de kamer zoals een uitwisseling die faalt', async function (check) {
+    let { a, b } = await kPotje();
+    const subtle = crypto.subtle, echt = subtle.importKey;
+    subtle.importKey = function (f, k, alg) { return alg && alg.name === 'AES-GCM' ? Promise.reject(new Error('geweigerd')) : echt.apply(subtle, arguments); };
+    try {
+      b = herlaad(b);
+      await wacht();
+    } finally { subtle.importKey = echt; }
+    await wacht(5000);
+    check('Daan is niet meer in de kamer (' + b.get('!!MP') + ')', b.get('MP === null'));
+    check('Daan leest dat het potje stopte (' + tekstVan(b, 'verder') + ')', /is gestopt/.test(tekstVan(b, 'verder')) || b.ziet('is gestopt'));
   });
 
   /* ================= [K3] verzegeld ================= */
@@ -509,6 +746,91 @@ async function orakelKamer() {
       await wacht();
       check('testopzet: Daan is terug', b.get('!!(MP && MP.open)'));
       check('het oude bericht valt weg bij de herladen Daan', globalThis.__kijk === 0);
+    } finally { __server.relayLog = null; }
+  });
+
+  await regel('[K3] na de sleutel zet de relay onverzegelde berichten in de kamer: een groet, een stand, remise, opgeven en weg; niets ervan telt', async function (check) {
+    const { a, b } = await kPotje();
+    const sock = kSocket(b.get('MP.room'), b.get('MP.seat'));
+    const naam = b.get('MP.peerName'), nr = b.get('MP.gameNo'), ply = b.get('MP.S.hist.length');
+    const stand = b.get('(function () { var s = samenStand(); s.jij = MP.myColor; s.z = zettenNaarBus(["e2e4", "e7e5", "d2d4", "d7d5"]); return JSON.stringify(s); })()');
+    __server.lever(sock, JSON.stringify({ t: 'hallo', naam: 'Boef', bewijzen: [], sessie: 9, vr: { sessie: 9, wil: 0, nee: 0, zag: 0, voor: null }, staten: true }));
+    __server.lever(sock, stand);
+    __server.lever(sock, JSON.stringify({ t: 'remise?', gameNo: nr, ply: ply }));
+    __server.lever(sock, JSON.stringify({ t: 'opgave', gameNo: nr, ply: ply }));
+    __server.lever(sock, JSON.stringify({ t: 'weg' }));
+    await kTijd(5000);
+    check('de naam blijft (' + b.get('MP && MP.peerName') + ')', b.get('MP && MP.peerName') === naam);
+    check('het potje loopt nog bij Daan, met dezelfde zetten', b.get('!!(MP && session && session.online && !session.over && !MP.result)') && b.get('MP.S.hist.length') === ply);
+    check('geen zin van een oudere app', !b.ziet(K_OUD));
+    await speel(a, b, 'g1f3');
+    check('een zet komt nog aan', a.fen() === b.fen() && b.get('MP.S.hist.length') === 3);
+  });
+
+  await regel('[K3] na een herlading houdt de relay alles van de ander vast en levert eerst een oud verzegeld bericht af: het valt weg', async function (check) {
+    let { a, b } = await kPotje();
+    const log = __server.relayLog = [];
+    try {
+      a.ev('mpSend({ t: "kijk" })');
+      await wacht();
+      const zetelA = a.get('MP.seat'), oud = log.filter(function (x) { return x.van === zetelA && kSoort(x.data) === 'dicht'; }).pop();
+      check('testopzet: Daan nam het aan', b.get('JSON.stringify(MP.ontvangen)') !== 'null');
+      zetRelay(function (data, van) { return van._seat === zetelA ? null : undefined; });
+      b = await kTerug(b);
+      await wacht(3000);
+      const kijk = kTelKijk(b);
+      __server.lever(kSocket(b.get('MP.room'), b.get('MP.seat')), oud.data);
+      await wacht();
+      check('testopzet: Daan is terug', b.get('!!(MP && MP.open)'));
+      check('het oude bericht valt weg (' + kijk() + ')', kijk() === 0);
+    } finally { __server.relayLog = null; __server.relay = null; }
+  });
+
+  await regel('[K3] na de uitwisseling levert de relay de tag van de ander nog eens af en daarna een oud verzegeld bericht: het valt weg', async function (check) {
+    const log = __server.relayLog = [];
+    try {
+      const { a, b } = await kPotje();
+      const zetelA = a.get('MP.seat');
+      a.ev('mpSend({ t: "kijk" })');
+      await wacht();
+      const tag = log.filter(function (x) { return x.van === zetelA && kSoort(x.data) === 'bevestig'; })[0];
+      const oud = log.filter(function (x) { return x.van === zetelA && kSoort(x.data) === 'dicht'; }).pop();
+      const kijk = kTelKijk(b), sock = kSocket(b.get('MP.room'), b.get('MP.seat'));
+      __server.lever(sock, tag.data);
+      __server.lever(sock, oud.data);
+      await wacht();
+      check('het oude bericht valt weg (' + kijk() + ')', kijk() === 0);
+    } finally { __server.relayLog = null; }
+  });
+
+  /* de sleutel hoort bij de kamer en het paar van verblijf en volgnummer bij de ander, niet bij een potje */
+  await regel('[K3] na een revanche in dezelfde kamer valt een verzegeld bericht uit het vorige potje weg, ook bij een herladen ontvanger', async function (check) {
+    let { a, b } = await kPotje();
+    const log = __server.relayLog = [];
+    try {
+      a.ev('mpSend({ t: "kijk" })');
+      await wacht();
+      const zetelA = a.get('MP.seat'), eerste = a.get('MP.gameId');
+      const oud = log.filter(function (x) { return x.van === zetelA && kSoort(x.data) === 'dicht'; }).pop();
+      await geefOp(a);
+      await wacht();
+      tikTekst(a, 'Revanche');
+      await wacht(2000);
+      tikTekst(b, 'Revanche');
+      await wacht(5000);
+      const nieuw = function (x) { return x.get('MP && session && session.online && !session.over ? MP.gameId : null'); };
+      check('testopzet: een nieuw potje in dezelfde kamer', !!nieuw(b) && nieuw(b) !== eerste && nieuw(a) === nieuw(b) && b.get('MP.room') === a.get('MP.room'));
+      let kijk = kTelKijk(b);
+      __server.lever(kSocket(b.get('MP.room'), b.get('MP.seat')), oud.data);
+      await wacht();
+      check('het bericht uit het vorige potje valt weg (' + kijk() + ')', kijk() === 0);
+      b = await kTerug(b);
+      await wacht(5000);
+      check('testopzet: Daan is terug in het nieuwe potje', b.get('!!(MP && MP.open)') && nieuw(b) !== null && nieuw(b) !== eerste);
+      kijk = kTelKijk(b);
+      __server.lever(kSocket(b.get('MP.room'), b.get('MP.seat')), oud.data);
+      await wacht();
+      check('ook na de herlading (' + kijk() + ')', kijk() === 0);
     } finally { __server.relayLog = null; }
   });
 
@@ -621,6 +943,25 @@ async function orakelKamer() {
     check('het geheim komt uit de sleutel van de kamer', k === await vriendUitSleutel(a) && k === await vriendUitSleutel(b));
   });
 
+  /* een vreemde met de link ziet de bewijzen van de gastheer in zijn groet; met één bewijs voor beide rollen zou
+     hij ze kunnen terugsturen als die van een vriend */
+  await regel('[K5] een vreemde met de speellink stuurt de bewijzen van de gastheer terug: de gastheer ziet hem niet als zijn vriend', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+    const fid = await wordenVrienden(a, b);
+    a.ev('mpVerlaat()');
+    b.ev('mpVerlaat()');
+    await wacht();
+    check('testopzet: vrienden', !!fid && !!a.get('P.friends[' + JSON.stringify(fid) + ']'));
+    const c = maakApparaat('Boef');
+    c.ev('globalThis.__echoBoef = null; mpBewijzen = function () { return Promise.resolve(new Map((globalThis.__echoBoef || []).map(function (x) { return [x, "x"]; }))); };' +
+      'var __kme = mpMsg; mpMsg = function (m) { var r = __kme(m); if (m && m.t === "hallo" && Array.isArray(m.bewijzen) && !globalThis.__echoBoef) { globalThis.__echoBoef = m.bewijzen.slice(); mpHallo(); } return r; }');
+    await kLink(a, c);
+    await wacht();
+    await wacht();
+    check('testopzet: Boef stuurde de bewijzen van Fien terug', !!globalThis.__echoBoef && a.ziet('Verbonden met Boef'));
+    check('Fien ziet Boef niet als Daan (' + a.get('MP && MP.bewezenFid') + ')', a.get('!!MP && !MP.bewezen && !MP.bewezenFid && !MP.viaFriend'));
+  });
+
   /* ================= [K6] een oudere app ================= */
 
   await regel('[K6] een maatje met een oudere app (zijn groet zonder uitwisseling): één zin, geen potje, en daarna stuurt de app niets meer', async function (check) {
@@ -658,8 +999,21 @@ async function orakelKamer() {
   const OUD_POTJE = { v: 1, games: { potjeVanVoor1: { gameId: 'potjeVanVoor1', fid: null, room: 'kamerVanVoor01', seat: 'stoelVanVoor01', host: true,
     myColor: 'w', gameNo: 1, moves: ['e2e4', 'e7e5'], peerName: 'Daan', result: null, offer: null, shown: false, vriendWeet: false, sessie: 2,
     kamer: null, nogTonen: null, terugZeggen: false, tel: null, herhaalGezegd: null, beurtT: 1, updated: 1 } } };
+  const OUD_PROFIEL = { v: 2, epoch: 0, cnt: { xp: { d1: 520 }, stars: { d1: 40 } }, set: { badges: { winst: true } },
+    lww: { name: { v: 'Fien', t: 1 } }, max: { best: 0, goal: {} }, friends: {}, loc: {} };
+  /* Fien opent de app met het profiel en een potje van de vorige release; velden komen over het potje heen */
+  const kVanVoor = async function (velden) {
+    const opslag = maakOpslag(), oud = JSON.parse(JSON.stringify(OUD_POTJE));
+    Object.assign(oud.games.potjeVanVoor1, velden || {});
+    opslag.setItem('schaakheld-samen', JSON.stringify(oud));
+    opslag.setItem('schaakheld1', JSON.stringify(OUD_PROFIEL));
+    const a = maakApparaat('Fien', { opslag: opslag, herstart: true });
+    await wacht();
+    return a;
+  };
+  const kBewaardVanVoor = function (a) { return (a.opslag.getItem('schaakheld-samen') || '').indexOf('potjeVanVoor1') >= 0; };
   /* dit apparaat is bijgewerkt en weet niet of het andere het ook is: de zin zegt dat, en niet dat het andere oud is */
-  await regel('[K7] een potje in een kamer van voor de sleutel valt bij het openen weg, met de zin over de update, en de app gaat de kamer niet in', async function (check) {
+  await regel('[K7] een lopend potje in een kamer van voor de sleutel valt bij het openen weg, met de zin over de update, en de app gaat de kamer niet in', async function (check) {
     const opslag = maakOpslag();
     opslag.setItem('schaakheld-samen', JSON.stringify(OUD_POTJE));
     opslag.setItem('schaakheld1', JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: { name: { v: 'Fien', t: 1 } }, max: { best: 0, goal: {} }, friends: {}, loc: {} }));
@@ -671,24 +1025,67 @@ async function orakelKamer() {
     check('geen lijn naar de oude kamer', a.leven.sockets.length === 0 && a.get('MP === null'));
   });
 
-  await regel('[K7] compat: een profiel en een potje van de vorige release: de punten blijven, het potje van voor de sleutel valt weg, met de zin over de update alleen als het nog liep', async function (check) {
-    for (const liep of [false, true]) {
-      const opslag = maakOpslag();
-      const oud = JSON.parse(JSON.stringify(OUD_POTJE));
-      if (!liep) {
-        oud.games.potjeVanVoor1.result = { kind: 'opgave', by: 'b', ply: 2 };
-        oud.games.potjeVanVoor1.shown = true;
-      }
-      opslag.setItem('schaakheld-samen', JSON.stringify(oud));
-      opslag.setItem('schaakheld1', JSON.stringify({ v: 2, epoch: 0, cnt: { xp: { d1: 520 }, stars: { d1: 40 } }, set: { badges: { winst: true } },
-        lww: { name: { v: 'Fien', t: 1 } }, max: { best: 0, goal: {} }, friends: {}, loc: {} }));
-      const a = maakApparaat('Fien', { opslag: opslag, herstart: true });
+  /* wat een potje verdiende, blijft bij het bewaarde potje: het einde komt uit de opslag en heeft de kamer niet nodig */
+  await regel('[K7] een afgelopen potje in een kamer van voor de sleutel blijft staan: het einde dat het kind nog niet zag, telt één keer, zonder de zin over de update en zonder de kamer in te gaan', async function (check) {
+    const a = await kVanVoor({ moves: ['f2f3', 'e7e5', 'g2g4', 'd8h4'], result: { kind: 'mat', by: 'b', ply: 4 } });
+    check('geen zin (' + a.scherm() + ')', !a.ziet(K_BIJGEWERKT) && !a.ziet(K_OUD));
+    check('het potje staat bewaard en is te lezen', kBewaardVanVoor(a) && !a.get('samenKapot()'));
+    check('geen lijn naar de oude kamer', a.leven.sockets.length === 0 && a.get('MP === null'));
+    check('de kaart noemt het einde (' + tekstVan(a, 'verder') + ')', /Je potje met Daan is klaar/.test(tekstVan(a, 'verder')));
+    a.tik('verderKaart');
+    await wacht();
+    const xp = a.get('P.xp');
+    check('het einde telt (' + xp + ')', xp > 520);
+    check('daarna staat het potje niet meer bewaard', !kBewaardVanVoor(a));
+    tikTekst(a, 'Naar huis');
+    await wacht();
+    check('thuis noemt de kaart het einde niet meer, en het telt niet nog eens (' + a.get('P.xp') + ')', !/is klaar/.test(tekstVan(a, 'verder')) && a.get('P.xp') === xp);
+    check('nooit een lijn naar de oude kamer', a.leven.sockets.length === 0);
+  });
+
+  /* zonder staten met een versie staat een potje met een vriend in de kaart van potjes; die is pas te zien als de
+     server dat zei, dus het weghalen leest de kaart zoals hij bewaard staat */
+  await regel('[K7] zonder staten met een versie: een lopend potje met een vriend in een kamer van voor de sleutel valt bij het openen weg met de zin over de update, en heet niet onleesbaar', async function (check) {
+    const echt = fetch;
+    fetch = oudeServer(echt);
+    try {
+      const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+      const fid = await wordenVrienden(a, b);
+      a.ev('mpVerlaat()');
+      b.ev('mpVerlaat()');
       await wacht();
-      const wat = liep ? 'een potje dat liep: ' : 'een afgelopen potje: ';
-      check(wat + 'de punten blijven', a.get('P.xp') === 520 && a.get('P.stars') === 40);
-      check(wat + 'het potje staat niet meer bewaard', !a.get('JSON.stringify(samenRauw() || {})').includes('potjeVanVoor1'));
-      check(wat + (liep ? 'de zin over de update (' + a.scherm() + ')' : 'geen zin'), a.ziet(K_BIJGEWERKT) === liep);
-      check(wat + 'nooit de zin over een oudere app', !a.ziet(K_OUD));
+      const oud = JSON.parse(JSON.stringify(OUD_POTJE));
+      oud.games.potjeVanVoor1.fid = fid;
+      a.opslag.setItem('schaakheld-samen', JSON.stringify(oud));
+      const a2 = herlaad(a);
+      await wacht();
+      check('de zin (' + a2.scherm() + ')', a2.ziet(K_BIJGEWERKT));
+      check('het potje staat niet meer bewaard', !kBewaardVanVoor(a2));
+      a2.tik('meldOk');
+      check('testopzet: daarna zegt de server dat hij geen staten met een versie kent', await zagOoit(function () { return a2.get('versiesOnbekend') === true; }, 60000));
+      await wacht();
+      check('geen potje dat niet te lezen is (' + tekstVan(a2, 'verder') + ')', !a2.get('samenKapot()') && !kBewaardVanVoor(a2));
+    } finally { fetch = echt; }
+  });
+
+  await regel('[K7] compat: een profiel en een potje van de vorige release: de punten blijven, een lopend potje van voor de sleutel valt weg met de zin over de update, en een afgelopen blijft staan', async function (check) {
+    const gevallen = [
+      { wat: 'een potje dat liep: ', velden: {} },
+      { wat: 'een afgelopen potje dat het kind zag: ', velden: { result: { kind: 'opgave', by: 'b', ply: 2 }, shown: true } },
+      { wat: 'een afgelopen potje dat het kind nog niet zag: ', velden: { moves: ['f2f3', 'e7e5', 'g2g4', 'd8h4'], result: { kind: 'mat', by: 'b', ply: 4 }, shown: false } }
+    ];
+    for (const g of gevallen) {
+      const a = await kVanVoor(g.velden), liep = !g.velden.result;
+      check(g.wat + 'de punten blijven', a.get('P.xp') === 520 && a.get('P.stars') === 40 && a.get('!!P.badges.winst'));
+      check(g.wat + (liep ? 'het potje staat niet meer bewaard' : 'het potje blijft staan'), kBewaardVanVoor(a) === !liep);
+      check(g.wat + (liep ? 'de zin over de update (' + a.scherm() + ')' : 'geen zin'), a.ziet(K_BIJGEWERKT) === liep);
+      check(g.wat + 'nooit de zin over een oudere app', !a.ziet(K_OUD));
+      check(g.wat + 'geen lijn naar de oude kamer', a.leven.sockets.length === 0 && a.get('MP === null'));
+      if (g.velden.shown === false) {
+        a.tik('verderKaart');
+        await wacht();
+        check(g.wat + 'het einde telt bij het openen (' + a.get('P.xp') + ')', a.get('P.xp') > 520 && !kBewaardVanVoor(a));
+      }
     }
   });
 }
