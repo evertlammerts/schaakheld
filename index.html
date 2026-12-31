@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Rpbofek0iAZZVcnzrfaDnl1ReaOizG6CV3DGU6MlE4w='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-seG5s8MIqjactrhEVJ51wkc35lfvGszP5M0vh2aoiL4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -4275,9 +4275,9 @@ function kpTil(xb) {
 const kpSid = (kamer, nonceOntvanger, nonceZender) => kpLv(utf8b(kamer), nonceOntvanger, nonceZender);
 /* Altijd alle kandidaten, ook na een goede: hoeveel werk de kaart doet, zegt dan niets over de woorden. De nullen
    zijn zpad uit generator_string in de draft: DSI en woorden vullen samen het eerste blok van SHA-256. */
-async function kpPunt(woorden, sid) {
+async function kpPunt(woorden, sid, kanaal = KP_KANAAL) {
   const prs = utf8b(woorden), dsi = utf8b(KP_DSI);
-  const gen = kpLv(dsi, prs, new Uint8Array(Math.max(0, 64 - 1 - kpLv(prs).length - kpLv(dsi).length)), utf8b(KP_KANAAL), sid);
+  const gen = kpLv(dsi, prs, new Uint8Array(Math.max(0, 64 - 1 - kpLv(prs).length - kpLv(dsi).length)), utf8b(kanaal), sid);
   const xs = await Promise.all(Array.from({ length: KP_KANDIDATEN }, (_, i) => {
     const kandidaat = new Uint8Array(gen.length + 1);
     kandidaat.set(gen);
@@ -4296,18 +4296,18 @@ function kpDeelGoed(xb, eigen) {
   return x !== P256_GX && x !== kpGetal(eigen) && kpOpKromme(x);
 }
 /* niet te exporteren: het geheim hoort bij deze ene poging */
-async function kpBegin(woorden, sid) {
-  const G = await crypto.subtle.importKey('raw', await kpPunt(woorden, sid), KP_ECDH, true, []);
+async function kpBegin(woorden, sid, kanaal = KP_KANAAL) {
+  const G = await crypto.subtle.importKey('raw', await kpPunt(woorden, sid, kanaal), KP_ECDH, true, []);
   const paar = await crypto.subtle.generateKey(KP_ECDH, false, ['deriveBits']);
   return { priv: paar.privateKey, deel: new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: G }, paar.privateKey, 256)) };
 }
 /* de zender eerst, aan beide kanten, anders verschilt ISK; een tagsleutel per rol, zodat een tag niet terug kan */
-async function kpSleutels(eigen, ander, ontvanger, sid) {
+async function kpSleutels(eigen, ander, ontvanger, sid, kanaal = KP_KANAAL) {
   if (!kpDeelGoed(ander, eigen.deel)) return null;
   const A = await crypto.subtle.importKey('raw', kpTil(ander), KP_ECDH, true, []);
   const K = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: A }, eigen.priv, 256));
   const z = ontvanger ? ander : eigen.deel, o = ontvanger ? eigen.deel : ander;
-  const isk = new Uint8Array(await crypto.subtle.digest('SHA-256', kpLv(utf8b(KP_DSI + '_ISK'), sid, K, z, o, utf8b(KP_KANAAL))));
+  const isk = new Uint8Array(await crypto.subtle.digest('SHA-256', kpLv(utf8b(KP_DSI + '_ISK'), sid, K, z, o, utf8b(kanaal))));
   const basis = await crypto.subtle.importKey('raw', isk, 'HKDF', false, ['deriveKey']);
   const leid = (info, alg, gebruik) => crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8b(info) },
     basis, alg, false, gebruik);
@@ -5150,12 +5150,14 @@ function askWelcome() {
 
 /* [begin: de sleutel van een kamer]
    Twee apparaten in een kamer praten alleen onder een sleutel uit een uitwisseling die de relay niet kan afmaken
-   zonder een geheim dat hij nooit ziet: de bytes van een speellink, of het geheim van twee vrienden bij een
-   uitnodiging. Elke kant maakt per verblijf een nieuw sleutelpaar (de geheime helft verlaat Web Crypto nooit) en een
-   nonce. De sleutel van de kamer komt uit ECDH, het geheim van de route, de kamer, beide nonces en beide publieke
-   sleutels in de volgorde van de rollen; een tag per rol bewijst dat de ander hetzelfde heeft. Zonder het geheim
-   geeft een relay die zijn eigen sleutels ertussen zet elke kant een andere sleutel, en dan klopt geen tag. Dit blok
-   gebruikt alleen Web Crypto en tekst: de node-test met echte Web Crypto rekent het precies zo na. */
+   zonder een geheim dat hij nooit ziet: de bytes van een speellink, het geheim van twee vrienden bij een
+   uitnodiging, of de tweede woorden van een speelcode. Elke kant maakt per verblijf een nieuw sleutelpaar (de geheime
+   helft verlaat Web Crypto nooit) en een nonce. Bij een link of uitnodiging komt de sleutel van de kamer uit ECDH, het
+   geheim van de route, de kamer, beide nonces en beide publieke sleutels in de volgorde van de rollen; bij een
+   speelcode is hij de ISK van CPace (het blok cpace) over de woorden. Een tag per rol bewijst dat de ander hetzelfde
+   heeft. Zonder het geheim geeft een relay die zijn eigen sleutels ertussen zet elke kant een andere sleutel, en dan
+   klopt geen tag. Dit blok gebruikt alleen Web Crypto, tekst en het blok cpace: de node-test met echte Web Crypto
+   rekent het precies zo na. */
 const KAMER_LABEL = 'schaakheld-kamer-1';
 const kamerUtf8 = s => new TextEncoder().encode(s);
 function kamerPlak(delen) {
@@ -5214,6 +5216,16 @@ async function kamerOpen(sleutel, bytes) {
 }
 async function kamerVriend(isk, sessieGastheer, sessieGast) { return kamerAfgeleid(isk, 'vriend-' + sessieGastheer + '-' + sessieGast); }
 async function kamerAfdruk(isk) { return (await kamerAfgeleid(isk, 'plaatjes')).slice(0, 16); }
+/* een eigen kanaal, zodat woorden van een speelcode nooit iets zeggen over een koppelcode; de gast is de ontvanger */
+const KAMER_KANAAL = 'speel-woorden';
+async function kamerWoordBegin(woorden, kamer, gastheer, mijnNonce, hunNonce) {
+  const sid = gastheer ? kpSid(kamer, hunNonce, mijnNonce) : kpSid(kamer, mijnNonce, hunNonce);
+  return { sid, eigen: await kpBegin(woorden, sid, KAMER_KANAAL) };
+}
+async function kamerWoordIsk(begin, deel, gastheer) {
+  const s = await kpSleutels(begin.eigen, deel, !gastheer, begin.sid, KAMER_KANAAL);
+  return s ? s.isk : null;
+}
 /* [einde: de sleutel van een kamer] */
 
 /* ---------- samen spelen (stap 2 uit het memo) ----------
@@ -5500,7 +5512,7 @@ function samenZonderSleutelWeg() {
   }
   if (!weg) return;
   schrijfSamen(g);
-  if (liep) naarHuisMelding(...OUDE_APP);
+  if (liep) naarHuisMelding(...BIJGEWERKT);
 }
 /* de hele stand, voor de ander na elke verbinding en zodra die terug is */
 function samenStand() {
@@ -5635,7 +5647,7 @@ function mpStart(room, seat, host, route) {
     myColor: null, gameNo: 0, revMine: false, revTheirs: false, bewijzenP: null,
     backoff: 1000, weg: false, pogingen: 0, result: null, offer: null, shown: false, bekend: false, vriendWeet: false, zetZonderNet: false, reTimer: 0, wachtTimer: 0, stabielTimer: 0,
     paar: null, startBericht: null,
-    route: route || { soort: 'geen' }, isk: null, zegels: null, plaatjes: null, ruil: null, ruilTimer: 0, volg: 0, ontvangen: null,
+    route: route || { soort: 'geen' }, woorden: null, isk: null, zegels: null, plaatjes: null, ruil: null, ruilTimer: 0, volg: 0, ontvangen: null,
     rij: Promise.resolve(), binnen: Promise.resolve(), binnenTel: 0 };
   Object.assign(MP, vrBegin(1));
   if (room) mpConnect();
@@ -5733,14 +5745,19 @@ function mpStop(stil) {
 
 /* De uitwisseling in de kamer.
    Elke kant stuurt zijn eerste bericht (publieke sleutel en nonce) zodra hij weet dat de ander er is, en opnieuw als
-   het eerste bericht van de ander binnenkomt; met beide rekent hij de sleutel van de kamer uit en stuurt zijn tag. Pas
-   als de tag van de ander klopt, praat het apparaat, en alleen verzegeld. Een tag die niet klopt, een ander tweede
-   eerste bericht, of dertig tellen zonder het volgende bericht stoppen de kamer aan beide kanten. Een verblijf heeft
-   één uitwisseling: de sleutel blijft bij het potje, ook over een herlading. */
+   het eerste bericht van de ander binnenkomt; met beide rekent hij de sleutel van de kamer uit en stuurt zijn tag. Bij
+   een speelcode is het eerste bericht alleen de nonce, en komt er een deel van CPace tussen: met beide nonces maakt
+   elke kant zijn deel, en met het deel van de ander de sleutel. Pas als de tag van de ander klopt, praat het apparaat,
+   en alleen verzegeld. Een tag die niet klopt, een ander tweede eerste bericht of deel, of dertig tellen zonder het
+   volgende bericht stoppen de kamer aan beide kanten. Een verblijf heeft één uitwisseling: de sleutel blijft bij het
+   potje, ook over een herlading. */
 const RUIL_MS = 30000;
 const OUDE_APP = ['📲', 'Even bijwerken', 'Je maatje heeft een oudere SchaakHeld. Zet de app bij je maatje op de nieuwste versie, dan kunnen jullie samen spelen.'];
 const RUIL_KAPOT = ['🔒', 'Verbinden lukte niet', 'Jullie apparaten konden niet veilig verbinden. Probeer het gerust nog een keer!'];
-const RELAY_SOORT = ['welkom', 'peer', 'stoel'], RUIL_SOORT = ['sleutel', 'bevestig', 'dicht'];
+const RUIL_WOORDEN = 'Jullie apparaten konden niet veilig verbinden. Probeer het nog een keer, met nieuwe woorden!';
+/* dit apparaat weet niet of het andere ook bijgewerkt is, dus de zin zegt niet dat het oud is */
+const BIJGEWERKT = ['✨', 'SchaakHeld is nieuw', 'Jullie potje samen kan niet verder, want SchaakHeld is bijgewerkt. Begin samen een nieuw potje!'];
+const RELAY_SOORT = ['welkom', 'peer', 'stoel'], RUIL_SOORT = ['sleutel', 'deel', 'bevestig', 'dicht'];
 function hexBytes(h) {
   const b = new Uint8Array(h.length / 2);
   for (let i = 0; i < b.length; i++) b[i] = parseInt(h.substr(2 * i, 2), 16);
@@ -5758,13 +5775,20 @@ function kamerZegelsVan(mp) {
   mp.zegels = kamerZegels(isk, mp.host);
   return Promise.all([mp.zegels, kamerAfdruk(isk).then(d => { mp.plaatjes = mpEmojiTrio(b64url(d)); })]);
 }
-function kamerLees(m) {
-  const pub = typeof m.pub === 'string' && b64urlBytes(m.pub), nonce = typeof m.nonce === 'string' && b64urlBytes(m.nonce);
-  return pub && pub.length === 65 && nonce && nonce.length === 16 ? { pub, nonce, tekst: m.pub + '.' + m.nonce } : null;
+const kamerCode = mp => !!mp.route && mp.route.soort === 'code';
+function kamerLees(m, code) {
+  const nonce = typeof m.nonce === 'string' && b64urlBytes(m.nonce);
+  if (!nonce || nonce.length !== 16) return null;
+  if (code) return { nonce, tekst: m.nonce };
+  const pub = typeof m.pub === 'string' && b64urlBytes(m.pub);
+  return pub && pub.length === 65 ? { pub, nonce, tekst: m.pub + '.' + m.nonce } : null;
 }
-const kamerEerste = e => ({ t: 'sleutel', pub: b64url(e.pub), nonce: b64url(e.nonce) });
+const kamerEerste = e => e.pub ? { t: 'sleutel', pub: b64url(e.pub), nonce: b64url(e.nonce) } : { t: 'sleutel', nonce: b64url(e.nonce) };
 function kamerRuil(mp) {
-  if (!mp.ruil) mp.ruil = { eigen: kamerBegin(), verstuurd: false, hun: null, isk: null, tag: null, klaar: false };
+  if (!mp.ruil) {
+    mp.ruil = { eigen: kamerCode(mp) ? Promise.resolve({ nonce: randBytes(16) }) : kamerBegin(), verstuurd: false, hun: null,
+      woord: null, hunDeel: null, isk: null, tag: null, klaar: false };
+  }
   return mp.ruil;
 }
 function kamerWacht(mp) {
@@ -5778,6 +5802,7 @@ async function kamerStuurEerste(mp, wacht) {
   try { e = await r.eigen; } catch (x) { if (MP === mp) kamerKapot(); return; }
   if (MP !== mp || mp.ruil !== r || r.klaar) return;
   mpKaal(kamerEerste(e));
+  if (r.woord) mpKaal({ t: 'deel', deel: b64url(r.woord.eigen.deel) });
   if (r.tag) mpKaal({ t: 'bevestig', tag: b64url(r.tag) });
   /* wist dit apparaat niet of de ander er was, dan gaat het eerste bericht opnieuw als dat van de ander binnenkomt */
   if (wacht) { r.verstuurd = true; kamerWacht(mp); }
@@ -5791,7 +5816,7 @@ async function kamerTagOpnieuw() {
   if (MP === mp && !mp.ontvangen) mpKaal({ t: 'bevestig', tag: b64url(tag) });
 }
 async function kamerSleutel(m) {
-  const mp = MP, e = kamerLees(m);
+  const mp = MP, e = kamerLees(m, kamerCode(mp));
   if (!e) return;
   if (mp.isk) {
     if (mp.ruil && mp.ruil.hun && mp.ruil.hun.tekst === e.tekst) return;
@@ -5808,7 +5833,27 @@ async function kamerSleutel(m) {
     if (MP !== mp || mp.ruil !== r) return;
     if (!r.verstuurd) mpKaal(kamerEerste(eigen));
     r.verstuurd = true;
-    r.isk = await kamerIsk(eigen.kp, mp.room, mp.host, eigen, e, await kamerGeheim(mp));
+    if (kamerCode(mp)) {
+      if (typeof mp.woorden !== 'string') throw new Error('geen woorden');
+      r.woord = await kamerWoordBegin(mp.woorden, mp.room, mp.host, eigen.nonce, e.nonce);
+    } else {
+      r.isk = await kamerIsk(eigen.kp, mp.room, mp.host, eigen, e, await kamerGeheim(mp));
+      r.tag = await kamerTag(r.isk, mp.host);
+    }
+  } catch (x) { if (MP === mp && mp.ruil === r) kamerKapot(); return; }
+  if (MP !== mp || mp.ruil !== r) return;
+  mpKaal(r.tag ? { t: 'bevestig', tag: b64url(r.tag) } : { t: 'deel', deel: b64url(r.woord.eigen.deel) });
+  kamerWacht(mp);
+}
+async function kamerDeel(m) {
+  const mp = MP, r = mp.ruil, deel = typeof m.deel === 'string' && b64urlBytes(m.deel);
+  if (!deel || !r || !r.woord || r.klaar) return;
+  /* elk deel geeft een tag, en een tag laat de ander één gok voor de woorden narekenen: een tweede deel krijgt er geen */
+  if (r.hunDeel !== null) { if (r.hunDeel !== m.deel) kamerKapot(); return; }
+  r.hunDeel = m.deel;
+  try {
+    r.isk = await kamerWoordIsk(r.woord, deel, mp.host);
+    if (!r.isk) throw new Error('deel geweigerd');
     r.tag = await kamerTag(r.isk, mp.host);
   } catch (x) { if (MP === mp && mp.ruil === r) kamerKapot(); return; }
   if (MP !== mp || mp.ruil !== r) return;
@@ -5852,6 +5897,7 @@ async function kamerOntvang(m) {
 async function kamerBinnen(m) {
   if (RELAY_SOORT.includes(m.t)) mpMsg(m);
   else if (m.t === 'sleutel') await kamerSleutel(m);
+  else if (m.t === 'deel') await kamerDeel(m);
   else if (m.t === 'bevestig') await kamerBevestig(m);
   else if (m.t === 'dicht') await kamerOntvang(m);
   /* een groet zonder uitwisseling komt van een oudere app; na het begin van de uitwisseling kan hij alleen van de relay komen */
@@ -5866,7 +5912,8 @@ function kamerKapot(stil) {
   if (!stil) mpSend({ t: 'kapot' });
   if (!mp.S) {
     zonderPotjeStoppen(true);
-    naarHuisMelding(...RUIL_KAPOT);
+    /* met dezelfde woorden doet geen apparaat een tweede uitwisseling, dus komen er meteen nieuwe */
+    if (kamerCode(mp)) { ruimVensters(); mpWordFlow(RUIL_WOORDEN); } else naarHuisMelding(...RUIL_KAPOT);
   } else if (opStaat()) {
     /* een potje op de staat van het paar gaat door zonder kamer */
     const ws = mp.ws;
@@ -6469,7 +6516,7 @@ function naEindeTekenen() {
   if ($('vrOk')) $('vrOk').classList.toggle('hidden', !er);
   if ($('mpVriend')) $('mpVriend').classList.toggle('hidden', !er || oud || geen || k !== 'knop' || !MP || MP.anderKent !== true);
   if ($('ekWacht')) $('ekWacht').textContent = oud ? 'Vrienden worden kan als ' + naam + ' de nieuwste SchaakHeld heeft.' :
-    geen ? 'Vrienden worden kan na een potje met de QR-code.' : !er ? '' :
+    geen || !er ? '' :
     k === 'gevraagd' ? 'Gevraagd. Nu wachten op ' + naam + '.' : k === 'wacht' ? 'Jullie willen het allebei! Nu wachten tot ' + naam + ' het ziet. 🤝' : '';
   const vak = $('ekVraag');
   if (!vak) return;
@@ -7785,9 +7832,9 @@ function vrBegin(sessie) {
   return { vr: vrNieuw(sessie), hun: vrNieuw(-1), kamer: null, anderKent: null, hunGroet: null, bewezen: false, neeGezegd: 0, vrMaakt: null,
     vrNogTonen: null, vrTerugZeggen: false, telWie: null };
 }
-/* Een vriendschap komt alleen uit een sleutel waarvan de relay het geheim niet kent: die van een speellink of van een
-   uitnodiging. Een speelcode krijgt dat pas met de uitwisseling over woorden. */
-const vrKanVriend = () => !!MP && !!MP.isk && !!MP.route && (MP.route.soort === 'link' || MP.route.soort === 'uitnodiging');
+/* Een vriendschap komt alleen uit een sleutel waarvan de relay het geheim niet kent: elke route heeft er een, een kamer
+   zonder route niet. */
+const vrKanVriend = () => !!MP && !!MP.isk && !!MP.route && MP.route.soort !== 'geen';
 /* de twee sessies waarin een vriend gemaakt wordt, in de volgorde van de rollen in de kamer */
 const vrPaar = () => (MP.host ? [MP.vr.sessie, MP.hun.sessie] : [MP.hun.sessie, MP.vr.sessie]).join('-');
 const vrHunNee = () => MP.hun.voor === MP.vr.sessie ? MP.hun.nee : 0;
@@ -8578,9 +8625,12 @@ function openScanner(kind) {
     });
 }
 
-/* op afstand: wederzijdse woordcodes, elk kind twee woorden */
+/* Op afstand: wederzijdse woordcodes, elk kind twee woorden. De app koppelt op het eerste woord van elk kind, zodat de
+   server alleen die twee kan kennen; de twee tweede woorden, in de volgorde van de twee codes, zijn het wachtwoord van
+   de uitwisseling in de kamer. zin staat boven de woorden, als er al eens woorden waren. */
+const WOORD_AL = 'Deze woorden zijn al gebruikt. Hier zijn nieuwe!', WOORD_ZELFDE = 'Dat eerste woord heb jij ook. Hier zijn nieuwe woorden!';
 let woordenVraagt = false;
-async function mpWordFlow() {
+async function mpWordFlow(zin) {
   if (samenBezet() || woordenVraagt) return;
   /* zonder server werken de woorden niet: dat zegt de app meteen, zoals bij de QR. Een tweede tik terwijl de app
      het de server vraagt, opent geen tweede venster. */
@@ -8594,9 +8644,8 @@ async function mpWordFlow() {
     const b = randBytes(2);
     mijn.push(WOORDEN[(b[0] << 8 | b[1]) % WOORDEN.length]);
   }
-  const mijnCode = mijn.join('-');
   let bezig = false, gestopt = false;
-  showModal('<div class="m-emoji">🎈</div><h2>Samen spelen op afstand</h2>' + samenKapotZin() +
+  showModal('<div class="m-emoji">🎈</div><h2>Samen spelen op afstand</h2>' + (zin ? '<p>' + zin + '</p>' : '') + samenKapotZin() +
     '<p>Jouw woorden: <b>' + mijn.map((w, i) => (i + 1) + ' ' + w).join(' &nbsp; ') + '</b>. Zeg ze tegen je maatje.</p>' +
     '<div id="mpChips" class="w-chips"></div>' + woordVeld('mpInp', 'typ de woorden van je maatje') + '<div id="mpSugg" class="w-suggs"></div>' +
     '<p id="mpWachtRegel" class="hidden">Wacht tot je maatje ook op Verbind! tikt…</p>' +
@@ -8607,11 +8656,15 @@ async function mpWordFlow() {
       $('mpKoppel').addEventListener('click', async () => {
         const hun = invoer.woorden();
         if (!hun || bezig) return;
+        /* de server weigert twee dezelfde codes */
+        if (hun[0] === mijn[0]) { closeModal(); mpWordFlow(WOORD_ZELFDE); return; }
         bezig = true;
         invoer.wacht(true);
         $('mpWachtRegel').classList.remove('hidden');
-        const mine = await lookupCode('SHPLAY1-zoek:', mijnCode);
-        const theirs = await lookupCode('SHPLAY1-zoek:', hun.join('-'));
+        const mine = await lookupCode('SHPLAY2-zoek:', mijn[0]);
+        const theirs = await lookupCode('SHPLAY2-zoek:', hun[0]);
+        const volgorde = mine < theirs ? [mijn, hun] : [hun, mijn], woorden = volgorde.map(w => w[1]).join('-');
+        const poging = await lookupCode('SHPLAY2-poging:', volgorde.map(w => w.join('-')).join('-'));
         /* pollen tot de ander ons ook aangewezen heeft (of 5 min om zijn) */
         for (let i = 0; i < 120 && !gestopt; i++) {
           try {
@@ -8622,7 +8675,11 @@ async function mpWordFlow() {
             if (r.status === 200) {
               const uit = await r.json();
               closeModal();
+              /* de lijst van koppelen: tussen kijken en bewaren geen await, en wat niet bewaard kan worden, kan ook niet
+                 geweigerd worden, dus dan geen uitwisseling */
+              if (leesPogingen().some(p => p.h === poging) || !bewaarPoging(poging)) { mpWordFlow(WOORD_AL); return; }
               mpStart(uit.room, uit.seat, uit.host === true, { soort: 'code' });
+              MP.woorden = woorden;
               showModal('<div class="m-emoji">🤝</div><h2>Verbinden…</h2><p>Gevonden! Even wachten… ⏳</p>' +
                 '<div class="m-btns"><button class="btn plain" id="mpNee3">Stoppen</button></div>',
                 () => $('mpNee3').addEventListener('click', () => { closeModal(); mpVerlaat(); }), false, 'mpwacht');
@@ -9092,9 +9149,12 @@ function dropModal(key) {
    wachtte ging over een verbinding die niet meer bestaat. Behalve een
    uitnodiging van iemand anders: die is al als gezien gemerkt en komt niet
    terug, dus die blijft staan en de melding wacht erachter. */
-function meldInPlaats(html, setup) {
+function ruimVensters() {
   modalQueue = modalQueue.filter(m => m[3] === 'uitnodiging');
   if (modalKey !== 'uitnodiging') closeModal();
+}
+function meldInPlaats(html, setup) {
+  ruimVensters();
   showModal(html, setup, false, 'melding');
 }
 function naarHuisMelding(emoji, kop, tekst) {
@@ -14042,7 +14102,7 @@ $('weekStrip').addEventListener('click', () => {
 });
 $('vrScan').addEventListener('click', () => openScanner('play'));
 $('vrToon').addEventListener('click', mpHostQR);
-$('vrWoord').addEventListener('click', mpWordFlow);
+$('vrWoord').addEventListener('click', () => mpWordFlow());
 /* #friendList zelf blijft staan, alleen de knoppen erin worden hertekend:
    hier een keer luisteren, niet bij elke renderFriends() opnieuw */
 $('friendList').addEventListener('click', e => {

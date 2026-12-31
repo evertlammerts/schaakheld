@@ -3920,6 +3920,7 @@ async function orakelTwee6() {
     vr: 'vrienden worden per verblijf in de kamer; alleen het nummer van het verblijf gaat mee', vrMaakt: 'vrienden worden per verblijf in de kamer',
     zegels: 'volgen bij het hervatten uit de bewaarde sleutel', plaatjes: 'volgen bij het hervatten uit de bewaarde sleutel',
     ruil: 'een uitwisseling die niet af is, telt niet: na een herlading begint ze opnieuw', ruilTimer: 'een timer',
+    woorden: 'het wachtwoord van een speelcode telt alleen in de uitwisseling; daarna staat de sleutel ervoor',
     volg: 'het volgnummer hoort bij het verblijf: een nieuw verblijf begint bij 0',
     rij: 'wat verzegeld de deur uit gaat, op deze verbinding', binnen: 'wat binnenkomt, op deze verbinding', binnenTel: 'wat binnenkomt, op deze verbinding',
     startBericht: 'een begin zonder antwoord valt weg met de verbinding',

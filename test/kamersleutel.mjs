@@ -1,5 +1,5 @@
 /* De sleutel van een kamer met de echte Web Crypto van node: de functies komen uit src/tail.html, tussen de twee
-   kopregels van dat blok, zodat dit nooit een kopie narekent.
+   kopregels van dat blok, met het blok cpace ervoor (de speelcode gebruikt het), zodat dit nooit een kopie narekent.
 
    Draaien: node test/kamersleutel.mjs (test.sh doet het). */
 import { readFileSync } from 'node:fs';
@@ -7,10 +7,13 @@ import { readFileSync } from 'node:fs';
 const bron = readFileSync(new URL('../src/tail.html', import.meta.url), 'utf8');
 const BEGIN = '/* [begin: de sleutel van een kamer]', EIND = '/* [einde: de sleutel van een kamer] */';
 const van = bron.indexOf(BEGIN), tot = bron.indexOf(EIND);
+const cpVan = bron.indexOf('/* begin cpace */'), cpTot = bron.indexOf('/* einde cpace */');
 if (van < 0 || tot < van) { console.log('FAIL  het blok met de sleutel van een kamer staat niet in src/tail.html'); process.exit(1); }
-const NAMEN = ['kamerBegin', 'kamerIsk', 'kamerTag', 'kamerTagKlopt', 'kamerZegels', 'kamerDicht', 'kamerOpen', 'kamerVriend', 'kamerAfdruk'];
-const K = new Function('crypto', 'TextEncoder', 'TextDecoder', bron.slice(van, tot) + '\nreturn { ' + NAMEN.join(', ') + ' };')(
-  globalThis.crypto, TextEncoder, TextDecoder);
+if (cpVan < 0 || cpTot < cpVan) { console.log('FAIL  het blok cpace staat niet in src/tail.html'); process.exit(1); }
+const NAMEN = ['kamerBegin', 'kamerIsk', 'kamerTag', 'kamerTagKlopt', 'kamerZegels', 'kamerDicht', 'kamerOpen', 'kamerVriend', 'kamerAfdruk',
+  'kamerWoordBegin', 'kamerWoordIsk', 'kpBegin', 'kpSleutels'];
+const K = new Function('crypto', 'TextEncoder', 'TextDecoder', 'utf8b', bron.slice(cpVan, cpTot) + bron.slice(van, tot) + '\nreturn { ' + NAMEN.join(', ') + ' };')(
+  globalThis.crypto, TextEncoder, TextDecoder, t => new TextEncoder().encode(t));
 
 let fouten = 0;
 function ok(naam, cond) {
@@ -79,6 +82,20 @@ ok('[K5] met andere nummers van de vriendschap een ander geheim', !gelijk(vH, aw
 ok('[K5] het geheim van een vriend is de sleutel van de kamer niet', !gelijk(vH, iskH));
 ok('[K1] de plaatjes komen aan beide kanten uit dezelfde afdruk, en die is de sleutel niet',
   gelijk(await K.kamerAfdruk(iskH), await K.kamerAfdruk(iskG)) && !gelijk(await K.kamerAfdruk(iskH), iskH.slice(0, 16)));
+
+/* een speelcode: CPace over de twee tweede woorden; de gastheer en de gast krijgen elk de nonce van zichzelf en van de ander */
+const WACHTWOORD = 'appel-boom', nH = crypto.getRandomValues(new Uint8Array(16)), nG = crypto.getRandomValues(new Uint8Array(16));
+const wH = await K.kamerWoordBegin(WACHTWOORD, KAMER, true, nH, nG), wG = await K.kamerWoordBegin(WACHTWOORD, KAMER, false, nG, nH);
+const cH = await K.kamerWoordIsk(wH, wG.eigen.deel, true), cG = await K.kamerWoordIsk(wG, wH.eigen.deel, false);
+ok('[K1] speelcode: met dezelfde tweede woorden leiden beide kanten dezelfde sleutel van 32 bytes af', !!cH && cH.length === 32 && !!cG && gelijk(cH, cG));
+ok('[K1] speelcode: de tags kloppen over en weer', await K.kamerTagKlopt(cH, false, await K.kamerTag(cG, false)) && await K.kamerTagKlopt(cG, true, await K.kamerTag(cH, true)));
+const wR = await K.kamerWoordBegin('aap-noot', KAMER, false, nG, nH);
+const cHR = await K.kamerWoordIsk(wH, wR.eigen.deel, true), cR = await K.kamerWoordIsk(wR, wH.eigen.deel, false);
+ok('[K1] speelcode: een relay met andere woorden komt op een andere sleutel uit, en zijn tag klopt niet',
+  !!cHR && !!cR && !gelijk(cHR, cR) && !(await K.kamerTagKlopt(cHR, false, await K.kamerTag(cR, false))));
+const k115 = await K.kpBegin(WACHTWOORD, wG.sid), s115 = await K.kpSleutels(k115, wH.eigen.deel, true, wG.sid), cH115 = await K.kamerWoordIsk(wH, k115.deel, true);
+ok('[K1] speelcode: dezelfde woorden in het kanaal van koppelen geven een andere sleutel', !!s115 && !!cH115 && !gelijk(s115.isk, cH115));
+ok('[K1] speelcode: het eigen deel terug wordt geweigerd', (await K.kamerWoordIsk(wH, wH.eigen.deel, true)) === null);
 
 console.log(fouten ? fouten + ' KAMERSLEUTEL TESTS FAILED' : 'ALL KAMERSLEUTEL TESTS PASSED');
 process.exit(fouten ? 1 : 0);

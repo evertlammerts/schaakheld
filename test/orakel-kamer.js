@@ -8,19 +8,33 @@
 
 var K_FOUT = 'Jullie apparaten konden niet veilig verbinden.';
 var K_OUD = 'Je maatje heeft een oudere SchaakHeld. Zet de app bij je maatje op de nieuwste versie, dan kunnen jullie samen spelen.';
-var K_CODE = 'Vrienden worden kan na een potje met de QR-code.';
+var K_AL = 'Deze woorden zijn al gebruikt.';
+var K_ZELFDE = 'Dat eerste woord heb jij ook.';
+var K_BIJGEWERKT = 'Jullie potje samen kan niet verder, want SchaakHeld is bijgewerkt. Begin samen een nieuw potje!';
 
 /* de klok in stapjes vooruit, zodat elk bericht zijn beloftes afmaakt voor een timer van later afgaat, zoals op een echt apparaat */
 async function kTijd(ms) { await zagOoit(function () { return false; }, ms); }
 function kVraagOpKaart(x) { return /wil vrienden worden/.test(tekstVan(x, 'eindkaart')) && kanTikken(x, 'Ja, vrienden'); }
 function kSoort(data) { try { return JSON.parse(data).t; } catch (e) { return null; } }
+/* een bericht zoals de relay het kan lezen: de velden in base64 als hun bytes, want in base64 staat een woord soms toevallig */
+function kLeesbaar(app, data) {
+  let m = null;
+  try { m = JSON.parse(data); } catch (e) { return data; }
+  if (!m || typeof m !== 'object') return data;
+  const K = kFuncties(app), kaal = {}, bytes = [];
+  for (const k in m) {
+    const b = ['pub', 'nonce', 'tag', 'd', 'deel'].indexOf(k) >= 0 && typeof m[k] === 'string' ? K.b64urlBytes(m[k]) : null;
+    if (b) { kaal[k] = ''; bytes.push(String.fromCharCode.apply(null, Array.from(b))); } else kaal[k] = m[k];
+  }
+  return JSON.stringify(kaal) + '\n' + bytes.join('\n');
+}
 function kGastheer(app) { const rm = __server.wsrooms[app.get('MP.room')]; return rm ? rm.order[0] : null; }
 function kSocket(room, seat) { const rm = __server.wsrooms[room]; return rm ? rm.seats[seat] : null; }
 function kGeheimen(x) { return x.get('Object.keys(P.friends).filter(function (k) { return !P.friends[k].weg; }).map(function (k) { return P.friends[k].k; }).join()'); }
 /* de functies van het blok van de sleutel, uit een apparaat: zo rekent een test met dezelfde code als de app */
 function kFuncties(app) {
   return app.get('({ kamerBegin: kamerBegin, kamerIsk: kamerIsk, kamerTag: kamerTag, kamerZegels: kamerZegels, kamerDicht: kamerDicht,' +
-    ' kamerOpen: kamerOpen, kamerVriend: kamerVriend, b64url: b64url, b64urlBytes: b64urlBytes })');
+    ' kamerOpen: kamerOpen, kamerVriend: kamerVriend, b64url: b64url, b64urlBytes: b64urlBytes, kpSid: kpSid, kpBegin: kpBegin, kpSleutels: kpSleutels })');
 }
 async function kEerste(app) {
   const K = kFuncties(app), e = await K.kamerBegin();
@@ -51,14 +65,42 @@ function zetRelay(haak) {
 }
 /* De relay zet zijn eigen sleutels tussen de twee kanten. Elke kant krijgt meteen na zijn eerste bericht een eerste
    bericht van de relay terug, een tag die de relay uitrekent zonder het geheim van de route (raad, leeg als hij niets
-   weet), en een verzegeld hallo van Boef. Wat een kant daarna verzegelt, probeert de relay te openen. */
-function relayErtussen(app, raad) {
-  const K = kFuncties(app), st = { gelezen: [], kanten: {} };
+   weet), en een verzegeld hallo van Boef. Een eerste bericht zonder publieke sleutel is dat van een speelcode: dan
+   doet de relay CPace met zijn gok voor het wachtwoord (st.woorden) in het kanaal van de speelcodes, tegen elke kant
+   in de andere rol. Wat een kant daarna verzegelt, probeert de relay te openen. Met alleenWoorden laat hij een eerste
+   bericht met een publieke sleutel door. */
+function relayErtussen(app, raad, woorden, alleenWoorden) {
+  const K = kFuncties(app), st = { gelezen: [], kanten: {}, woorden: woorden };
+  const boef = { s: 1, n: 0, m: { t: 'hallo', naam: 'Boef', bewijzen: [], sessie: 1, vr: { sessie: 1, wil: 0, nee: 0, zag: 0, voor: null }, staten: true } };
   zetRelay(function (data, van) {
     let m = null;
     try { m = JSON.parse(data); } catch (e) { return undefined; }
     if (!m || typeof m !== 'object') return undefined;
     const kant = st.kanten[van._seat] || (st.kanten[van._seat] = { r: K.kamerBegin() });
+    if (m.t === 'sleutel' && typeof m.pub !== 'string') {
+      if (kant.cp) return null;
+      const gastheer = __server.wsrooms[van._room].order[0] === van._seat;
+      kant.cp = (async function () {
+        const r = await kant.r, hun = K.b64urlBytes(m.nonce);
+        __server.lever(van, JSON.stringify({ t: 'sleutel', nonce: K.b64url(r.nonce) }));
+        const sid = gastheer ? K.kpSid(van._room, r.nonce, hun) : K.kpSid(van._room, hun, r.nonce);
+        const eigen = await K.kpBegin(st.woorden, sid, 'speel-woorden');
+        __server.lever(van, JSON.stringify({ t: 'deel', deel: K.b64url(eigen.deel) }));
+        return { sid, eigen, relayGastheer: !gastheer };
+      })();
+      return null;
+    }
+    if (m.t === 'deel' && kant.cp) {
+      (async function () {
+        const cp = await kant.cp, sl = await K.kpSleutels(cp.eigen, K.b64urlBytes(m.deel), !cp.relayGastheer, cp.sid, 'speel-woorden');
+        if (!sl) return;
+        kant.zegels = await K.kamerZegels(sl.isk, cp.relayGastheer);
+        __server.lever(van, JSON.stringify({ t: 'bevestig', tag: K.b64url(await K.kamerTag(sl.isk, cp.relayGastheer)) }));
+        __server.lever(van, JSON.stringify({ t: 'dicht', d: K.b64url(await K.kamerDicht(kant.zegels.uit, JSON.stringify(boef))) }));
+      })();
+      return null;
+    }
+    if (m.t === 'sleutel' && alleenWoorden) return undefined;
     if (m.t === 'sleutel') {
       const gastheer = __server.wsrooms[van._room].order[0] === van._seat;
       (async function () {
@@ -68,7 +110,6 @@ function relayErtussen(app, raad) {
         kant.isk = await K.kamerIsk(r.kp, van._room, !gastheer, { pub: r.pub, nonce: r.nonce }, hun, raad || new Uint8Array(0));
         kant.zegels = await K.kamerZegels(kant.isk, !gastheer);
         __server.lever(van, JSON.stringify({ t: 'bevestig', tag: K.b64url(await K.kamerTag(kant.isk, !gastheer)) }));
-        const boef = { s: 1, n: 0, m: { t: 'hallo', naam: 'Boef', bewijzen: [], sessie: 1, vr: { sessie: 1, wil: 0, nee: 0, zag: 0, voor: null }, staten: true } };
         __server.lever(van, JSON.stringify({ t: 'dicht', d: K.b64url(await K.kamerDicht(kant.zegels.uit, JSON.stringify(boef))) }));
       })();
       return null;
@@ -121,18 +162,36 @@ async function kTerug(x) {
   if (y.el('verderKaart')) { y.tik('verderKaart'); await wacht(); }
   return y;
 }
-async function kWoorden(a, b) {
+function kEigenWoorden(app) { const m = app.modal().match(/Jouw woorden: <b>1 ([a-z]+) &nbsp; 2 ([a-z]+)<\/b>/); return m ? [m[1], m[2]] : null; }
+/* beide kinderen openen de speelcode en typen de woorden van de ander */
+async function kWoordenTypen(a, b) {
   a.ev('mpWordFlow()');
   b.ev('mpWordFlow()');
   await wacht();
-  const eigen = function (app) { const m = app.modal().match(/Jouw woorden: <b>1 ([a-z]+) &nbsp; 2 ([a-z]+)<\/b>/); return m ? [m[1], m[2]] : null; };
-  const wa = eigen(a), wb = eigen(b);
+  const wa = kEigenWoorden(a), wb = kEigenWoorden(b);
   typ(a, 'mpInp', wb);
   typ(b, 'mpInp', wa);
+  return { wa, wb };
+}
+async function kWoordenVerbind(a, b) {
   a.tik('mpKoppel');
   b.tik('mpKoppel');
   for (let i = 0; i < 8 && !(a.get('!!MP') && b.get('!!MP')); i++) await wacht(5000);
   for (let i = 0; i < 20 && !(a.ziet('Verbonden met') && b.ziet('Verbonden met')); i++) await kTijd(500);
+}
+async function kWoorden(a, b) {
+  const w = await kWoordenTypen(a, b);
+  await kWoordenVerbind(a, b);
+  return w;
+}
+/* het wachtwoord zoals plan punt 1 het zegt: de twee tweede woorden, in de volgorde van de codes van de eerste woorden */
+async function kWachtwoord(app, wa, wb) {
+  const c = await app.ev('Promise.all([lookupCode("SHPLAY2-zoek:", ' + JSON.stringify(wa[0]) + '), lookupCode("SHPLAY2-zoek:", ' + JSON.stringify(wb[0]) + ')])');
+  return (c[0] < c[1] ? [wa[1], wb[1]] : [wb[1], wa[1]]).join('-');
+}
+/* de eigen woorden van een apparaat uit een vaste rij nummers, zoals het toeval ze ook kan geven; daarna weer echt */
+function kVasteWoorden(app, nummers) {
+  app.ev('(function () { var echt = randBytes, rij = ' + JSON.stringify(nummers) + '; randBytes = function (k) { return k === 2 && rij.length ? new Uint8Array([0, rij.shift()]) : echt(k); }; })()');
 }
 
 async function orakelKamer() {
@@ -174,16 +233,97 @@ async function orakelKamer() {
 
   /* de woorden van een speelcode zijn het wachtwoord van een uitwisseling die de relay niet kan afmaken; die komt pas
      met de functies van de uitwisseling over woorden (CPace) */
-  await nogNiet('[K1] een relay die zijn eigen sleutels tussen een speelcode zet: de uitwisseling faalt, er komt geen potje en geen bericht van hem aan', async function (check) {
+  /* de relay is ook de server: hij kent de eerste woorden en raadt de tweede, hier fout */
+  await regel('[K1] een relay die zijn eigen sleutels tussen een speelcode zet, zonder de tweede woorden: de uitwisseling faalt, er komt geen potje, geen vriend en geen bericht van hem aan, en beide kinderen krijgen nieuwe woorden met de zin', async function (check) {
     const a = maakApparaat('Fien'), b = maakApparaat('Daan');
-    const st = relayErtussen(a);
+    const st = relayErtussen(a, null, null);
     try {
-      await kWoorden(a, b);
+      const { wa, wb } = await kWoordenTypen(a, b);
+      const echt = (await kWachtwoord(a, wa, wb)).split('-');
+      st.woorden = a.get('WOORDEN').filter(function (w) { return echt.indexOf(w) < 0; }).slice(0, 2).join('-');
+      await kWoordenVerbind(a, b);
       await kTijd(40000);
-      check('de relay las niets (' + st.gelezen.length + ' berichten)', st.gelezen.length === 0);
-      check('niemand zag Boef', !/Boef/.test(zegt(a) + zegt(b)));
-      check('beide stopten de kamer', a.get('MP === null') && b.get('MP === null'));
+      kNaRelay(check, a, b, st);
+      const na = [kEigenWoorden(a), kEigenWoorden(b)];
+      check('beide kinderen hebben nieuwe woorden (' + na.join(' | ') + ')', !!na[0] && !!na[1] && na[0].join() !== wa.join() && na[1].join() !== wb.join());
     } finally { __server.relay = null; }
+  });
+
+  await regel('[K1] een speelcode koppelt op het eerste woord van elk kind: de server krijgt alleen de codes van die twee woorden', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan'), verzoeken = [];
+    for (const x of [a, b]) {
+      x.netwerk.haak = function (url, o, f) {
+        if (/\/v1\/pair$/.test(url)) verzoeken.push({ van: x, body: JSON.parse(o.body) });
+        return f(url, o);
+      };
+    }
+    try {
+      const { wa, wb } = await kWoordenTypen(a, b);
+      await kWoordenVerbind(a, b);
+      check('testopzet: verbonden', a.ziet('Verbonden met Daan') && b.ziet('Verbonden met Fien'));
+      const ca = await a.ev('lookupCode("SHPLAY2-zoek:", ' + JSON.stringify(wa[0]) + ')'), cb = await a.ev('lookupCode("SHPLAY2-zoek:", ' + JSON.stringify(wb[0]) + ')');
+      check('elk verzoek noemt de eigen code en die van de ander, elk uit het eerste woord (' + verzoeken.length + ' verzoeken)', verzoeken.length >= 2 &&
+        verzoeken.every(function (v) { return v.van === a ? v.body.mine === ca && v.body.theirs === cb : v.body.mine === cb && v.body.theirs === ca; }));
+    } finally { a.netwerk.haak = null; b.netwerk.haak = null; }
+  });
+
+  /* zonder dat dit lukt, zegt de vorige regel niets: de relay gebruikt dan niet wat de app gebruikt */
+  await regel('[K1] het geheim van een speelcode zijn de twee tweede woorden, in de volgorde van de codes van de eerste woorden en in het kanaal van de speelcodes: een relay die ze kent, komt ertussen', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+    const st = relayErtussen(a, null, null, true);
+    try {
+      const { wa, wb } = await kWoordenTypen(a, b);
+      st.woorden = await kWachtwoord(a, wa, wb);
+      await kWoordenVerbind(a, b);
+      await kTijd(5000);
+      check('de relay las mee (' + st.gelezen.length + ' berichten)', st.gelezen.length > 0);
+      check('Boef is het maatje van allebei', a.get('!!MP && MP.peerName === "Boef"') && b.get('!!MP && MP.peerName === "Boef"'));
+    } finally { __server.relay = null; }
+  });
+
+  await regel('[K1] een apparaat doet nooit twee keer een uitwisseling met dezelfde vier woorden (de lijst van koppelen): het gaat de kamer niet in en geeft nieuwe woorden met de zin', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+    kVasteWoorden(a, [10, 11, 10, 11]);
+    kVasteWoorden(b, [20, 21, 20, 21]);
+    const log = __server.relayLog = [];
+    try {
+      const eerst = await kWoorden(a, b);
+      check('testopzet: de eerste keer verbonden', a.ziet('Verbonden met Daan') && b.ziet('Verbonden met Fien'));
+      const lijst = function (x) { const l = opgeslagen(x, 'schaakheld-koppelpogingen'); return l && l.pogingen ? l.pogingen.length : 0; };
+      check('elk apparaat schreef de vier woorden in de lijst van koppelen', lijst(a) === 1 && lijst(b) === 1);
+      a.ev('mpVerlaat()');
+      b.ev('mpVerlaat()');
+      await wacht();
+      const tot = log.length;
+      const weer = await kWoordenTypen(a, b);
+      check('testopzet: dezelfde woorden', weer.wa.join() === eerst.wa.join() && weer.wb.join() === eerst.wb.join());
+      await kWoordenVerbind(a, b);
+      await kTijd(5000);
+      check('geen eerste bericht van een uitwisseling', !log.slice(tot).some(function (r) { return kSoort(r.data) === 'sleutel'; }));
+      check('geen kamer', a.get('MP === null') && b.get('MP === null'));
+      const na = [kEigenWoorden(a), kEigenWoorden(b)];
+      check('nieuwe woorden (' + na.join(' | ') + ')', !!na[0] && !!na[1] && na[0].join() !== eerst.wa.join() && na[1].join() !== eerst.wb.join());
+      check('de zin (' + a.scherm() + ')', a.ziet(K_AL) && b.ziet(K_AL));
+    } finally { __server.relayLog = null; }
+  });
+
+  /* de server weigert twee dezelfde codes, en met één woord per kind kan dat toevallig gebeuren */
+  await regel('[K1] hebben beide kinderen hetzelfde eerste woord, dan vraagt de app de server niets en krijgen ze nieuwe woorden met de zin', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan'), verzoeken = [];
+    kVasteWoorden(a, [30, 31]);
+    kVasteWoorden(b, [30, 32]);
+    for (const x of [a, b]) x.netwerk.haak = function (url, o, f) { if (/\/v1\/pair$/.test(url)) verzoeken.push(url); return f(url, o); };
+    try {
+      const { wa, wb } = await kWoordenTypen(a, b);
+      check('testopzet: hetzelfde eerste woord', wa[0] === wb[0] && wa[1] !== wb[1]);
+      a.tik('mpKoppel');
+      b.tik('mpKoppel');
+      await wacht();
+      check('geen verzoek aan de server', verzoeken.length === 0);
+      const na = [kEigenWoorden(a), kEigenWoorden(b)];
+      check('nieuwe woorden (' + na.join(' | ') + ')', !!na[0] && !!na[1] && na[0].join() !== wa.join() && na[1].join() !== wb.join());
+      check('de zin (' + a.scherm() + ')', a.ziet(K_ZELFDE) && b.ziet(K_ZELFDE));
+    } finally { a.netwerk.haak = null; b.netwerk.haak = null; }
   });
 
   await regel('[K1] na de uitwisseling zien beide kinderen dezelfde drie plaatjes, uit de sleutel', async function (check) {
@@ -233,6 +373,31 @@ async function orakelKamer() {
       check('beide stopten de kamer', a.get('MP === null') && b.get('MP === null'));
       check('beide kinderen lezen het (' + a.scherm() + ' | ' + b.scherm() + ')', a.ziet(K_FOUT) && b.ziet(K_FOUT));
     } finally { __server.relay = null; }
+  });
+
+  /* een tag laat wie hem krijgt één gok voor de woorden narekenen: met een tweede deel zou de relay een tweede gok krijgen */
+  await regel('[K2] een tweede deel in een kamer van een speelcode: de kamer stopt aan beide kanten, en er gaat geen tweede tag uit', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan'), K = kFuncties(a), log = __server.relayLog = [], st = { naar: null };
+    zetRelay(function (data, van, naar) {
+      if (st.naar || kSoort(data) !== 'deel') return undefined;
+      st.naar = naar._seat;
+      st.app = a.get('MP && MP.seat') === naar._seat ? a : b;
+      (async function () {
+        const e = await K.kpBegin('andere-woorden', K.kpSid(van._room, new Uint8Array(16), new Uint8Array(16)), 'speel-woorden');
+        __server.lever(naar, JSON.stringify({ t: 'deel', deel: K.b64url(e.deel) }));
+      })();
+      return undefined;
+    });
+    try {
+      await kWoorden(a, b);
+      await kTijd(40000);
+      const tags = log.filter(function (x) { return x.van === st.naar && kSoort(x.data) === 'bevestig'; }).length;
+      check('testopzet: een tweede deel ging naar een kant', !!st.naar);
+      check('één tag van de kant die het tweede deel kreeg (' + tags + ')', tags === 1);
+      check('beide stopten de kamer, zonder potje', a.get('MP === null && !session') && b.get('MP === null && !session'));
+      /* de andere kant kreeg een goede tag en kan niet weten wat er misging: voor hem kwam zijn maatje niet */
+      check('de kant met het tweede deel leest dat verbinden niet veilig lukte, met nieuwe woorden (' + st.app.scherm() + ')', st.app.ziet(K_FOUT) && !!kEigenWoorden(st.app));
+    } finally { __server.relay = null; __server.relayLog = null; }
   });
 
   await regel('[K2] een herlading midden in een potje houdt de sleutel en de plaatjes, en er komt geen nieuwe uitwisseling', async function (check) {
@@ -292,7 +457,8 @@ async function orakelKamer() {
       check('alleen eerste berichten, tags en verzegelde berichten: ' + soorten.filter(function (t) { return t !== 'dicht'; }).join(' '),
         soorten.every(function (t) { return t === 'sleutel' || t === 'bevestig' || t === 'dicht'; }) && soorten.filter(function (t) { return t === 'dicht'; }).length > 5);
       check('twee eerste berichten en twee tags', soorten.filter(function (t) { return t === 'sleutel'; }).length === 2 && soorten.filter(function (t) { return t === 'bevestig'; }).length === 2);
-      check('geen naam, zet of groet in de tekst', !log.some(function (x) { return /Fien|Daan|hallo|zet|e2e4|"from"|opgave|vriend/.test(x.data); }));
+      const leesbaar = log.filter(function (x) { return /Fien|Daan|hallo|zet|e2e4|"from"|opgave|vriend/.test(kLeesbaar(a, x.data)); });
+      check('geen naam, zet of groet in de tekst' + (leesbaar.length ? ' (' + leesbaar[0].data.slice(0, 80) + ')' : ''), leesbaar.length === 0);
     } finally { __server.relayLog = null; }
   });
 
@@ -438,9 +604,7 @@ async function orakelKamer() {
     check('de staat staat op de server en is met K te lezen, met beide zetten', !!st && !!st.spel && JSON.stringify(st.spel.zetten) === '["e2e4","e7e5"]');
   });
 
-  /* tot de woorden het wachtwoord van de uitwisseling zijn, weet een kamer van een speelcode niet wie er aan de
-     andere kant zit: daar komt geen vriendschap uit */
-  await regel('[K5] na een potje via een speelcode biedt de kaart geen vriendschap aan en zegt hij hoe het wel kan', async function (check) {
+  await regel('[K5] vrienden worden na een potje via een speelcode: één geheim, aan beide kanten hetzelfde, uit de sleutel van de kamer en de twee verblijven', async function (check) {
     const a = maakApparaat('Fien'), b = maakApparaat('Daan');
     await kWoorden(a, b);
     const host = a.get('MP.host') ? a : b, gast = host === a ? b : a;
@@ -449,12 +613,12 @@ async function orakelKamer() {
     check('testopzet: een potje', a.get('!!session && session.online') && b.get('!!session && session.online'));
     await geefOp(gast);
     await wacht();
-    check('geen knop Vrienden worden', !kanTikken(a, 'Vrienden worden') && !kanTikken(b, 'Vrienden worden'));
-    check('de kaart zegt hoe het wel kan', tekstVan(a, 'ekWacht').indexOf(K_CODE) >= 0 && tekstVan(b, 'ekWacht').indexOf(K_CODE) >= 0);
-    a.ev('vrWil()');
-    b.ev('vrWil()');
+    tikTekst(a, 'Vrienden worden');
+    tikTekst(b, 'Vrienden worden');
     await wacht();
-    check('ook zonder knop geen vriend', !kGeheimen(a) && !kGeheimen(b));
+    const k = kGeheimen(a);
+    check('allebei vrienden, met één geheim', !!k && k === kGeheimen(b) && k.split(',').length === 1);
+    check('het geheim komt uit de sleutel van de kamer', k === await vriendUitSleutel(a) && k === await vriendUitSleutel(b));
   });
 
   /* ================= [K6] een oudere app ================= */
@@ -494,29 +658,37 @@ async function orakelKamer() {
   const OUD_POTJE = { v: 1, games: { potjeVanVoor1: { gameId: 'potjeVanVoor1', fid: null, room: 'kamerVanVoor01', seat: 'stoelVanVoor01', host: true,
     myColor: 'w', gameNo: 1, moves: ['e2e4', 'e7e5'], peerName: 'Daan', result: null, offer: null, shown: false, vriendWeet: false, sessie: 2,
     kamer: null, nogTonen: null, terugZeggen: false, tel: null, herhaalGezegd: null, beurtT: 1, updated: 1 } } };
-  await regel('[K7] een potje in een kamer van voor de sleutel valt bij het openen weg, met de zin, en de app gaat de kamer niet in', async function (check) {
+  /* dit apparaat is bijgewerkt en weet niet of het andere het ook is: de zin zegt dat, en niet dat het andere oud is */
+  await regel('[K7] een potje in een kamer van voor de sleutel valt bij het openen weg, met de zin over de update, en de app gaat de kamer niet in', async function (check) {
     const opslag = maakOpslag();
     opslag.setItem('schaakheld-samen', JSON.stringify(OUD_POTJE));
     opslag.setItem('schaakheld1', JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: { name: { v: 'Fien', t: 1 } }, max: { best: 0, goal: {} }, friends: {}, loc: {} }));
     const a = maakApparaat('Fien', { opslag: opslag, herstart: true });
     await wacht();
-    check('de zin (' + a.scherm() + ')', a.ziet(K_OUD));
+    check('de zin (' + a.scherm() + ')', a.ziet(K_BIJGEWERKT));
+    check('niet de zin over een oudere app', !a.ziet(K_OUD));
     check('het potje staat niet meer bewaard', !a.get('JSON.stringify(samenRauw() || {})').includes('potjeVanVoor1'));
     check('geen lijn naar de oude kamer', a.leven.sockets.length === 0 && a.get('MP === null'));
   });
 
-  await regel('[K7] compat: een profiel en een afgelopen potje van de vorige release: de punten blijven, het potje van voor de sleutel valt stil weg', async function (check) {
-    const opslag = maakOpslag();
-    const oud = JSON.parse(JSON.stringify(OUD_POTJE));
-    oud.games.potjeVanVoor1.result = { kind: 'opgave', by: 'b', ply: 2 };
-    oud.games.potjeVanVoor1.shown = true;
-    opslag.setItem('schaakheld-samen', JSON.stringify(oud));
-    opslag.setItem('schaakheld1', JSON.stringify({ v: 2, epoch: 0, cnt: { xp: { d1: 520 }, stars: { d1: 40 } }, set: { badges: { winst: true } },
-      lww: { name: { v: 'Fien', t: 1 } }, max: { best: 0, goal: {} }, friends: {}, loc: {} }));
-    const a = maakApparaat('Fien', { opslag: opslag, herstart: true });
-    await wacht();
-    check('de punten blijven', a.get('P.xp') === 520 && a.get('P.stars') === 40);
-    check('het potje staat niet meer bewaard', !a.get('JSON.stringify(samenRauw() || {})').includes('potjeVanVoor1'));
-    check('geen zin: er liep geen potje', !a.ziet(K_OUD));
+  await regel('[K7] compat: een profiel en een potje van de vorige release: de punten blijven, het potje van voor de sleutel valt weg, met de zin over de update alleen als het nog liep', async function (check) {
+    for (const liep of [false, true]) {
+      const opslag = maakOpslag();
+      const oud = JSON.parse(JSON.stringify(OUD_POTJE));
+      if (!liep) {
+        oud.games.potjeVanVoor1.result = { kind: 'opgave', by: 'b', ply: 2 };
+        oud.games.potjeVanVoor1.shown = true;
+      }
+      opslag.setItem('schaakheld-samen', JSON.stringify(oud));
+      opslag.setItem('schaakheld1', JSON.stringify({ v: 2, epoch: 0, cnt: { xp: { d1: 520 }, stars: { d1: 40 } }, set: { badges: { winst: true } },
+        lww: { name: { v: 'Fien', t: 1 } }, max: { best: 0, goal: {} }, friends: {}, loc: {} }));
+      const a = maakApparaat('Fien', { opslag: opslag, herstart: true });
+      await wacht();
+      const wat = liep ? 'een potje dat liep: ' : 'een afgelopen potje: ';
+      check(wat + 'de punten blijven', a.get('P.xp') === 520 && a.get('P.stars') === 40);
+      check(wat + 'het potje staat niet meer bewaard', !a.get('JSON.stringify(samenRauw() || {})').includes('potjeVanVoor1'));
+      check(wat + (liep ? 'de zin over de update (' + a.scherm() + ')' : 'geen zin'), a.ziet(K_BIJGEWERKT) === liep);
+      check(wat + 'nooit de zin over een oudere app', !a.ziet(K_OUD));
+    }
   });
 }

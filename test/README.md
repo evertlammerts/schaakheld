@@ -75,11 +75,19 @@ geladen is.
   sleutels ertussen zet, op elke route; één uitwisseling per verblijf; elk
   bericht verzegeld, en wat opnieuw of later komt, valt weg; een potje van
   500 halve zetten onder de 4 KiB van de relay; vrienden uit de sleutel; een
-  maatje met een oudere app en een bewaard potje van voor de sleutel.
-  Helpers: `relayErtussen(app, raad)` is zo'n relay (met `raad` als wat hij
-  van het geheim van de route denkt), `kNaRelay` zegt wat beide kinderen dan
-  moeten zien, `kVerbonden()` is een kamer van een speellink met twee
-  verbonden kinderen.
+  maatje met een oudere app en een bewaard potje van voor de sleutel. Bij een
+  speelcode: koppelen op het eerste woord, CPace over de tweede woorden,
+  nieuwe woorden na een uitwisseling die mislukt, en nooit twee keer dezelfde
+  vier woorden.
+  Helpers: `zetRelay(haak)` zet de relay van hierboven met een haak die
+  teruggeeft wat aankomt (niets: het bericht zelf, `null`: niets, een tekst
+  of een lijst teksten: die ervoor in de plaats); `relayErtussen(app, raad,
+  woorden, alleenWoorden)` is een relay met eigen sleutels (`raad` is wat
+  hij van het geheim van een link of uitnodiging denkt, `woorden` zijn gok
+  voor het wachtwoord van een speelcode); `kNaRelay` zegt wat beide
+  kinderen dan moeten zien; `kVerbonden()` is een kamer van een speellink
+  met twee verbonden kinderen; `kWoorden(a, b)` verbindt twee kinderen met
+  een speelcode en geeft hun woorden.
 - `kamersleutel.mjs`: de wiskunde van de sleutel met de echte Web Crypto van
   node. Het haalt de functies uit `src/tail.html`, tussen de twee
   kommentaarregels die het blok openen en sluiten, en nooit uit een kopie.
@@ -135,10 +143,11 @@ gedeeld.
   zodat een zet meteen staat) en `klokAf` (de klok van dit apparaat loopt
   zoveel ms voor of achter). `app.netwerk.haak = (url, o, fetch) => ...`
   stuurt de verzoeken van alleen dit apparaat.
-- `__server.relay = (bericht, van, stuur) => ...` maakt de relay kwaad
+- `__server.relay = (bericht, van, stuur, naar) => ...` maakt de relay kwaad
   voor één test: elk bericht tussen twee stoeltjes gaat erdoor, en alleen
-  wat `stuur(bericht)` krijgt, komt bij de ander. Aan het eind van elke
-  test staat de relay weer gewoon.
+  wat `stuur(bericht)` krijgt, komt bij de ander (`naar`, of `null`
+  zolang er niemand is). Aan het eind van elke test staat de relay weer
+  gewoon.
 - `verzegelParen(opslag)` verzegelt de staten van een paar die een test in
   de opslag zet, zoals een apparaat ze bewaart: als tekst, met de versie.
 - `herlaad(app)`: de app gaat dicht (timers en sockets stoppen) en start
@@ -235,15 +244,15 @@ een fout stoeltje met 1008 en de reden `onbekend`, een kapotte join met
 1006, een bericht van meer dan 4 KiB met 1009. Zonder netwerk gaat een lijn
 nooit open en sluit hij met 1006 zonder reden; de app sluit zelf met 1005.
 
-Een test kan de relay vijandig maken. `__server.relayLog`, een lijst, krijgt
-elk bericht dat een speler stuurde (`{kamer, van, data}`). Een functie in
-`__server.relay(data, van, naar)` beslist per bericht: niets teruggeven laat
-het door, `null` houdt het tegen, een tekst of een lijst teksten gaat in
-zijn plaats. `__server.lever(sock, data)` stuurt een eigen bericht naar een
-stoeltje. De nep-WebCrypto kent ook ECDH op P-256 (een publieke sleutel van
-65 bytes die met 4 begint, en een punt dat dat niet is, weigert hij), HMAC
-(`sign` en `verify`) en HKDF; hij is symmetrisch en rond-trippend, en een
-verkeerde sleutel faalt.
+Een test kan de relay vijandig maken (`__server.relay`, zie boven).
+`__server.relayLog`, een lijst, krijgt elk bericht dat een speler stuurde
+(`{kamer, van, data}`). `__server.lever(sock, data)` stuurt een eigen
+bericht naar een stoeltje. De nep-WebCrypto kent ook ECDH op P-256 (een
+publieke sleutel van 65 bytes die met 4 begint, en een punt dat dat niet
+is, weigert hij), HMAC (`sign` en `verify`) en HKDF; hij is symmetrisch en
+rond-trippend, en een verkeerde sleutel faalt. Een gemaakte publieke sleutel
+telt als geheim maal het basispunt, en ECDH geeft een x op de echte kromme:
+zo geven ECDH en CPace aan beide kanten hetzelfde.
 
 ## De nginx-suite
 

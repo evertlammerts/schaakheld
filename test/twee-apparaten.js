@@ -295,6 +295,8 @@ async function alles() {
   oscar.tik('mpKoppel');
   /* elk pollt om de 2,5 s; de nepklok springt naar de eerstvolgende timer, dus wacht op de koppeling zelf */
   for (let i = 0; i < 8 && !(evert.get('!!MP') && oscar.get('!!MP')); i++) await tik(5000);
+  /* de uitwisseling over de woorden kost aan beide kanten nog beloftes */
+  for (let i = 0; i < 20 && !(evert.ziet('Verbonden met') && oscar.ziet('Verbonden met')); i++) await tik(500);
   ok('woorden: dezelfde kamer, één host, en beiden verbonden',
     evert.get('!!MP') && oscar.get('!!MP') && evert.get('MP.room') === oscar.get('MP.room') &&
     evert.get('MP.host') !== oscar.get('MP.host'));

@@ -467,28 +467,11 @@ var crypto = {
       }
       return Promise.resolve({ k: Array.from(new Uint8Array(keyBytes)).join(',') });
     },
-    sign(alg, key, data) {
-      let h = 2166136261;
-      const seed = key.k + '|hmac|' + Array.from(new Uint8Array(data)).join(',');
-      for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619) >>> 0;
-      return Promise.resolve(__bytesUit(h, 32).buffer);
-    },
-    verify(alg, key, sig, data) {
-      return crypto.subtle.sign(alg, key, data).then(function (goed) {
-        const a = new Uint8Array(goed), b = new Uint8Array(sig);
-        return a.length === b.length && a.every(function (x, i) { return x === b[i]; });
-      });
-    },
     deriveKey(params, key) { return Promise.resolve({ k: key.k + '|' + Array.from(params.info).join(',') }); },
-    /* HKDF-bits: deterministisch uit sleutel plus info; ECDH-bits: symmetrisch
-       (beide kanten leiden hetzelfde af), pub = priv in deze nep */
+    /* HKDF-bits: deterministisch uit sleutel plus info; ECDH-bits via __puntNaar, pub = priv in deze nep */
     deriveBits(params, key, bits) {
-      let seed;
-      if (params.name === 'ECDH' && params.public.ecdhPub.length === 65) return Promise.resolve(__puntNaar(params.public.ecdhPub, key.ecdhPriv).buffer);
-      if (params.name === 'ECDH') {
-        const a = key.ecdhPriv.join(','), b = params.public.ecdhPub.join(',');
-        seed = a < b ? a + '/' + b : b + '/' + a;
-      } else seed = key.k + '|' + Array.from(params.info).join(',');
+      if (params.name === 'ECDH') return Promise.resolve(__puntNaar(params.public.ecdhPub, key.ecdhPriv).buffer);
+      const seed = key.k + '|' + Array.from(params.info).join(',');
       let h = 2166136261;
       for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619) >>> 0;
       return Promise.resolve(__bytesUit(h, bits / 8).buffer);
@@ -498,6 +481,8 @@ var crypto = {
       crypto.getRandomValues(raw);
       raw[0] = 4;
       const arr = Array.from(raw);
+      /* de publieke sleutel is het geheim maal het basispunt: zo geeft ECDH aan beide kanten dezelfde x, zoals echt */
+      __punten[__hexVan(arr.slice(1, 33))] = { basis: 'G', geheimen: [arr.join(',')] };
       return Promise.resolve({ publicKey: { ecdhPub: arr }, privateKey: { ecdhPriv: arr } });
     },
     exportKey(fmt, key) { return Promise.resolve(new Uint8Array(key.ecdhPub).buffer); },

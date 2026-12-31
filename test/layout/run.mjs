@@ -2062,16 +2062,16 @@ for (const [W, H] of [[360, 640], [375, 553], [768, 1004]]) {
 
 /* wat de app zegt als twee apparaten niet veilig verbinden, en als het maatje een oudere app heeft: de doos, de knop en de zin in beeld */
 for (const [W, H] of KLEIN) {
-  const n = '[V11] ' + W + 'x' + H + ': de vensters van een kamer zonder sleutel: verbinden lukte niet, en het maatje heeft een oudere app';
+  const n = '[V11] ' + W + 'x' + H + ': de vensters van een kamer zonder sleutel: verbinden lukte niet, het maatje heeft een oudere app, en een potje van voor de update';
   GEVALLEN.push({ regels: [n], code: `
       const n = ${JSON.stringify(n)};
       await vers(${W}, ${H}, {});
       await page.waitForTimeout(1500);
-      for (const [wat, melding] of [['verbinden lukte niet', 'RUIL_KAPOT'], ['een oudere app', 'OUDE_APP']]) {
-        await page.evaluate(m => { closeModal(); naarHuisMelding(...{ RUIL_KAPOT, OUDE_APP }[m]); }, melding);
+      for (const [wat, melding] of [['verbinden lukte niet', 'RUIL_KAPOT'], ['een oudere app', 'OUDE_APP'], ['een potje van voor de update', 'BIJGEWERKT']]) {
+        await page.evaluate(m => { closeModal(); naarHuisMelding(...{ RUIL_KAPOT, OUDE_APP, BIJGEWERKT }[m]); }, melding);
         await page.waitForTimeout(300);
         const doos = await rect('#modalBox'), ok = await rect('#meldOk'), zin = await rect('#modalBox p');
-        const tekst = await page.evaluate(m => document.getElementById('modalBox').textContent.indexOf({ RUIL_KAPOT, OUDE_APP }[m][2]) >= 0, melding);
+        const tekst = await page.evaluate(m => document.getElementById('modalBox').textContent.indexOf({ RUIL_KAPOT, OUDE_APP, BIJGEWERKT }[m][2]) >= 0, melding);
         check(n, wat + ': testopzet, het venster met de zin', !!zin && tekst);
         check(n, wat + ': de doos en de knop in beeld', binnen(doos, ${W}, ${H}) && binnen(ok, ${W}, ${H}));
         check(n, wat + ': de zin past in de doos', !!zin && !!doos && zin.left >= doos.left - 0.5 && zin.right <= doos.right + 0.5 && zin.bottom <= doos.bottom + 0.5);
@@ -2079,31 +2079,24 @@ for (const [W, H] of KLEIN) {
       }` });
 }
 
-/* na een potje via een speelcode zegt de eindkaart hoe vrienden worden wel kan; de zin staat heel op de kaart */
+/* nieuwe woorden met de zin waarom: de zin past in de breedte, de woorden, het veld en de knoppen staan in beeld */
 for (const [W, H] of KLEIN) {
-  const n = '[V12] ' + W + 'x' + H + ': de eindkaart na een potje via een speelcode: de zin over vrienden worden staat heel op de kaart en niets scrolt';
+  const n = '[V12] ' + W + 'x' + H + ': nieuwe woorden na een speelcode die niet lukte, die al gebruikt was of hetzelfde eerste woord had: de zin past, en de woorden, het veld en de knoppen staan in beeld';
   GEVALLEN.push({ regels: [n], code: `
       const n = ${JSON.stringify(n)};
       await vers(${W}, ${H}, {});
       await page.waitForTimeout(1500);
-      await page.evaluate(() => {
-        MP = { room: 'r', seat: 's', host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false, peerName: 'Maximiliaan', open: false, weg: false,
-          route: { soort: 'code' }, isk: null };
-        Object.assign(MP, vrBegin(1));
-        MP.anderKent = true;
-        mpBeginGame();
-        mpMsg({ t: 'opgave', gameNo: 1 });
-      });
-      await page.waitForTimeout(1500);
-      const k = await page.evaluate(() => { const e = document.getElementById('eindkaart'), w = document.getElementById('ekWacht');
-        if (!e || !e.getClientRects().length || !w || !w.getClientRects().length) return null;
-        const a = e.getBoundingClientRect(), b = w.getBoundingClientRect();
-        return { sh: e.scrollHeight, ch: e.clientHeight, tekst: w.textContent, kaart: { top: a.top, bottom: a.bottom, left: a.left, right: a.right },
-          zin: { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }; });
-      check(n, 'testopzet: de eindkaart met de zin', !!k && k.tekst === 'Vrienden worden kan na een potje met de QR-code.');
-      check(n, 'de zin staat heel op de kaart', !!k && k.zin.top >= k.kaart.top - 0.5 && k.zin.bottom <= k.kaart.bottom + 0.5 &&
-        k.zin.left >= k.kaart.left - 0.5 && k.zin.right <= k.kaart.right + 0.5);
-      check(n, 'niets scrolt in de kaart (' + (k ? k.sh + ' in ' + k.ch : '') + ')', !!k && k.sh <= k.ch + 1);` });
+      for (const zin of ['RUIL_WOORDEN', 'WOORD_AL', 'WOORD_ZELFDE']) {
+        await page.evaluate(z => { closeModal(); mpWordFlow({ RUIL_WOORDEN, WOORD_AL, WOORD_ZELFDE }[z]); }, zin);
+        await page.waitForTimeout(500);
+        const k = await page.evaluate(z => { const b = document.getElementById('modalBox'), p = b && b.querySelector('p');
+          if (!p || !p.getClientRects().length) return null;
+          const r = p.getBoundingClientRect(), d = b.getBoundingClientRect();
+          return { tekst: p.textContent === { RUIL_WOORDEN, WOORD_AL, WOORD_ZELFDE }[z], over: p.scrollWidth > p.clientWidth + 1, binnen: r.left >= d.left - 0.5 && r.right <= d.right + 0.5 }; }, zin);
+        check(n, zin + ': testopzet, de zin staat bovenaan', !!k && k.tekst);
+        check(n, zin + ': de zin past in de breedte', !!k && !k.over && k.binnen);
+        for (const sel of ['#modalBox b', '#mpInp', '#mpKoppel', '#mpStopW']) check(n, zin + ': ' + sel + ' in beeld', binnen(await rect(sel), ${W}, ${H}));
+      }` });
 }
 
 /* het blad: elke rij is minstens 56 hoog, de titel staat boven waar het ding staat, en niets is breder dan het scherm */
