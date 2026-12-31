@@ -38,10 +38,10 @@ naar het andere kind, met een sleutel die alleen de twee apparaten hebben; de
 server geeft ze door en bewaart ze niet. De server bewaart de sleutel van het
 profiel nooit en krijgt hem niet te zien; alleen een profiel uit een oudere
 versie van de website stuurt hem nog mee om over te stappen, bij hoogstens
-drie keer bijwerken per apparaat. Zoals elke webserver houdt nginx hooguit vijftien dagen
-IP-adressen bij, alleen tegen misbruik en aan geen profiel gekoppeld; wie
-misbruik blijft proberen, gaat ook naar CrowdSec. Wat de server bewaart en hoe
-lang, staat in het privacybeleid.
+drie keer synchroniseren of lezen per apparaat. Zoals elke webserver houdt
+nginx hooguit vijftien dagen IP-adressen bij, alleen tegen misbruik en aan geen
+profiel gekoppeld; wie misbruik blijft proberen, gaat ook naar CrowdSec. Wat de
+server bewaart en hoe lang, staat in het privacybeleid.
 
 ## Promotietekst (170)
 
