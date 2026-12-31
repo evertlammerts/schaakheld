@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-6axQKUZ3xctkLvT9unFfwrag8lbssV0irokU2CuuaO0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-S+2mMhq79zqMV4WO8dkZcH1u29+cYayG16IpISWhd24='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -5899,7 +5899,7 @@ async function kamerOntvang(m) {
   /* een paar dat niet hoger is dan het laatste, kwam al of is ingehaald: opnieuw of later afgeleverd */
   const o = mp.ontvangen;
   if (o && !(b.s > o[0] || (b.s === o[0] && b.n > o[1]))) return;
-  if (!o) clearTimeout(mp.ruilTimer);
+  if (!o && !kamerRuilt(mp)) clearTimeout(mp.ruilTimer);
   mp.ontvangen = [b.s, b.n];
   if (mp.gameId) bijSamen(mp.gameId, { ontvangen: mp.ontvangen });
   const t = b.m.t;

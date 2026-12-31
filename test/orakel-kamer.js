@@ -154,6 +154,34 @@ async function kLink(a, b) {
   await wacht();
   b.tik('mpJa');
 }
+/* Fien en Daan zijn vrienden en Daan heeft ook een iPad; Fien nodigt uit, Daan zit met zijn telefoon in de kamer, en de
+   iPad heeft de uitnodiging ook */
+async function kOvername() {
+  const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+  const fid = await wordenVrienden(a, b);
+  a.ev('mpVerlaat()');
+  b.ev('mpVerlaat()');
+  await wacht();
+  const ipad = await tweedeApparaat(b);
+  await wacht();
+  await nodigUit(a);
+  await b.ev('friendPoll()');
+  await ipad.ev('friendPoll()');
+  await wacht();
+  b.tik('invJa');
+  await wacht();
+  return { a, b, ipad, fid };
+}
+/* de relay houdt het eerste bericht en de tag van de gastheer tegen zolang st.houd waar is */
+function kHoudGastheer(a) {
+  const zetelA = a.get('MP.seat'), st = { houd: true, weg: 0 };
+  zetRelay(function (data, van) {
+    if (!st.houd || van._seat !== zetelA || (kSoort(data) !== 'sleutel' && kSoort(data) !== 'bevestig')) return undefined;
+    st.weg++;
+    return null;
+  });
+  return st;
+}
 /* een kamer met een speellink waarin beide kinderen het verbonden-venster zien */
 async function kVerbonden() {
   const a = maakApparaat('Fien'), b = maakApparaat('Daan');
@@ -576,26 +604,10 @@ async function orakelKamer() {
   });
 
   await regel('[K2] het andere apparaat van het kind neemt het stoeltje over en mist het eerste bericht van de gastheer: komt het terug in de kamer, dan stuurt de gastheer het opnieuw en spelen ze door', async function (check) {
-    const a = maakApparaat('Fien'), b = maakApparaat('Daan');
-    await wordenVrienden(a, b);
-    a.ev('mpVerlaat()');
-    b.ev('mpVerlaat()');
-    await wacht();
-    const ipad = await tweedeApparaat(b);
-    await wacht();
-    await nodigUit(a);
-    await b.ev('friendPoll()');
-    await ipad.ev('friendPoll()');
-    await wacht();
-    b.tik('invJa');
-    await wacht();
-    const eerst = a.get('MP && MP.isk'), zetelA = a.get('MP.seat'), st = { houd: true, weg: 0 };
+    const { a, b, ipad } = await kOvername();
+    const eerst = a.get('MP && MP.isk');
     check('testopzet: Daan zit in de kamer', !!eerst && b.get('MP && MP.isk') === eerst);
-    zetRelay(function (data, van) {
-      if (!st.houd || van._seat !== zetelA || (kSoort(data) !== 'sleutel' && kSoort(data) !== 'bevestig')) return undefined;
-      st.weg++;
-      return null;
-    });
+    const st = kHoudGastheer(a);
     try {
       ipad.tik('invJa');
       await wacht(3000);
@@ -609,6 +621,82 @@ async function orakelKamer() {
       a.tik('mpGo');
       await wacht();
       check('en ze spelen', a.get('!!session && session.online') && ipad.get('!!session && session.online') && a.fen() === ipad.fen());
+    } finally { __server.relay = null; }
+  });
+
+  await regel('[K2] het andere apparaat van het kind neemt het stoeltje over en de gastheer verliest zijn lijn voor zijn eerste bericht aankomt: met het welkom stuurt hij het opnieuw en ze spelen door', async function (check) {
+    const { a, ipad } = await kOvername();
+    const eerst = a.get('MP && MP.isk'), st = kHoudGastheer(a);
+    try {
+      ipad.tik('invJa');
+      await wacht(3000);
+      check('testopzet: de relay hield het eerste bericht van Fien tegen, en Fien wisselt opnieuw uit', st.weg >= 1 && !ipad.get('MP && MP.isk') && a.get('kamerRuilt(MP)'));
+      st.houd = false;
+      geenNetwerk(a);
+      await wacht(2000);
+      weerNetwerk(a);
+      await wacht(10000);
+      check('een nieuwe sleutel, dezelfde aan beide kanten', !!ipad.get('MP && MP.isk') && ipad.get('MP.isk') === a.get('MP && MP.isk') && a.get('MP.isk') !== eerst);
+      a.tik('mpGo');
+      await wacht();
+      check('en ze spelen', a.get('!!session && session.online') && ipad.get('!!session && session.online') && a.fen() === ipad.fen());
+    } finally { __server.relay = null; }
+  });
+
+  /* het andere apparaat telt zijn verblijf en volgnummer zelf: wat de ander van de telefoon aannam, zegt over de iPad niets */
+  await regel('[K2] zonder staten met een versie neemt het andere apparaat midden in een potje het stoeltje over: met de nieuwe sleutel komen de zetten van de iPad aan, ook na veertig tellen', async function (check) {
+    const echt = fetch;
+    fetch = oudeServer(echt);
+    try {
+      const { a, b, ipad } = await kOvername();
+      a.tik('mpGo');
+      await wacht();
+      await speel(a, b, 'e2e4');
+      await speel(a, b, 'e7e5');
+      check('testopzet: een potje in de kamer, niet op de staat', a.fen() === b.fen() && a.get('MP.S.hist.length') === 2 && !a.get('opStaat()'));
+      ipad.tik('invJa');
+      await wacht(20000);
+      check('testopzet: een nieuwe sleutel, dezelfde aan beide kanten', !!ipad.get('MP && MP.isk') && ipad.get('MP.isk') === a.get('MP && MP.isk'));
+      await wacht(40000);
+      check('Fien is nog in de kamer (' + a.scherm() + ')', a.get('!!(MP && MP.open && MP.isk)'));
+      const fienWit = a.get('MP.myColor') === 'w';
+      await speel(a, ipad, 'g1f3');
+      if (fienWit) await speel(a, ipad, 'b8c6');
+      check('de zet van de iPad komt aan (' + a.get('MP && MP.S && MP.S.hist.length') + ', ' + ipad.get('MP && MP.S && MP.S.hist.length') + ')',
+        a.fen() === ipad.fen() && a.get('MP.S.hist.length') === (fienWit ? 4 : 3));
+    } finally { fetch = echt; __server.relay = null; }
+  });
+
+  /* een verzegeld bericht onder de oude sleutel is geen stap van de nieuwe uitwisseling */
+  await regel('[K2] een nieuwe uitwisseling in een kamer van een uitnodiging: een oud verzegeld bericht dat de relay dan aflevert, houdt haar dertig tellen niet tegen', async function (check) {
+    const a = maakApparaat('Fien'), b = maakApparaat('Daan');
+    await wordenVrienden(a, b);
+    a.ev('mpVerlaat()');
+    b.ev('mpVerlaat()');
+    await wacht();
+    await nodigUit(a);
+    await b.ev('friendPoll()');
+    await wacht();
+    const st = { b: null, vast: [], houdA: false };
+    zetRelay(function (data, van) {
+      if (st.b === null && kSoort(data) === 'sleutel' && kIsGast(van)) st.b = van._seat;
+      if (van._seat === st.b && kSoort(data) === 'dicht') { st.vast.push(data); return null; }
+      if (st.houdA && van._seat !== st.b) return null;
+      return undefined;
+    });
+    try {
+      b.tik('invJa');
+      await wacht(3000);
+      check('testopzet: Fien heeft de sleutel en nog geen verzegeld bericht van Daan (' + st.vast.length + ')', !!a.get('MP && MP.isk') && a.get('MP.ontvangen === null') && st.vast.length > 0);
+      st.houdA = true;
+      const sock = kSocket(a.get('MP.room'), a.get('MP.seat'));
+      __server.lever(sock, await kEerste(b));
+      await kTijd(2000);
+      check('testopzet: Fien wisselt opnieuw uit', a.get('kamerRuilt(MP)'));
+      __server.lever(sock, st.vast[0]);
+      await kTijd(60000);
+      check('na dertig tellen stopt de kamer (' + a.get('!!MP') + ')', a.get('MP === null'));
+      check('en Fien leest het (' + a.scherm() + ')', a.ziet(K_FOUT));
     } finally { __server.relay = null; }
   });
 

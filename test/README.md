@@ -89,6 +89,10 @@ geladen is.
   speellink in een kamer en `kVerbonden()` doet dat met twee nieuwe
   kinderen tot ze verbonden zijn; `kUitnodigingPotje()` is een potje van twee
   vrienden in de kamer van een uitnodiging, met een zet van elk;
+  `kOvername()` zet twee vrienden in de kamer van een uitnodiging, met een
+  tweede apparaat van de gast dat het stoeltje kan overnemen, en
+  `kHoudGastheer(a)` houdt het eerste bericht en de tag van de gastheer
+  tegen zolang `houd` van wat het teruggeeft waar is;
   `kWoorden(a, b)` verbindt twee kinderen met een speelcode en geeft hun
   woorden; `kTelKijk(app)` telt vanaf nu elk "kijk" dat de app van de ander
   aannam, om een bericht dat de relay opnieuw aflevert te zien wegvallen.

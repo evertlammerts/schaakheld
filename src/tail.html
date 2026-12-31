@@ -2260,7 +2260,7 @@ async function kamerOntvang(m) {
   /* een paar dat niet hoger is dan het laatste, kwam al of is ingehaald: opnieuw of later afgeleverd */
   const o = mp.ontvangen;
   if (o && !(b.s > o[0] || (b.s === o[0] && b.n > o[1]))) return;
-  if (!o) clearTimeout(mp.ruilTimer);
+  if (!o && !kamerRuilt(mp)) clearTimeout(mp.ruilTimer);
   mp.ontvangen = [b.s, b.n];
   if (mp.gameId) bijSamen(mp.gameId, { ontvangen: mp.ontvangen });
   const t = b.m.t;
