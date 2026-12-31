@@ -133,12 +133,14 @@ na=$(grep -c 'limiting requests' "$T/log/error.log")
 
 # (e) schaakheld.app serveert de app van schijf: de pagina en de service
 # worker zonder dat een browser ze bewaart, de rest zoals hij is, elk ander pad
-# een 404, en niets onder die naam bereikt de server
+# een 404, geen antwoord in een frame van een andere site, en niets onder die
+# naam bereikt de server
 achter_voor=$(wc -l < "$T/log/achter.log")
 app() {
   curl -ks --resolve "schaakheld.app:$HTTPS:127.0.0.1" -D "$T/kop" -o "$T/lijf" -w '%{http_code} %{content_type}' "https://schaakheld.app:$HTTPS$1"
 }
 cache() { tr -d '\r' < "$T/kop" | sed -n 's/^[Cc]ache-[Cc]ontrol: //p'; }
+geen_frame() { tr -d '\r' < "$T/kop" | grep -qx "[Cc]ontent-[Ss]ecurity-[Pp]olicy: frame-ancestors 'none'"; }
 for paar in /:index.html /index.html:index.html /sw.js:sw.js /manifest.webmanifest:manifest.webmanifest \
   /icon-180.png:icon-180.png /icon-192.png:icon-192.png /icon-512.png:icon-512.png /icon-512-mask.png:icon-512-mask.png \
   /privacy.html:privacy.html; do
@@ -158,10 +160,12 @@ for paar in /:index.html /index.html:index.html /sw.js:sw.js /manifest.webmanife
   cmp -s "$T/lijf" "$T/www/$bestand" || faal "schaakheld.app$pad is niet $bestand"
   [ "$(cache)" = "$bewaar" ] || faal "schaakheld.app$pad heeft Cache-Control '$(cache)', niet '$bewaar'"
   tr -d '\r' < "$T/kop" | grep -q '^[Ss]trict-[Tt]ransport-[Ss]ecurity: max-age=31536000$' || faal "schaakheld.app$pad mist Strict-Transport-Security"
+  geen_frame || faal "schaakheld.app$pad mist frame-ancestors 'none'"
 done
 for pad in /healthz /v1/room /v1/profile/abc /metrics /schaakheld/ /icon-999.png /index.html.nieuw /.well-known/x; do
   kreeg=$(app "$pad")
   [ "${kreeg%% *}" = 404 ] || faal "schaakheld.app$pad gaf $kreeg, geen 404"
+  geen_frame || faal "de 404 van schaakheld.app$pad mist frame-ancestors 'none'"
 done
 sleep 1
 [ "$(wc -l < "$T/log/achter.log")" = "$achter_voor" ] || faal "een verzoek aan schaakheld.app kwam bij de server"
@@ -186,5 +190,24 @@ codes=$(vloed /v1/verhuis/doosnummer0123)
 echo "$codes" | grep -q '^429$' || faal "de vloed op /v1/verhuis/ gaf geen 429"
 sleep 1
 grep -q 'doosnummer' "$T/log/access.log" "$T/log/error.log" && faal "een log bevat het nummer van de doos"
+
+# (g) de controle van de uitrol, kijk_masker, vindt niets met de config van de
+# kit, en vindt een route waarvan het masker weg is
+# shellcheck source=/dev/null
+. "$KIT/oude-logs.sh"
+sleep 4
+uit=$(kijk_masker "https://127.0.0.1:$HTTPS" "$T/log/access.log")
+[ -z "$uit" ] || faal "kijk_masker vindt een fout in de config van de kit: $uit"
+# een reload leest het bestand waarmee nginx startte, dus dat verandert
+cp "$T/nginx.conf" "$T/nginx-kit.conf"
+for route in profile verhuis; do
+  grep -v "~\^/v1/$route/" "$T/nginx-kit.conf" > "$T/nginx.conf"
+  nginx -p "$T" -c "$T/nginx.conf" -e "$T/log/error.log" -s reload || faal "reload zonder het masker van /v1/$route/"
+  sleep 2
+  uit=$(kijk_masker "https://127.0.0.1:$HTTPS" "$T/log/access.log")
+  [ "$uit" = "het toegangslog van nginx bevat een nummer onder /v1/$route/" ] ||
+    faal "kijk_masker zonder het masker van /v1/$route/ zegt '$uit'"
+done
+cp "$T/nginx-kit.conf" "$T/nginx.conf"
 
 if [ "$FOUTEN" -eq 0 ]; then echo "nginx-tests ok"; else exit 1; fi

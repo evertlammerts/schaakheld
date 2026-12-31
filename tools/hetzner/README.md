@@ -67,7 +67,10 @@ en de vingerafdruk uit de webconsole van Hetzner:
   verhuizen: `/` (de `index.html`), `sw.js`, `manifest.webmanifest` en de
   iconen, zoals `build.sh` ze in de uitgerolde commit zette, en
   `/privacy.html`. De pagina en `sw.js` hebben `Cache-Control: no-cache`, zodat
-  een uitrol de volgende keer dat de app opent aankomt. Elk ander pad is een
+  een uitrol de volgende keer dat de app opent aankomt. Elk antwoord heeft
+  `Content-Security-Policy: frame-ancestors 'none'`, zodat geen andere site de
+  app in een frame toont; het beleid in de pagina zelf is een meta-tag, en die
+  kan dat niet. Elk ander pad is een
   404, dus de API is onder die naam niet te bereiken. Een wijziging aan de app
   komt hier alleen met `uitrol.sh`; op het oude adres,
   `https://evert.lammerts.online/schaakheld/`, komt ze met de push naar `main`
@@ -95,8 +98,9 @@ en de vingerafdruk uit de webconsole van Hetzner:
   nginx zet de verzoekregel naast het adres in de meldingen van de limiet en
   van de upstream, en die vorm is niet te veranderen. De server logt het pad
   van een profielbestand nooit (`zonderPad`). Een uitrol faalt als een
-  verzoek om een willekeurig nummer ongemaskeerd in de laatste vijftig regels
-  van `access.log` staat. De logs van voor het masker worden niet doorzocht
+  verzoek om een willekeurig nummer onder `/v1/profile/` of `/v1/verhuis/`
+  ongemaskeerd in de laatste vijftig regels van `access.log` staat
+  (`kijk_masker` in `bestanden/oude-logs.sh`). De logs van voor het masker worden niet doorzocht
   maar eenmaal per machine weggegooid: na de reload, als geen worker van voor
   de reload meer draait (`worker_shutdown_timeout 10s` houdt dat kort; elke
   reload, ook die van certbot, sluit zo na tien seconden de verbindingen van

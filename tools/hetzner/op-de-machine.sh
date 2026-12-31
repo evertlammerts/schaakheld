@@ -379,15 +379,11 @@ if journalctl -u crowdsec --since "$CS_START" --no-pager 2>/dev/null | grep -q '
   mislukt "crowdsec logt na de herstart nog 'not found in expr library': een scenario mist een databestand"
 fi
 
-# Het profielnummer mag niet in het toegangslog: een verzoek om een willekeurig
-# nummer moet er gemaskeerd in staan. Het default_server-blok antwoordt op elke Host.
-nummer=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
-curl -s -o /dev/null -k -H 'Host: _' "https://127.0.0.1/v1/profile/$nummer" || true
-sleep 1
-if tail -n 50 /var/log/nginx/access.log | grep -q "$nummer"; then
-  mislukt "het toegangslog van nginx bevat een profielnummer"
-elif ! tail -n 50 /var/log/nginx/access.log | grep -q '/v1/profile/-'; then
-  mislukt "het toegangslog van nginx heeft het gemaskeerde profielpad niet"
+masker=$(kijk_masker https://127.0.0.1 /var/log/nginx/access.log)
+if [ -n "$masker" ]; then
+  while IFS= read -r fout; do mislukt "$fout"; done <<EOF
+$masker
+EOF
 fi
 
 # Een dienst die even moet opstarten krijgt een paar seconden.

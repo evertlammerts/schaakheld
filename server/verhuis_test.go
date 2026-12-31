@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -336,4 +337,109 @@ func TestDoosGrenzenZijnInstellingen(t *testing.T) {
 	}
 	s2, _ := newTestServer(t, func(c *config) { c.maxVerhuis = 5 })
 	scrape(t, s2).wil(t, meetSleutel("schaakheld_capacity", "table", "boxes"), 5)
+}
+
+// telLezer telt hoe vaak de server de body leest.
+type telLezer struct {
+	r io.Reader
+	n atomic.Int32
+}
+
+func (l *telLezer) Read(p []byte) (int, error) {
+	l.n.Add(1)
+	return l.r.Read(p)
+}
+
+// wachtLezer sluit begonnen bij de eerste Read en geeft pas bytes als los dicht is.
+type wachtLezer struct {
+	r        io.Reader
+	eenKeer  sync.Once
+	begonnen chan struct{}
+	los      chan struct{}
+}
+
+func (l *wachtLezer) Read(p []byte) (int, error) {
+	l.eenKeer.Do(func() { close(l.begonnen) })
+	<-l.los
+	return l.r.Read(p)
+}
+
+func zetMetLezer(s *server, id, adres string, body io.Reader) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("PUT", doosPad(id), body)
+	req.RemoteAddr = "127.0.0.1:4000"
+	req.Header.Set("X-Real-IP", adres)
+	req.Header.Set("Authorization", "Bearer "+doosSleutel)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	return w
+}
+
+// Een PUT die de server toch weigert, leest geen byte van zijn body: niet bij
+// een adres over zijn quota, niet bij een volle tabel en niet bij een id dat
+// al een doos heeft.
+func TestDoosWeigertVoorHetLezen(t *testing.T) {
+	const adres = "203.0.113.7"
+	for _, g := range []struct {
+		wat    string
+		mut    func(*config)
+		eerst  string
+		status int
+	}{
+		{"een adres over zijn quota", func(c *config) { c.perAdres.Verhuis = 1 }, doosAnder, 429},
+		{"een volle tabel", func(c *config) { c.maxVerhuis = 1 }, doosAnder, 503},
+		{"een id met een doos", nil, doosID, 409},
+	} {
+		s, _ := newTestServer(t, g.mut)
+		if w := doVan(s, "PUT", doosPad(g.eerst), adres, doosSleutel, []byte("eerst")); w.Code != 204 {
+			t.Fatalf("%s: de eerste doos: status %d, wil 204", g.wat, w.Code)
+		}
+		body := &telLezer{r: bytes.NewReader(bytes.Repeat([]byte{7}, 1<<20))}
+		if w := zetMetLezer(s, doosID, adres, body); w.Code != g.status {
+			t.Errorf("%s: status %d, wil %d", g.wat, w.Code, g.status)
+		}
+		if n := body.n.Load(); n != 0 {
+			t.Errorf("%s: de server las de body %d keer en weigerde daarna", g.wat, n)
+		}
+	}
+}
+
+// Terwijl een PUT zijn body leest, kan een andere de plek nemen: na het lezen
+// kijkt de server opnieuw, en wie dan niet meer past, krijgt dezelfde
+// weigering en schrijft niets.
+func TestDoosKijktNaHetLezenOpnieuw(t *testing.T) {
+	const adres = "203.0.113.7"
+	for _, g := range []struct {
+		wat    string
+		mut    func(*config)
+		ander  string
+		status int
+	}{
+		{"het id", nil, doosID, 409},
+		{"de quota van het adres", func(c *config) { c.perAdres.Verhuis = 1 }, doosAnder, 429},
+		{"de tabel", func(c *config) { c.maxVerhuis = 1 }, doosAnder, 503},
+	} {
+		s, _ := newTestServer(t, g.mut)
+		body := &wachtLezer{r: bytes.NewReader([]byte("de trage doos")), begonnen: make(chan struct{}), los: make(chan struct{})}
+		klaar := make(chan int, 1)
+		go func() { klaar <- zetMetLezer(s, doosID, adres, body).Code }()
+		select {
+		case <-body.begonnen:
+		case c := <-klaar:
+			t.Fatalf("%s: de trage doos kreeg %d voor hij las", g.wat, c)
+		}
+		if w := doVan(s, "PUT", doosPad(g.ander), adres, doosSleutel, []byte("de snelle doos")); w.Code != 204 {
+			t.Fatalf("%s: de snelle doos: status %d, wil 204", g.wat, w.Code)
+		}
+		close(body.los)
+		if c := <-klaar; c != g.status {
+			t.Errorf("%s: de trage doos: status %d, wil %d", g.wat, c, g.status)
+		}
+		if c, b := leesDoosTerug(t, s, g.ander); c != 200 || string(b) != "de snelle doos" {
+			t.Errorf("%s: de snelle doos is weg of anders: status %d, %q", g.wat, c, b)
+		}
+		if g.ander != doosID && doosOpSchijf(t, s, doosID) {
+			t.Errorf("%s: de trage doos staat toch op schijf", g.wat)
+		}
+		scrape(t, s).wil(t, meetSleutel("schaakheld_boxes_total", "event", "stored"), 1)
+	}
 }

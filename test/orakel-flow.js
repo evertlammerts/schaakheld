@@ -8753,7 +8753,7 @@ async function orakelFlow() {
     check('een nieuwe code, weer 10 minuten', /Werkt nog 10 minuten/.test(a.scherm()) && a.scherm() !== oud);
   });
 
-  await regel('[4.15] [8.10] een gedeelde link gaat op een andere telefoon open: de koppel-QR en de speel-QR dragen het adres van de website, schaakheld.app, waar de pagina ook staat', async function (check) {
+  await regel('[4.15] [8.10] een gedeelde link gaat op een andere telefoon open: de koppel-QR en de speel-QR dragen het adres van de pagina als dat een webadres is, behalve op het oude adres; daar en anders dragen ze dat van de website, schaakheld.app', async function (check) {
     const opAdres = function (protocol, host, pad) {
       const loc = maakLocatie();
       loc.protocol = protocol;
@@ -8770,8 +8770,8 @@ async function orakelFlow() {
     const gevallen = [
       ['het oude adres', opAdres('https:', 'evert.lammerts.online', '/schaakheld/'), 'https://schaakheld.app/'],
       ['schaakheld.app', opAdres('https:', 'schaakheld.app', '/'), 'https://schaakheld.app/'],
-      ['een andere website', opAdres('https:', 'test.local', '/schaakheld/'), 'https://schaakheld.app/'],
-      ['een ontwikkelserver', opAdres('http:', '127.0.0.1:8711', '/'), 'https://schaakheld.app/'],
+      ['een andere website', opAdres('https:', 'test.local', '/schaakheld/'), 'https://test.local/schaakheld/'],
+      ['een ontwikkelserver', opAdres('http:', '127.0.0.1:8711', '/'), 'http://127.0.0.1:8711/'],
       ['de iOS-app', opAdres('schaakheld:', 'app', '/'), 'https://schaakheld.app/'],
       ['een bestand op de computer', vanSchijf, 'https://schaakheld.app/'],
     ];

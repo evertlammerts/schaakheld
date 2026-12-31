@@ -128,14 +128,48 @@ func (s *server) doosSleutelOKLocked(id, hash string) bool {
 	return subtle.ConstantTimeCompare([]byte(stored), []byte(hash)) == 1 && ok
 }
 
-// handleDoosPut zet een doos, een keer per id. Een adres dat zijn dozen van
-// vandaag op heeft, krijgt 429, een volle tabel 503 en een te grote doos 413:
-// de app zegt bij elk iets anders.
+// doosPastLocked weigert een PUT die geen plek heeft: een adres dat zijn
+// dozen van vandaag op heeft krijgt 429, een id met een doos 409 en een volle
+// tabel 503; de app zegt bij elk iets anders.
+func (s *server) doosPastLocked(w http.ResponseWriter, id, adres string) bool {
+	s.veegDozenLocked()
+	if !s.adressen.past(quotaVerhuis, adres, s.cfg.now()) {
+		s.m.quota.plus("boxes")
+		http.Error(w, "te druk", http.StatusTooManyRequests)
+		return false
+	}
+	if _, bestaat := s.dozen[id]; bestaat {
+		http.Error(w, "bestaat al", http.StatusConflict)
+		return false
+	}
+	if len(s.dozen) >= s.cfg.maxVerhuis {
+		s.m.vol.plus("boxes")
+		http.Error(w, "vol", http.StatusServiceUnavailable)
+		return false
+	}
+	return true
+}
+
+// handleDoosPut zet een doos, een keer per id. Een doos kan 4 MiB zijn, dus
+// de server kijkt eerst of hij past en leest pas dan; terwijl hij leest, kan
+// een andere PUT de plek nemen, dus daarna kijkt hij opnieuw.
 func (s *server) handleDoosPut(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	hash, ok := bearerHash(r)
 	if !ok || !idRe.MatchString(id) {
 		notFound(w)
+		return
+	}
+	if !s.acquire(w, s.doosC) {
+		return
+	}
+	defer func() { <-s.doosC }()
+	time.Sleep(s.cfg.redeemDelay)
+	adres := clientAdres(r)
+	s.mu.Lock()
+	past := s.doosPastLocked(w, id, adres)
+	s.mu.Unlock()
+	if !past {
 		return
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(onderliggend(w), r.Body, maxVerhuisBlob))
@@ -153,29 +187,12 @@ func (s *server) handleDoosPut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "leeg", http.StatusBadRequest)
 		return
 	}
-	if !s.acquire(w, s.doosC) {
-		return
-	}
-	defer func() { <-s.doosC }()
-	time.Sleep(s.cfg.redeemDelay)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.veegDozenLocked()
-	adres, now := clientAdres(r), s.cfg.now()
-	if !s.adressen.past(quotaVerhuis, adres, now) {
-		s.m.quota.plus("boxes")
-		http.Error(w, "te druk", http.StatusTooManyRequests)
+	if !s.doosPastLocked(w, id, adres) {
 		return
 	}
-	if _, bestaat := s.dozen[id]; bestaat {
-		http.Error(w, "bestaat al", http.StatusConflict)
-		return
-	}
-	if len(s.dozen) >= s.cfg.maxVerhuis {
-		s.m.vol.plus("boxes")
-		http.Error(w, "vol", http.StatusServiceUnavailable)
-		return
-	}
+	now := s.cfg.now()
 	tot := time.Unix(now.Add(verhuisTTL).Unix(), 0)
 	kop, _ := json.Marshal(doosKop{Tot: tot.Unix(), Hash: hash})
 	err = os.MkdirAll(filepath.Dir(s.doosPad(id)), 0o700)

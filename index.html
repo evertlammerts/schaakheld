@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-75nhSQdEwn2y6EI9meeDB0WegzQTt/PqyoxiKTpP0XI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fJg85wIoMBFgaaVG9BdGyPWO5bgh338slMDMCC9sYZI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -4516,10 +4516,13 @@ function refreshAfterSync() {
   if (!session) renderHome();
 }
 
-/* Elke gedeelde link gaat naar de website, waar de pagina ook staat: het oude adres verhuist, en de iOS-app toont de
-   pagina onder schaakheld://app/, dat op een andere telefoon niets opent. */
+/* Een gedeelde link draagt het adres van de pagina, zodat een ontwikkelserver bij zijn eigen server blijft. Behalve op het
+   oude adres, dat verhuist, en waar de pagina geen webadres heeft: de iOS-app toont haar onder schaakheld://app/, dat op een
+   andere telefoon niets opent. Daar gaat de link naar de website. */
 const WEBADRES = 'https://schaakheld.app/';
-function deelAdres() { return WEBADRES; }
+function deelAdres() {
+  return /^https?:\/\//.test(location.origin) && !opOudAdres() ? location.origin + location.pathname : WEBADRES;
+}
 
 /* Oud apparaat: een code laten zien. Het account gaat pas over als de sync het profiel onder de afgeleide sleutel zette
    (toegang): het nieuwe apparaat hoeft het geheim dan nooit naar de server te sturen. De code werkt hoogstens één keer,

@@ -172,8 +172,9 @@ De site staat op een eigen adres, `https://schaakheld.app/` (de machine van
 werken, met op Thuis de kaart "SchaakHeld verhuist". Die maakt een
 verhuiscode: de app op schaakheld.app neemt daarmee alles van dit apparaat
 over, ook het account, door plakken op hetzelfde apparaat of scannen op een
-ander, en daarna wist de oude kopie zich. Elke link die de app deelt, wijst
-naar schaakheld.app.
+ander, en daarna wist de oude kopie zich. Een link die de app op het oude
+adres of in de iOS-app deelt, wijst naar schaakheld.app; op elk ander
+webadres, zoals een ontwikkelserver van `tools/dev.sh`, naar dat adres zelf.
 
 ## Bouwen en testen
 

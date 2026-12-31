@@ -310,11 +310,15 @@ tegelijk (`xargs -P`), zodat de 429's niet van de snelheid van de machine
 afhangen. Onder de naam `schaakheld.app` (via `curl --resolve`) serveert
 nginx de gebouwde app uit de repo: elk bestand byte voor byte met zijn
 soort, `no-cache` op `/`, `/index.html` en `/sw.js`, ook daar
-`Strict-Transport-Security`, en elk ander pad een 404 dat de backend nooit
-ziet. Bouw dus eerst met `./build.sh`. Een verhuisdoos van precies 4 MiB
+`Strict-Transport-Security`, op elk antwoord `frame-ancestors 'none'`, en elk
+ander pad een 404 dat de backend nooit ziet. Bouw dus eerst met `./build.sh`. Een verhuisdoos van precies 4 MiB
 komt door naar de backend en een byte meer is 413, terwijl de andere routes
 al 200 KB weigeren; het toegangslog schrijft het pad van een doos als
-`/v1/verhuis/-`, en geen log bevat het nummer van de doos.
+`/v1/verhuis/-`, en geen log bevat het nummer van de doos. Tot slot draait
+het `kijk_masker`, de controle van de uitrol uit
+`tools/hetzner/bestanden/oude-logs.sh`: met de config van de kit zegt hij
+niets, en na een reload zonder het masker van `/v1/profile/` of van
+`/v1/verhuis/` noemt hij precies die route.
 
 `nginx/oudelogs.sh` controleert `wis_oude_logs` uit
 `tools/hetzner/bestanden/oude-logs.sh` op een tijdelijke map: de geroteerde
