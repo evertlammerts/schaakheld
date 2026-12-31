@@ -117,6 +117,9 @@ async function wacht(venster) {
     for (let j = 0; j < 40; j++) await null;
   }
 }
+/* Alleen de microtaken, de klok blijft staan. wacht() laat eerst de timers lopen: na een tik die een verzoek en een
+   timer tegen elkaar laat lopen, wint dan altijd de timer, wat in een browser niet kan. */
+async function microtaken() { for (let j = 0; j < 200; j++) await null; }
 
 /* de klok in stapjes van 50 ms vooruit, met na elke stap de vraag: is het nu
    waar? Voor wat maar even in beeld is, zoals een zwevende winst of een zet

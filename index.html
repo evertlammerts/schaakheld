@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UwC7KD1ISDId1GnY6e+ZWEhm14XAV7iqspZa3XI4pqA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BvP/whwKWRU4NTm2uRXJqlbi2VX+Z3cGZom4udWH7Gw='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -4274,7 +4274,7 @@ async function kpPunt(woorden, sid) {
   if (i < 0) throw new Error('geen punt');
   return kpTil(new Uint8Array(xs[i]));
 }
-/* Web Crypto neemt elk punt aan; het basispunt of het eigen deel terug zou een sleutel geven die de server kent */
+/* een extra slot voor het importeren: een eerlijk deel ligt op de kromme en is nooit het basispunt of het eigen deel terug */
 function kpDeelGoed(xb, eigen) {
   if (!(xb instanceof Uint8Array) || xb.length !== 32) return false;
   const x = kpGetal(xb);
@@ -4473,7 +4473,7 @@ async function linkShareFlow(opnieuw) {
   ensureAccount();
   clearTimeout(linkKlok);
   if (koppelZender) sluitKoppelcode(koppelZender);
-  const kz = koppelZender = { weg: false, gast: false, stap: 'leeg', ws: null, timer: 0, poging: 0, codes: [],
+  const kz = koppelZender = { weg: false, gast: false, stap: 'leeg', ws: null, timer: 0, poging: 0, codes: [], eind: 0,
     qr: '', room: null, seat: null, acc: null, woorden: '', gelukt: null, overgegeven: null, opnieuw: null };
   /* een server die een verzoek niet afmaakt, mag de code niet voor altijd tegenhouden */
   const poging = await Promise.race([syncHelemaal(), new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
@@ -4497,13 +4497,13 @@ async function linkShareFlow(opnieuw) {
   kz.acc = ACC;
   kz.woorden = w.join('-');
   let serverOk = false;
-  /* het andere apparaat vindt het profiel alleen als deze sync het onder de afgeleide sleutel zette */
-  if (netAvailable() && poging && poging.ok && ACC.toegang === true) {
+  /* voor het eerste verzoek: de server telt zijn tien minuten pas daarna, dus het scherm belooft nooit te veel */
+  const tot = Date.now() + LINK_MS;
+  if (netAvailable() && ACC.toegang === true) {
     try { serverOk = await zetKoppelcode(kz, w); } catch (e) {}
   }
   if (kz !== koppelZender || kz.weg) return;
   if (!serverOk) sluitKoppelcode(kz);
-  const tot = Date.now() + LINK_MS;
   showModal('<div class="m-emoji">🔑</div><h2>Nieuw apparaat koppelen</h2>' +
     (serverOk
       ? (opnieuw === true ? '<p id="linkMis">Dat lukte niet. Hier is een nieuwe code.</p>' : '') +
@@ -4563,15 +4563,19 @@ async function linkShareFlow(opnieuw) {
 
 /* De QR-route verzegeld in de koppeltabel, een kamer, en de plek van die kamer onder de eerste twee woorden. Een code
    staat in codes voor zijn verzoek vertrekt, zodat sluiten hem ook weghaalt als het antwoord zoekraakte; ging de code
-   dicht terwijl zijn verzoek onderweg was, dan kan het weghalen eerder aankomen, en haalt het verzoek hem zelf weg. */
+   dicht terwijl zijn verzoek onderweg was, dan kan het weghalen eerder aankomen, en haalt het verzoek hem zelf weg. Na
+   elk verzoek, met of zonder antwoord, staat in eind tot wanneer de server de codes hoogstens bewaart. */
 async function zetKoppelcode(kz, w) {
-  const weg = code => fetch(SYNC_URL + '/v1/link/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }) }).catch(() => {});
   const zet = async (code, payload) => {
     kz.codes.push(code);
-    const gezet = (await fetch(SYNC_URL + '/v1/link', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, payload }) })).status === 204;
-    if (gezet && kz.weg) weg(code);
+    let gezet = false;
+    try {
+      gezet = (await fetch(SYNC_URL + '/v1/link', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, payload }) })).status === 204;
+    } finally {
+      kz.eind = Date.now() + LINK_MS;
+      if (kz.weg) haalWeg(code, kz.eind);
+    }
     return gezet && !kz.weg;
   };
   const hex = hexVan(randBytes(16));
@@ -4592,10 +4596,23 @@ function sluitKoppelcode(kz) {
   clearTimeout(kz.timer);
   try { if (kz.ws) kz.ws.close(); } catch (e) {}
   if (!netAvailable()) return;
-  for (const code of kz.codes) {
+  for (const code of kz.codes) haalWeg(code, kz.eind);
+}
+/* De server neemt hoogstens twee codes tegelijk in, voor iedereen samen: een dichte code die 429, 5xx of geen antwoord
+   kreeg, bleef anders staan. Dus nog eens, steeds later, tot de server hem zelf vergeet (eind). */
+function haalWeg(code, eind) {
+  let pauze = 1000;
+  const probeer = () => {
+    if (Date.now() >= eind) return;
     fetch(SYNC_URL + '/v1/link/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) })
-      .catch(() => {});
-  }
+      .then(r => r.status, () => 0)
+      .then(status => {
+        if (status && status !== 429 && status < 500) return;
+        setTimeout(probeer, pauze);
+        pauze = Math.min(2 * pauze, 60000);
+      });
+  };
+  probeer();
 }
 /* een uitwisseling die anders eindigt dan gelukt, kost de code */
 function koppelMis(kz) {
@@ -4808,6 +4825,8 @@ async function redeemWords(code, fout) {
   if (r.status !== 200) return mis(r.status === 404 ? 'onbekend' : 'net');
   const punt = plek.indexOf('.'), room = plek.slice(0, punt), seat = plek.slice(punt + 1);
   if (punt < 0 || !ID_RE.test(room) || !ID_RE.test(seat)) return mis('onbekend');
+  /* een tweede tik met dezelfde woorden kan intussen een uitwisseling begonnen zijn: tussen kijken en bewaren geen await */
+  if (leesPogingen().some(p => p.h === poging)) return mis('al');
   /* wat niet bewaard kan worden, kan ook niet geweigerd worden: dan geen uitwisseling */
   if (!bewaarPoging(poging)) return mis('mislukt');
   return await koppelOntvang(room, seat, code) || mis('mislukt');
@@ -4935,7 +4954,7 @@ function heeftVrienden() {
 }
 
 /* de app zegt eerst wat er gaat gebeuren, pas daarna koppelt hij */
-async function confirmLinkFlow(acc) {
+async function confirmLinkFlow(acc, wachtSleutel) {
   const remote = await fetchRemoteProfile(acc);
   const naam = remote && remote.lww && remote.lww.name && remote.lww.name.v ? String(remote.lww.name.v) : '';
   const klaar = () => {
@@ -4943,6 +4962,8 @@ async function confirmLinkFlow(acc) {
     closeModal();
     showToast('Gekoppeld! ✨', true);
   };
+  /* het wachten van deze scan blijft tot de vraag er is; het wachten van een latere scan blijft staan */
+  if (wachtSleutel) dropModal(wachtSleutel);
   showModal('<div class="m-emoji">🔑</div><h2>Profiel gevonden!</h2>' +
     '<p>Dit wordt een apparaat van <b>' + (naam ? escHtml(naam) : 'dit profiel') + '</b>.' +
     (P.name || P.xp ? '<br>De voortgang die al op dit apparaat staat komt erbij.' : '') +
@@ -4998,10 +5019,20 @@ function handleLinkString(rest) {
   return true;
 }
 const QR_CODE_RE = /^[0-9a-f]{32}$/;
+let scanTel = 0;
 function handleLinkQR(rest) {
   if (!QR_CODE_RE.test(rest)) return false;
+  let terug = false;
+  const wachtSleutel = 'scanWacht' + (++scanTel);
+  /* zoals bij de woorden: het kind ziet dat de app de server vraagt, en kan terug; de vraag komt dan toch */
+  showModal('<div class="m-emoji">🔑</div><h2>Profiel ophalen</h2><p>Even verbinden… ⏳</p>' +
+    '<div class="m-btns"><button class="btn plain" id="linkWachtTerug">Terug</button></div>', () => {
+      $('linkWachtTerug').addEventListener('click', () => { terug = true; closeModal(); gaVerderAlsBegin(); });
+    }, false, wachtSleutel);
   haalQRAccount(rest).then(uit => {
-    if (uit.acc) { confirmLinkFlow(uit.acc); return; }
+    if (uit.acc) { confirmLinkFlow(uit.acc, wachtSleutel); return; }
+    dropModal(wachtSleutel);
+    if (terug) return;
     showModal('<div class="m-emoji">🔑</div>' + (uit.fout === 'net'
       ? '<h2>Geen verbinding</h2><p>De server doet even niet mee. Scan de code zo nog eens! 🛜</p>'
       : '<h2>Deze code werkt niet meer</h2><p>Een code werkt één keer. Tik op het andere apparaat op Nieuwe code, en scan die.</p>') +

@@ -1959,6 +1959,9 @@ async function orakelTwee() {
   const relay = function (haak) {
     __server.relay = function (data, van, lever) { haak(data, !!van._rm && van._seat === van._rm.order[0], lever); };
   };
+  /* de klok in stapjes van 50 ms, met de microtaken ertussen zoals in een browser: wat een timer begint, krijgt zijn
+     beurt voor de timers van seconden later */
+  const inStapjes = function (ms) { return zagOoit(function () { return false; }, ms); };
   const eenAnderWoord = function (vier, plek) { const w = vier.slice(); w[plek] = w[plek] === WOORDEN[0] ? WOORDEN[1] : WOORDEN[0]; return w; };
   /* de verzoeken van dit apparaat aan de server over koppelen en profielen */
   const koppelVerzoeken = function (app) {
@@ -2439,6 +2442,241 @@ async function orakelTwee() {
     tab.tik('linkGo');
     await wacht();
     check('na een dag gaat de vraag naar de plek weer (' + verzoeken.join(', ') + ')', verzoeken.length === 1 && /^\/v1\/link\/redeem /.test(verzoeken[0]));
+  });
+
+  /* de microtaken van de apps lopen zonder dat de klok verspringt, zoals een browser ze afmaakt voor de volgende timer,
+     tot vraag() waar is */
+  const totDat = async function (vraag) { for (let i = 0; i < 5000 && !vraag(); i++) await null; return !!vraag(); };
+  /* een antwoord van de server zoals een apparaat het leest, zonder dat het verzoek de server bereikt */
+  const antwoord = function (status) { return Promise.resolve({ status: status, json: function () { return Promise.resolve({}); } }); };
+  const geenAntwoord = function () { return Promise.reject(new TypeError('Load failed')); };
+  const naRedeem = function (url) { return /\/v1\/link\/redeem$/.test(url); };
+
+  await regel('[3.5] dezelfde vier woorden twee keer terwijl de server het antwoord op de plek vasthoudt: één uitwisseling en één bewaarde poging', async function (check) {
+    for (const k in __server.links) delete __server.links[k];
+    const nonces = [];
+    relay(function (d, vanZender, lever) { if (!vanZender && /"nonce"/.test(d)) nonces.push(d); lever(d); });
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const vier = koppelwoorden(mees);
+    const plek = await mees.ev('lookupCode("SHLINK2-plek:", ' + JSON.stringify(vier[0] + '-' + vier[1]) + ')');
+    const bewaard = __server.links[plek];
+    check('testopzet: vier woorden en hun plek op de server', vier.length === 4 && !!bewaard);
+    /* een server die het antwoord vasthoudt, en daarna aan elke vraag de plek geeft */
+    const vast = [];
+    ipad.netwerk.haak = function (url, o, f) {
+      if (naRedeem(url) && JSON.parse(o.body).code === plek) {
+        return new Promise(function (r) { vast.push(function () { __server.links[plek] = bewaard; r(f(url, o)); }); });
+      }
+      return f(url, o);
+    };
+    ipad.ev('askWelcome()');
+    ipad.tik('wLink');
+    typ(ipad, 'wordInp', vier);
+    ipad.tik('linkGo');
+    await wacht(1000);
+    check('testopzet: de eerste keer wacht op de server', /Even verbinden/.test(ipad.scherm()) && vast.length === 1);
+    ipad.tik('linkTerug');
+    ipad.tik('wLink');
+    typ(ipad, 'wordInp', vier);
+    ipad.tik('linkGo');
+    await wacht(1000);
+    check('testopzet: ook de tweede keer wacht op de server', vast.length === 2);
+    vast.splice(0).forEach(function (f) { f(); });
+    await wacht();
+    await wacht();
+    const pogingen = JSON.parse(ipad.opslag.getItem('schaakheld-koppelpogingen') || '{"pogingen":[]}').pogingen;
+    check('één uitwisseling (' + nonces.length + ')', nonces.length === 1);
+    check('één bewaarde poging (' + pogingen.length + ')', pogingen.length === 1);
+    check('de tweede keer zegt dat de woorden al gebruikt zijn: ' + ipad.scherm(), /Deze woorden zijn al gebruikt\./.test(ipad.scherm()));
+    ipad.tik('linkTerug');
+    check('de uitwisseling die liep, geeft daarna de vraag', ipad.ziet('id="linkYes"'));
+  });
+
+  await regel('[3.5] Klaar haalt de code van de server, ook als weghalen eerst 429, dan 503 en dan geen antwoord krijgt: daarna krijgt het adres niets en de vier woorden ook niet', async function (check) {
+    for (const k in __server.links) delete __server.links[k];
+    const mees = maakApparaat('Mees');
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const adres = koppelAdres(mees) || '', vier = koppelwoorden(mees), codes = mees.get('koppelZender.codes.slice()');
+    check('testopzet: de QR-code en de plek staan op de server', /#SHLINK2:[0-9a-f]{32}$/.test(adres) && vier.length === 4 &&
+      codes.length === 2 && codes.every(function (c) { return c in __server.links; }));
+    const keer = {};
+    mees.netwerk.haak = function (url, o, f) {
+      if (!naRedeem(url)) return f(url, o);
+      const code = JSON.parse(o.body).code, n = keer[code] = (keer[code] || 0) + 1;
+      return n === 1 ? antwoord(429) : n === 2 ? antwoord(503) : n === 3 ? geenAntwoord() : f(url, o);
+    };
+    mees.tik('linkDone');
+    await inStapjes(30000);
+    check('elke code is vier keer gevraagd (' + JSON.stringify(keer) + ')', codes.every(function (c) { return keer[c] === 4; }));
+    check('de koppeltabel heeft de code niet meer', codes.every(function (c) { return !(c in __server.links); }));
+    const tab = maakApparaat(null);
+    openAdres(tab, adres);
+    await wacht();
+    check('het adres geeft geen vraag en geen account, wel de zin: ' + tab.scherm(), tab.get('ACC === null') && !tab.ziet('id="linkYes"') && /werkt niet meer/.test(tab.scherm()));
+    const tel = maakApparaat(null);
+    tel.ev('linkEntryFlow()');
+    typ(tel, 'wordInp', vier);
+    tel.tik('linkGo');
+    await wacht();
+    check('de vier woorden geven geen vraag: ' + tel.scherm(), tel.get('ACC === null') && !tel.ziet('id="linkYes"') && /Deze woorden werken niet\./.test(tel.scherm()));
+  });
+
+  await regel('[3.5] een code die dichtging terwijl hij nog op de server kwam, gaat er ook af als weghalen eerst twee keer 429 krijgt', async function (check) {
+    for (const k in __server.links) delete __server.links[k];
+    const mees = maakApparaat('Mees');
+    let eerste = null;
+    const keer = {};
+    mees.netwerk.haak = function (url, o, f) {
+      if (!eerste && /\/v1\/link$/.test(url)) { eerste = JSON.parse(o.body).code; mees.ev('linkShareFlow()'); }
+      if (naRedeem(url)) {
+        const code = JSON.parse(o.body).code, n = keer[code] = (keer[code] || 0) + 1;
+        if (code === eerste && n <= 2) return antwoord(429);
+      }
+      return f(url, o);
+    };
+    await mees.ev('linkShareFlow()');
+    await microtaken();
+    await wacht();
+    await wacht(30000);
+    check('testopzet: de tweede code staat er', koppelwoorden(mees).length === 4 && !!eerste);
+    check('de eerste code is gevraagd tot hij weg was (' + keer[eerste] + ' keer)', keer[eerste] === 3);
+    check('de koppeltabel heeft de eerste code niet meer', !(eerste in __server.links));
+  });
+
+  await regel('[3.5] weghalen van een dichte code probeert steeds later opnieuw, en houdt op als de tien minuten van de code om zijn', async function (check) {
+    zetDatum('2026-12-31T10:00:00');
+    for (const k in __server.links) delete __server.links[k];
+    const mees = maakApparaat('Mees');
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const code = mees.get('koppelZender.codes[0]'), eind = mees.get('koppelZender.eind'), tijden = [];
+    check('testopzet: een code tot tien minuten na nu', !!code && eind > Date.now() && eind <= Date.now() + 10 * 60000);
+    mees.netwerk.haak = function (url, o, f) {
+      if (!naRedeem(url)) return f(url, o);
+      if (JSON.parse(o.body).code === code) tijden.push(Date.now());
+      return antwoord(429);
+    };
+    mees.tik('linkDone');
+    await inStapjes(12 * 60000);
+    const n = tijden.length, pauzes = tijden.slice(1).map(function (t, i) { return t - tijden[i]; });
+    check('meer dan drie keer gevraagd (' + n + ')', n > 3);
+    check('elke pauze is minstens zo lang als de vorige, en de laatste is langer dan de eerste (' + pauzes.join(', ') + ')',
+      pauzes.every(function (p, i) { return i === 0 || p >= pauzes[i - 1]; }) && pauzes[pauzes.length - 1] > pauzes[0]);
+    check('gevraagd tot in de laatste minuut, en nooit erna', tijden[n - 1] < eind && tijden[n - 1] >= eind - 61000);
+    setTimeout(function () {}, 30 * 60000);
+    await wacht(30 * 60000);
+    check('daarna geen vraag meer (' + tijden.length + ')', tijden.length === n);
+  });
+
+  await regel('[3.5] de tien minuten van de koppelcode tellen vanaf het eerste verzoek: duurt het zetten twee minuten, dan zegt het scherm 8 minuten, en tien minuten na het begin werkt de code niet meer', async function (check) {
+    zetDatum('2026-12-31T10:00:00');
+    for (const k in __server.links) delete __server.links[k];
+    const mees = maakApparaat('Mees');
+    await mees.ev('ensureAccount(); syncNow()');
+    let begin = 0;
+    mees.netwerk.haak = function (url, o, f) {
+      if (!begin && /\/v1\/link$/.test(url)) {
+        begin = Date.now();
+        const a = f(url, o);
+        return new Promise(function (r) { setTimeout(function () { r(a); }, 2 * 60000); });
+      }
+      return f(url, o);
+    };
+    mees.ev('linkShareFlow()');
+    check('testopzet: het eerste verzoek ging weg', await totDat(function () { return !!begin; }));
+    await wacht(2 * 60000 + 5000);
+    check('testopzet: de code staat er', zichtbaar(mees, 'linkWoorden'));
+    check('het scherm zegt 8 minuten: ' + tekstVan(mees, 'linkTijd'), /^Werkt nog 8 minuten\.$/.test(tekstVan(mees, 'linkTijd').trim()));
+    setTimeout(function () {}, begin + 10 * 60000 - Date.now() + 1000);
+    await wacht(begin + 10 * 60000 - Date.now() + 1000);
+    check('tien minuten na het eerste verzoek werkt de code niet meer: ' + tekstVan(mees, 'linkTijd'), /Deze code werkt niet meer\./.test(tekstVan(mees, 'linkTijd')) && !zichtbaar(mees, 'linkWoorden'));
+  });
+
+  await regel('[3.5] de QR-code werkt hoogstens tien minuten, ook als het oude apparaat geen netwerk heeft en zijn scherm open blijft; net voor de tien minuten geeft een nieuwe code nog de vraag', async function (check) {
+    zetDatum('2026-12-31T10:00:00');
+    for (const k in __server.links) delete __server.links[k];
+    const mees = maakApparaat('Mees'), oma = maakApparaat('Oma');
+    await mees.ev('linkShareFlow()');
+    await oma.ev('linkShareFlow()');
+    await wacht();
+    const laat = koppelAdres(mees) || '', vroeg = koppelAdres(oma) || '';
+    check('testopzet: twee echte QR-adressen', /#SHLINK2:[0-9a-f]{32}$/.test(laat) && /#SHLINK2:[0-9a-f]{32}$/.test(vroeg));
+    geenNetwerk(mees);
+    geenNetwerk(oma);
+    setTimeout(function () {}, 9 * 60000 + 50000);
+    await wacht(9 * 60000 + 50000);
+    const ipad = maakApparaat(null);
+    openAdres(ipad, vroeg);
+    await microtaken();
+    await wacht();
+    check('net voor de tien minuten: de vraag', ipad.ziet('id="linkYes"') && /Oma/.test(ipad.scherm()));
+    setTimeout(function () {}, 11000);
+    await wacht(11000);
+    check('testopzet: het scherm van het oude apparaat staat nog open', mees.open() && !!mees.el('linkTijd') && /Nieuw apparaat koppelen/.test(mees.scherm()));
+    const tab = maakApparaat(null);
+    openAdres(tab, laat);
+    await wacht();
+    check('na de tien minuten: geen vraag en geen account', !tab.ziet('id="linkYes"') && tab.get('ACC === null'));
+    check('wel de zin dat de code niet meer werkt: ' + tab.scherm(), /Deze code werkt niet meer/.test(tab.scherm()));
+  });
+
+  await regel('[3.5] een gescande QR-code zegt dat de app de server vraagt tot het antwoord er is, en Terug laat een late fout niet zien', async function (check) {
+    for (const k in __server.links) delete __server.links[k];
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const code = (koppelAdres(mees) || '').split('#SHLINK2:')[1] || '';
+    const vast = [];
+    ipad.netwerk.haak = function (url, o, f) {
+      if (naRedeem(url)) return new Promise(function (r) { vast.push(function (n) { r(n ? antwoord(n) : f(url, o)); }); });
+      return f(url, o);
+    };
+    ipad.ev('handleLinkQR(' + JSON.stringify(code) + ')');
+    await wacht();
+    check('terwijl de server antwoordt: Even verbinden, met Terug', /Even verbinden/.test(ipad.scherm()) && kanTikken(ipad, 'Terug') && vast.length === 1);
+    vast.shift()();
+    await wacht();
+    check('dan de vraag, en het wachten is weg', ipad.ziet('id="linkYes"') && !/Even verbinden/.test(ipad.scherm()) && ipad.get('modalQueue.length') === 0);
+    ipad.tik('linkNo');
+    await wacht();
+    ipad.ev('closeModal(); handleLinkQR(' + JSON.stringify(code) + ')');
+    await wacht();
+    check('testopzet: weer het wachten', /Even verbinden/.test(ipad.scherm()) && vast.length === 1);
+    tikTekst(ipad, 'Terug');
+    await wacht();
+    const na = ipad.scherm();
+    vast.shift()(404);
+    await wacht();
+    check('na Terug geen venster over de code die niet meer werkt, ook niet in de rij: ' + ipad.scherm(), !/werkt niet meer/.test(ipad.scherm()) && ipad.scherm() === na && ipad.get('modalQueue.length') === 0);
+  });
+
+  await regel('[3.5] het antwoord op een eerdere scan sluit het wachten van een latere scan niet: dat blijft tot zijn eigen antwoord er is', async function (check) {
+    for (const k in __server.links) delete __server.links[k];
+    const mees = maakApparaat('Mees'), ipad = maakApparaat(null);
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const code = (koppelAdres(mees) || '').split('#SHLINK2:')[1] || '';
+    const vast = [];
+    ipad.netwerk.haak = function (url, o, f) {
+      if (naRedeem(url)) return new Promise(function (r) { vast.push(function (n) { r(n ? antwoord(n) : f(url, o)); }); });
+      return f(url, o);
+    };
+    ipad.ev('handleLinkQR(' + JSON.stringify(code) + ')');
+    await wacht();
+    tikTekst(ipad, 'Terug');
+    await wacht();
+    ipad.ev('closeModal(); handleLinkQR(' + JSON.stringify(code) + ')');
+    await wacht();
+    check('testopzet: twee scans wachten op de server, de tweede staat in beeld', vast.length === 2 && /Even verbinden/.test(ipad.scherm()) && kanTikken(ipad, 'Terug'));
+    vast.shift()(404);
+    await wacht();
+    check('het antwoord op de eerste scan laat het wachten van de tweede staan: ' + ipad.scherm(), /Even verbinden/.test(ipad.scherm()) && kanTikken(ipad, 'Terug') && !/werkt niet meer/.test(ipad.scherm()));
+    vast.shift()();
+    await wacht();
+    check('het antwoord op de tweede geeft de vraag, en het wachten is weg', ipad.ziet('id="linkYes"') && !/Even verbinden/.test(ipad.scherm()) && ipad.get('modalQueue.length') === 0);
   });
 
   await regel('[4.1] een revanche die de ander niet meer vraagt, telt bij een groet niet meer: dan begint er geen potje', async function (check) {
@@ -5548,14 +5786,15 @@ async function orakelTwee() {
     } finally { fetch = echt; __server.profielAntwoord = 0; }
   });
 
-  await regel('[3.7] de koppelcode: zonder verbinding blijft de QR-uitleg staan zoals die was', async function (check) {
+  await regel('[3.7] de koppelcode: zonder verbinding staat er geen code, en zegt het venster dat de server niet meedoet, niet dat hij druk is', async function (check) {
     const mees = maakApparaat('Mees');
     await mees.ev('ensureAccount(); syncNow()');
     await wacht();
     geenNetwerk(mees);
     await mees.ev('linkShareFlow()');
     await wacht();
-    check('geen verbinding: de uitleg van de QR-route', /Geen verbinding met de server/.test(mees.scherm()) && !/server is nu druk/.test(mees.scherm()));
+    check('geen verbinding: geen woorden en geen QR', !zichtbaar(mees, 'linkWoorden') && !/<svg/.test(mees.modal()));
+    check('geen verbinding: de zin dat de server niet meedoet, niet dat hij druk is', /De server doet even niet mee/.test(mees.scherm()) && !/server is nu druk/.test(mees.scherm()));
   });
 
   await regel('[5.7] uitnodigen: weigert de server het briefje, dan zegt de app dat het niet weg is en begint er geen wachten; daarna lukt het weer', async function (check) {

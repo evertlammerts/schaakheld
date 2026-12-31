@@ -135,6 +135,13 @@ gedeeld.
   timer die afliep: wie echt N seconden verder wil, zet eerst een timer op
   N seconden. `zagOoit(vraag, ms)` loopt in stapjes van 50 ms en zegt of
   de vraag onderweg ooit waar was (voor wat maar even in beeld is).
+- `wacht` laat eerst de timers lopen en dan pas de beloftes, binnen één
+  aanroep alle timers achter elkaar. Laat een tik een verzoek en een timer
+  van seconden tegen elkaar lopen (de koppelcode wacht hoogstens vijf
+  seconden op de sync), dan wint zo altijd de timer, wat in een browser
+  niet kan. `await microtaken()` na de tik laat eerst de beloftes lopen,
+  zonder de klok; begint een timer zo'n wedloop, dan loopt `zagOoit` in
+  stapjes waartussen de beloftes hun beurt krijgen.
 - `zetDatum('2026-11-16T09:00:00')` zet de datum voor de rest van de test;
   `Date` loopt daarna mee met de klok van de timers. Zonder `zetDatum` is
   `Date.now()` de echte klok van de machine, en veroudert er niets: een
