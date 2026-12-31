@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '3.12', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', 'V2', 'V9', 'V10', 'V11', 'V12']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '3.12', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', '8.13', 'V2', 'V9', 'V10', 'V11', 'V12']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -1718,6 +1718,85 @@ for (const [W, H] of KLEIN) {
       await page.evaluate(() => { document.getElementById('overlay').scrollTop = 0; });
       await foto('koppelwoorden-${W}x${H}');
       await page.evaluate(() => closeModal());` });
+}
+
+/* verhuizen naar schaakheld.app: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag of het de doos van
+   dit kind is, de naam na Alles wissen met Ik heb al een profiel, en de wegwijzer. Elk geval
+   zet zijn scherm met de functies van de app; past(ids) zegt per id of de tekst in de breedte past, en raak(ids) of de
+   knop na scrollen te tikken is. */
+const VERHUIS_HULP = `
+  const past = (ids) => page.evaluate(ids => ids.map(id => { const e = document.getElementById(id);
+    if (!e || !e.getClientRects().length) return { id, weg: true };
+    const r = e.getBoundingClientRect();
+    /* een invoerveld schuift zijn tekst zelf: daar telt alleen het vak */
+    return { id, over: e.tagName !== 'INPUT' && e.scrollWidth > e.clientWidth + 1, binnen: r.left >= -0.5 && r.right <= innerWidth + 0.5 }; }), ids);
+  const raak = (ids) => page.evaluate(ids => ids.map(id => { const b = document.getElementById(id);
+    if (!b || !b.getClientRects().length) return { id, raak: false };
+    b.scrollIntoView({ block: 'center' });
+    const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { id, raak: !!e && b.contains(e) }; }), ids);
+  const meet = async (n, wat, teksten, knoppen) => {
+    for (const z of await past(teksten)) check(n, wat + ': ' + z.id + (z.weg ? ' staat er niet' : ' past in de breedte'), !z.weg && !z.over && z.binnen);
+    for (const k of await raak(knoppen)) check(n, wat + ': ' + k.id + ' is te bereiken en te tikken', k.raak);
+    const p = await pagina();
+    check(n, wat + ': de pagina schuift niet opzij', p.sw <= p.W + 1);
+  };
+  const CODE = '00112233445566778899aabbccddeeff';
+`;
+for (const [W, H] of KLEIN) {
+  const n = '[8.13] ' + W + 'x' + H + ': verhuizen: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag, de naam na Alles wissen en de wegwijzer passen, en elke knop is te tikken';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      ${VERHUIS_HULP}
+      await vers(${W}, ${H});
+      await page.evaluate(() => { opOudAdres = () => true; renderHome(); });
+      await page.waitForTimeout(200);
+      await meet(n, 'de kaart', ['verhuisKaart'], ['verhuisKaart']);
+      await klik('#verhuisKaart');
+      await page.waitForTimeout(300);
+      await meet(n, 'de stappen', ['verhuisKlaar', 'verhuisNiet'], ['verhuisKlaar', 'verhuisNiet']);
+      check(n, 'de stappen: elke stap is met scrollen helemaal te lezen', await page.evaluate(() => [...document.querySelectorAll('.verhuis-stappen li')].every(e => {
+        e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect();
+        return r.left >= -0.5 && r.right <= innerWidth + 0.5 && [0.1, 0.5, 0.9].every(f => { const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f); return !!x && e.contains(x); }); })));
+      await foto('verhuis-stappen-${W}x${H}');
+      await page.evaluate(c => { closeModal(); VERHUIS = { v: 1, code: c, sinds: Date.now() }; toonVerhuiscode(); }, CODE);
+      await page.waitForTimeout(300);
+      await meet(n, 'de code', ['verhuisZin', 'verhuisQR'], ['verhuisKopieer', 'verhuisTerug']);
+      const qr = await page.evaluate(() => { const e = document.querySelector('#verhuisQR svg'); e.scrollIntoView({ block: 'center' });
+        const r = e.getBoundingClientRect(); return { w: r.width, h: r.height, top: r.top, bottom: r.bottom }; });
+      check(n, 'de code: de QR is vierkant, minstens 120 px, en staat helemaal in beeld (' + Math.round(qr.w) + 'x' + Math.round(qr.h) + ')',
+        qr.w >= 119.5 && Math.abs(qr.w - qr.h) < 1 && qr.top >= -0.5 && qr.bottom <= ${H} + 0.5);
+      await foto('verhuis-code-${W}x${H}');
+      await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('nee')); });
+      await klik('#verhuisKopieer');
+      await page.waitForTimeout(300);
+      await meet(n, 'kopiëren lukt niet', ['verhuisZin', 'verhuisAdres'], ['verhuisKopieer', 'verhuisTerug']);
+      await page.evaluate(() => { modalWeg = null; VERHUIS = null; closeModal(); linkEntryFlow(); });
+      await page.waitForTimeout(300);
+      await meet(n, 'Ik heb al een profiel', [], ['linkPlak', 'linkTerug']);
+      await page.evaluate(() => { closeModal(); plakScherm('Er staat nog geen verhuiscode klaar. Tik in je oude SchaakHeld op Kopieer.'); });
+      await page.waitForTimeout(300);
+      await meet(n, 'het plakscherm', ['plakZin', 'plakInp'], ['plakGo', 'plakTerug']);
+      await foto('verhuis-plak-${W}x${H}');
+      /* de vraag met de langste naam die de app toelaat; het profiel van deze pagina telt dan niet */
+      await page.evaluate(c => { closeModal(); eigenProfielNu = () => false;
+        haalDoos = async () => ({ doos: { v: 1, j: { schaakheld1: { lww: { name: { v: 'Maximiliaantje' } } } } } }); verhuisHier(c); }, CODE);
+      await page.waitForTimeout(300);
+      check(n, 'testopzet: de vraag noemt de naam', await page.evaluate(() => /SchaakHeld van Maximiliaantje/.test(document.getElementById('modalBox').textContent)));
+      await meet(n, 'de vraag', ['verhuisJa', 'verhuisNee'], ['verhuisJa', 'verhuisNee']);
+      check(n, 'de vraag: de zin is met scrollen helemaal te lezen', await page.evaluate(() => { const e = document.querySelector('#modalBox p');
+        e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect();
+        return r.left >= -0.5 && r.right <= innerWidth + 0.5 && [0.1, 0.5, 0.9].every(f => { const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f); return !!x && e.contains(x); }); }));
+      await foto('verhuis-vraag-${W}x${H}');
+      await page.evaluate(() => { closeModal(); askName(null, true); });
+      await page.waitForTimeout(400);
+      await meet(n, 'de naam na Alles wissen', ['nameInp'], ['nameInp', 'nameGo', 'nameKoppel']);
+      await foto('verhuis-naam-${W}x${H}');
+      await page.evaluate(() => { closeModal(); wegwijzer(); });
+      await page.waitForTimeout(300);
+      await meet(n, 'de wegwijzer', ['wegNaar'], ['wegNaar']);
+      check(n, 'de wegwijzer: de kop past in de breedte', await page.evaluate(() => { const h = document.querySelector('#modalBox h2'); return !!h && h.scrollWidth <= h.clientWidth + 1; }));
+      await foto('verhuis-wegwijzer-${W}x${H}');` });
 }
 
 /* naast "Speel maar" is de strook smaller; de zin bij een tik op een eigen stuk past daar ook, op de lage telefoons */

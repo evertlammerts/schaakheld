@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-S+2mMhq79zqMV4WO8dkZcH1u29+cYayG16IpISWhd24='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-75nhSQdEwn2y6EI9meeDB0WegzQTt/PqyoxiKTpP0XI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -410,6 +410,15 @@
     font-family: var(--font); font-size: 14px; font-weight: bold; color: var(--ink);
   }
   .verder-ook .vo-pijl { font-size: 18px; }
+  .verhuis-kaart {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; width: 100%; min-height: 44px;
+    margin: 0 0 14px; padding: 10px 16px; cursor: pointer; text-align: left; font-family: var(--font); color: var(--ink);
+    background: var(--sun-soft); border: 2px solid var(--sun); border-radius: 16px;
+  }
+  .verhuis-kaart.hidden { display: none; }
+  .verhuis-kaart .vh-titel { font-size: 16px; font-weight: bold; }
+  .verhuis-kaart .vh-zin { grid-column: 1; font-size: 14px; color: var(--ink-soft); }
+  .verhuis-kaart .vo-pijl { grid-column: 2; grid-row: 1 / span 2; font-size: 18px; }
   .verder-bewaard { margin: 6px 16px 0; font-size: 13px; color: var(--ink); }
   /* het blad Wat nog bezig is: per ding wat het is, de titel en waar het staat */
   .lopend-lijst { margin-top: 4px; text-align: left; }
@@ -907,8 +916,14 @@
   /* vaste hoogtes: wat onder het veld staat springt niet als er een woord bijkomt */
   .w-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; height: 44px; margin: 0 0 8px; overflow: hidden; }
   .w-chips.vier { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 44px; align-content: flex-start; height: 94px; }
-  #linkQR { width: 170px; max-width: 50vw; margin: 8px auto; }
-  @media (max-height: 659px) { #linkQR { width: 120px; } }
+  #linkQR, #verhuisQR { width: 170px; max-width: 50vw; margin: 8px auto; }
+  @media (max-height: 659px) { #linkQR, #verhuisQR { width: 120px; } }
+  .verhuis-stappen { text-align: left; margin: 8px 0; padding-left: 22px; }
+  .verhuis-stappen li { margin: 6px 0; }
+  #verhuisFout:empty { display: none; }
+  #verhuisAdres, #plakInp { display: block; width: 100%; margin-top: 8px; }
+  #linkPlak { display: block; margin: 0 auto 14px; }
+  a.btn { display: block; text-align: center; text-decoration: none; color: var(--ink); }
   .w-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px;
     border: 1.5px solid rgba(23, 69, 111, .25); background: var(--surface); font: inherit; font-weight: 700; color: var(--text); }
   .w-chip b { color: var(--text-quiet); pointer-events: none; }
@@ -1044,6 +1059,8 @@
     <!-- Tab 1: Spelen — alleen kiezen wat je gaat doen -->
     <div id="view-spelen" class="home-view">
       <div class="groet"><span class="groet-turtle">🐢</span><span id="groet">Hoi! 👋</span></div>
+      <button id="verhuisKaart" class="verhuis-kaart hidden"><span class="vh-titel">🏠 SchaakHeld verhuist</span>
+        <span class="vh-zin">Naar een eigen adres. Alles gaat mee!</span><span class="vo-pijl">›</span></button>
       <div id="verder" class="verder hidden"></div>
       <button id="weekStrip" class="weekstrip" title="Jouw week"></button>
       <div class="mode-grid games">
@@ -3718,10 +3735,16 @@ function newDevId() {
     return s;
   }
 }
+/* Een oude kopie die verhuisde, is alleen nog de weg naar schaakheld.app: haar start schrijft niets en vraagt de server
+   niets. Dat staat vast voordat iets anders de opslag raakt. */
+const WEGWIJZER = (() => { try { return localStorage.getItem('schaakheld-verhuisd') !== null; } catch (e) { return false; } })();
+/* na het wissen of het uitpakken van een verhuizing is de opslag niet meer van deze run: wat nog schrijft voordat de pagina
+   opnieuw laadt, schreef over de doos heen */
+let opslagWeg = WEGWIJZER;
 const DEV = (() => {
   try {
     let d = localStorage.getItem('schaakheld-dev');
-    if (!d) { d = newDevId(); localStorage.setItem('schaakheld-dev', d); }
+    if (!d) { d = newDevId(); if (!opslagWeg) localStorage.setItem('schaakheld-dev', d); }
     return d;
   } catch (e) { return newDevId(); }
 })();
@@ -3785,7 +3808,7 @@ function normFriend(f) {
    voorgoed vergiftigen (een G-Counter kan nooit meer zakken) of met een
    absurde timestamp elke toekomstige merge blijven winnen. Ook het eigen
    opgeslagen doc gaat hierdoorheen, zodat corruptie zichzelf geneest. */
-const MAX_BIJDRAGE = 1e7, MAX_BADGES = 128;
+const MAX_BIJDRAGE = 1e7, MAX_BADGES = 128, MAX_VERHUISD = 64, DOOS_ID_RE = /^[A-Za-z0-9_-]{22}$/;
 /* een naam die Object.prototype zelf heeft (__proto__, constructor, toString, ...) is nooit een sleutel van een
    object dat uit andermans bytes komt: schrijven op zo een naam raakt een object dat de hele pagina deelt */
 const vreemdeNaam = k => k in Object.prototype;
@@ -3826,6 +3849,13 @@ function normDoc(raw) {
     for (const k in badges) {
       if (badges[k] === true && k.length <= 40 && !vreemdeNaam(k) && i++ < MAX_BADGES) d.set.badges[k] = true;
     }
+  }
+  /* de verhuisdozen die aankwamen, als set die alleen groeit: een oude kopie wist zich als haar eigen doos erin staat */
+  const verhuisd = raw.set && raw.set.verhuisd;
+  if (verhuisd && typeof verhuisd === 'object') {
+    const ids = Object.keys(verhuisd).filter(k => verhuisd[k] === true && DOOS_ID_RE.test(k)).slice(-MAX_VERHUISD);
+    if (ids.length) d.set.verhuisd = {};
+    for (const k of ids) d.set.verhuisd[k] = true;
   }
   if (raw.lww && typeof raw.lww === 'object') {
     const defs = defaultP(), now = Date.now();
@@ -4008,6 +4038,7 @@ function saveP() {
   DOC.loc.lastKind = P.lastKind;
   DOC.loc.lastSeen = P.lastSeen;
   if (P.best > DOC.max.best) DOC.max.best = P.best;
+  if (opslagWeg) return;
   try { localStorage.setItem('schaakheld1', JSON.stringify(DOC)); } catch (e) {}
 }
 
@@ -4030,6 +4061,11 @@ function setPref(f, v) {
 function addBadge(id) {
   DOC.set.badges[id] = true;
   P.badges[id] = true;
+  saveP();
+  syncSoon();
+}
+function addVerhuisd(id) {
+  (DOC.set.verhuisd || (DOC.set.verhuisd = {}))[id] = true;
   saveP();
   syncSoon();
 }
@@ -4092,6 +4128,8 @@ function mergeDoc(a, b) {
   foldCnt(a.cnt, out.cnt);
   foldCnt(b.cnt, out.cnt);
   Object.assign(out.set.badges, a.set.badges, b.set.badges);
+  const verhuisd = Object.assign({}, a.set.verhuisd, b.set.verhuisd);
+  if (Object.keys(verhuisd).length) out.set.verhuisd = verhuisd;
   for (const f in Object.assign({}, a.lww, b.lww)) {
     const x = a.lww[f], y = b.lww[f];
     /* bij gelijke timestamp beslist de waarde, zodat beide kanten
@@ -4158,8 +4196,8 @@ try { SYNC_URL = localStorage.getItem('schaakheld-server') || SYNC_URL; } catch 
 let ACC = null;
 try { ACC = JSON.parse(localStorage.getItem('schaakheld-acc')); } catch (e) {}
 if (ACC && !(typeof ACC.id === 'string' && typeof ACC.secret === 'string')) ACC = null;
-function saveAcc() { try { localStorage.setItem('schaakheld-acc', JSON.stringify(ACC)); } catch (e) {} }
-function clearAcc() { ACC = null; try { localStorage.removeItem('schaakheld-acc'); } catch (e) {} }
+function saveAcc() { if (!opslagWeg) try { localStorage.setItem('schaakheld-acc', JSON.stringify(ACC)); } catch (e) {} }
+function clearAcc() { ACC = null; opslag('schaakheld-acc', null); }
 function ensureAccount() {
   if (!ACC) { ACC = { id: b64url(randBytes(16)), secret: b64url(randBytes(16)), toegang: true }; saveAcc(); }
   return ACC;
@@ -4406,16 +4444,18 @@ async function syncPoging() {
       /* een vriend van het andere apparaat: meteen kijken of er een potje of uitdaging met die vriend is */
       if (Object.keys(P.friends).join() !== vrienden) friendPollSoon(1500);
     }
-    saveP();
-    const acc = ACC, adres = SYNC_URL + '/v1/profile/' + acc.id;
-    const blob = await sealJSON(acc.secret, 'profiel', DOC);
-    const schrijf = async sleutel => (await fetch(adres, { method: 'PUT', headers: { Authorization: 'Bearer ' + sleutel }, body: blob })).status;
-    let status = await schrijf(await toegangVan(acc));
-    if (status === 204 && !acc.toegang) { acc.toegang = true; if (acc === ACC) saveAcc(); }
-    /* het overzetten lukte nog niet (een server zonder de route, of een verzoek dat faalde): zo'n account schrijft zoals voorheen */
-    else if (status === 404 && !acc.toegang && geheimMag(acc, ronde)) status = await schrijf(acc.secret);
-    ok = status === 204;
-    geweigerd = !ok && (status === 404 || status === 429 || status >= 500);
+    if (!await verhuisKijk()) {
+      saveP();
+      const acc = ACC, adres = SYNC_URL + '/v1/profile/' + acc.id;
+      const blob = await sealJSON(acc.secret, 'profiel', DOC);
+      const schrijf = async sleutel => (await fetch(adres, { method: 'PUT', headers: { Authorization: 'Bearer ' + sleutel }, body: blob })).status;
+      let status = await schrijf(await toegangVan(acc));
+      if (status === 204 && !acc.toegang) { acc.toegang = true; if (acc === ACC) saveAcc(); }
+      /* het overzetten lukte nog niet (een server zonder de route, of een verzoek dat faalde): zo'n account schrijft zoals voorheen */
+      else if (status === 404 && !acc.toegang && geheimMag(acc, ronde)) status = await schrijf(acc.secret);
+      ok = status === 204;
+      geweigerd = !ok && (status === 404 || status === 429 || status >= 500);
+    }
   } catch (e) {}
   syncBusy = false;
   klaar();
@@ -4450,6 +4490,11 @@ async function wisProfielOpServer() {
   }
   return weg;
 }
+/* een account dat op de server staat: een sync die afloopt, of de tijd die een server krijgt die een verzoek niet afmaakt */
+async function accountOpServer() {
+  ensureAccount();
+  return Promise.race([syncHelemaal(), new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
+}
 /* wacht een sync die al loopt af en synct dan zelf */
 async function syncHelemaal() {
   while (syncBusy) await syncKlaar;
@@ -4458,7 +4503,7 @@ async function syncHelemaal() {
 /* alleen lezen: wat andere apparaten schreven erbij nemen, zonder het profiel terug te schrijven */
 async function leesProfiel() {
   if (!ACC || !netAvailable()) return false;
-  try { const ok = await haalProfiel({}); saveP(); return ok; } catch (e) { return false; }
+  try { const ok = await haalProfiel({}); if (await verhuisKijk()) return false; saveP(); return ok; } catch (e) { return false; }
 }
 function syncSoon() {
   if (!ACC || !netAvailable()) return;
@@ -4471,12 +4516,10 @@ function refreshAfterSync() {
   if (!session) renderHome();
 }
 
-/* De iOS-app toont de pagina onder schaakheld://app/, en dat adres opent op
-   een andere telefoon niets. */
-const WEBADRES = 'https://evert.lammerts.online/schaakheld/';
-function deelAdres() {
-  return /^https?:\/\//.test(location.origin) ? location.origin + location.pathname : WEBADRES;
-}
+/* Elke gedeelde link gaat naar de website, waar de pagina ook staat: het oude adres verhuist, en de iOS-app toont de
+   pagina onder schaakheld://app/, dat op een andere telefoon niets opent. */
+const WEBADRES = 'https://schaakheld.app/';
+function deelAdres() { return WEBADRES; }
 
 /* Oud apparaat: een code laten zien. Het account gaat pas over als de sync het profiel onder de afgeleide sleutel zette
    (toegang): het nieuwe apparaat hoeft het geheim dan nooit naar de server te sturen. De code werkt hoogstens één keer,
@@ -4491,7 +4534,7 @@ async function linkShareFlow(opnieuw) {
   const kz = koppelZender = { weg: false, gast: false, stap: 'leeg', ws: null, timer: 0, poging: 0, codes: [], eind: 0,
     qr: '', room: null, seat: null, acc: null, woorden: '', gelukt: null, overgegeven: null, opnieuw: null };
   /* een server die een verzoek niet afmaakt, mag de code niet voor altijd tegenhouden */
-  const poging = await Promise.race([syncHelemaal(), new Promise(r => setTimeout(r, SYNC_WACHT_MS))]);
+  const poging = await accountOpServer();
   if (kz !== koppelZender || kz.weg) return;
   /* weigert de server het profiel, dan vindt het andere apparaat niets: dan geen code */
   if (poging && poging.geweigerd) {
@@ -5065,21 +5108,359 @@ function handleLinkQR(rest) {
 function checkLinkFragment() {
   let h = '';
   try { h = location.hash || ''; } catch (e) {}
-  const prefix = [LINK_PREFIX2, LINK_PREFIX].find(p => h.indexOf('#' + p) === 0);
+  const prefix = [MOVE_PREFIX, LINK_PREFIX2, LINK_PREFIX].find(p => h.indexOf('#' + p) === 0);
   if (!prefix) return false;
   const rest = h.slice(prefix.length + 1), nu = prefix === LINK_PREFIX2;
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  if (prefix === MOVE_PREFIX) return handleMoveQR(rest);
   if (eigenProfielNu() && (nu ? QR_CODE_RE.test(rest) : linkAcc(rest))) { legUitLinkVanBuiten(); return true; }
   return nu ? handleLinkQR(rest) : handleLinkString(rest);
 }
 
 /* een link van buiten de app koppelt nooit een apparaat dat al een profiel heeft: wie hem opent, hoeft het kind niet te zijn */
-function legUitLinkVanBuiten() {
+function legUitLinkVanBuiten(zin) {
   showModal('<div class="m-emoji">🔑</div><h2>Dit apparaat heeft al een profiel</h2>' +
-    '<p>Deze link koppelt dus niets. Wil je toch koppelen? Tik op ⚙️ en dan op 📲 Koppel met een code.</p>' +
+    '<p>' + (zin || 'Deze link koppelt dus niets. Wil je toch koppelen? Tik op ⚙️ en dan op 📲 Koppel met een code.') + '</p>' +
     '<div class="m-btns"><button class="btn sun" id="linkBegrepen">Oké</button></div>', () => {
       $('linkBegrepen').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
     });
+}
+
+/* Verhuizen naar schaakheld.app. Op het oude adres kunnen andere pagina's de opslag van de app lezen, ook het account. De
+   verhuiscode (16 willekeurige bytes) verzegelt alles wat dit apparaat bewaart in een doos op de server; de nieuwe app neemt de
+   doos met die code en wordt zo hetzelfde apparaat. Zodra het profiel de doos als aangekomen noemt (verhuisd), wist de oude
+   kopie zich. */
+const OUD_ADRES = 'https://evert.lammerts.online', MOVE_PREFIX = 'SHMOVE1:', MOVE_RE = /SHMOVE1:([0-9a-f]{32})(?![0-9a-f])/;
+const VERHUIS_KEY = 'schaakheld-verhuis', VERHUISD_KEY = 'schaakheld-verhuisd', AANKOMST_KEY = 'schaakheld-aankomst';
+/* het serveradres hoort bij de pagina, de rest bij de verhuizing zelf */
+const NIET_IN_DOOS = ['schaakheld-server', VERHUIS_KEY, VERHUISD_KEY, AANKOMST_KEY];
+function opOudAdres() { return location.origin === OUD_ADRES; }
+function leesSleutel(k, goed) {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(k)); } catch (e) {}
+  return d && d.v === 1 && goed(d) ? d : null;
+}
+/* VERHUIS: de oude kopie heeft een code en speelt niet meer. AANKOMST: de doos kwam hier aan, met het id dat in verhuisd moet. */
+let VERHUIS = leesSleutel(VERHUIS_KEY, d => typeof d.code === 'string' && QR_CODE_RE.test(d.code));
+let AANKOMST = leesSleutel(AANKOMST_KEY, d => typeof d.id === 'string' && DOOS_ID_RE.test(d.id));
+function appSleutels() {
+  const uit = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('schaakheld') === 0) uit.push(k); }
+  } catch (e) {}
+  return uit;
+}
+/* een waarde die zichzelf als JSON precies teruggeeft, gaat als JSON mee: als tekst in tekst kost elk aanhalingsteken een teken */
+function pakIn() {
+  const doos = { v: 1, j: {}, s: {} };
+  for (const k of appSleutels()) {
+    if (NIET_IN_DOOS.includes(k)) continue;
+    const t = localStorage.getItem(k);
+    let j;
+    try { j = JSON.parse(t); } catch (e) {}
+    if (j !== undefined && JSON.stringify(j) === t) doos.j[k] = j; else doos.s[k] = t;
+  }
+  return doos;
+}
+function doosGoed(d) {
+  if (!d || d.v !== 1 || !d.j || !d.s || typeof d.j !== 'object' || typeof d.s !== 'object') return false;
+  const ks = Object.keys(d.j).concat(Object.keys(d.s));
+  if (ks.some(k => k.indexOf('schaakheld') !== 0 || NIET_IN_DOOS.includes(k))) return false;
+  return Object.keys(d.s).every(k => typeof d.s[k] === 'string' && !(k in d.j)) && geldigAcc(d.j['schaakheld-acc']);
+}
+function naamInDoos(d) {
+  const doc = d.j.schaakheld1, n = doc && doc.lww && doc.lww.name && doc.lww.name.v;
+  return zonderCijfers(typeof n === 'string' ? n : '');
+}
+/* de doos wordt de opslag van dit apparaat; wat hier stond, behalve het serveradres, gaat eerst weg */
+function pakUit(doos, aankomst) {
+  const leeg = () => { for (const k of appSleutels()) if (k !== 'schaakheld-server') localStorage.removeItem(k); };
+  try {
+    leeg();
+    for (const k in doos.j) localStorage.setItem(k, JSON.stringify(doos.j[k]));
+    for (const k in doos.s) localStorage.setItem(k, doos.s[k]);
+    localStorage.setItem(AANKOMST_KEY, JSON.stringify(aankomst));
+    return true;
+  } catch (e) {
+    try { leeg(); } catch (x) {}
+    return false;
+  }
+}
+
+/* De doos staat in een route van zichzelf op de server: een PUT zet hem, een GET leest hem, en wie hem met DELETE weghaalt,
+   heeft hem. Het id, de sleutel en het zegel komen elk onder een eigen label uit de code. */
+const dozen = Object.create(null);
+async function doosVan(code) {
+  return dozen[code] || (dozen[code] = { id: b64url(await hkdfBits(code, 'verhuis-id', 16)),
+    sleutel: b64url(await hkdfBits(code, 'verhuis-toegang', 32)) });
+}
+async function doosVerzoek(code, method, body) {
+  const d = await doosVan(code);
+  const o = { method, headers: { Authorization: 'Bearer ' + d.sleutel } };
+  if (body) { o.body = body; o.headers['Content-Type'] = 'application/octet-stream'; }
+  return fetch(SYNC_URL + '/v1/verhuis/' + d.id, o);
+}
+/* 'ok', of waarom de server hem niet nam: 'quota' (429), 'vol' (503), 'groot' (413) of 'net' */
+async function zetDoos(code, bytes) {
+  if (!netAvailable()) return 'net';
+  let st = 0;
+  try { st = (await doosVerzoek(code, 'PUT', bytes)).status; } catch (e) {}
+  return { 204: 'ok', 429: 'quota', 503: 'vol', 413: 'groot' }[st] || 'net';
+}
+/* de geopende doos, of { fout: 'weg' } voor een doos die er niet is of niet opengaat, en { fout: 'net' } zonder antwoord */
+async function haalDoos(code) {
+  let bytes;
+  try {
+    const r = await doosVerzoek(code, 'GET');
+    if (r.status === 404) return { fout: 'weg' };
+    if (r.status !== 200) return { fout: 'net' };
+    bytes = new Uint8Array(await r.arrayBuffer());
+  } catch (e) { return { fout: 'net' }; }
+  let d = null;
+  try { d = await openJSON(code, 'verhuis', bytes); } catch (e) {}
+  return doosGoed(d) ? { doos: d } : { fout: 'weg' };
+}
+/* Wie de doos weghaalt, heeft hem: de import en Terug op de oude kopie winnen nooit allebei. 'ok', 'weg' of 'net'. */
+async function claimDoos(code) {
+  let st = 0;
+  try { st = (await doosVerzoek(code, 'DELETE')).status; } catch (e) {}
+  return st === 200 ? 'ok' : st === 404 ? 'weg' : 'net';
+}
+
+/* de oude kopie: de kaart op Thuis, de stappen, en de code */
+function renderVerhuisKaart() { $('verhuisKaart').classList.toggle('hidden', !opOudAdres()); }
+function verhuisScherm() {
+  showModal('<div class="m-emoji">🏠</div><h2>SchaakHeld verhuist!</h2>' +
+    '<p>SchaakHeld krijgt een eigen adres: <b>schaakheld.app</b>. Alles gaat mee: je XP, je potjes en je vrienden.</p>' +
+    '<ol class="verhuis-stappen"><li>Open <a href="' + WEBADRES + '" target="_blank" rel="noopener">schaakheld.app</a>.</li>' +
+    '<li>Zet het op je beginscherm.<br><b>iPad:</b> tik op het deelknopje (een vierkantje met een pijl) en dan op Zet op beginscherm.' +
+    '<br><b>Android:</b> tik op ⋮ en dan op Toevoegen aan startscherm.</li>' +
+    '<li>Kom dan terug in deze SchaakHeld.</li></ol>' +
+    '<p id="verhuisFout"></p>' +
+    '<div class="m-btns"><button class="btn sun" id="verhuisKlaar">Ik ben klaar, maak mijn verhuiscode</button>' +
+    '<button class="btn plain" id="verhuisNiet">Terug</button></div>', () => {
+      $('verhuisNiet').addEventListener('click', closeModal);
+      $('verhuisKlaar').addEventListener('click', maakVerhuiscode);
+    });
+}
+/* wat de stappen zeggen als de server de doos niet nam */
+const DOOS_FOUT = {
+  druk: 'De server is nu druk. Probeer het later nog eens!',
+  quota: 'Op dit netwerk zijn vandaag al veel verhuiscodes gemaakt. Morgen lukt het weer!',
+  vol: 'De server is nu druk. Probeer het later nog eens!',
+  groot: 'Er staat zo veel op dit apparaat dat het niet in één verhuisdoos past. Speel hier gewoon verder!',
+  net: 'Dat lukte nu niet. Probeer het zo nog eens! 🛜'
+};
+let verhuisBezig = false, verhuisKlok = 0;
+async function maakVerhuiscode() {
+  if (verhuisBezig || VERHUIS) return;
+  verhuisBezig = true;
+  const knop = $('verhuisKlaar');
+  knop.disabled = true;
+  knop.textContent = '⏳ Even wachten';
+  /* het account staat op de server, zodat het teken dat de doos aankwam deze kopie kan bereiken */
+  const poging = await accountOpServer();
+  let uit = poging && poging.geweigerd ? 'druk' : 'net';
+  if (uit !== 'druk') {
+    const code = hexVan(randBytes(16));
+    bevries({ v: 1, code, sinds: Date.now() });
+    try { uit = await zetDoos(code, await sealJSON(code, 'verhuis', pakIn())); } catch (e) { uit = 'net'; }
+    if (uit !== 'ok') ontdooi();
+  }
+  verhuisBezig = false;
+  if ($('verhuisKlaar') !== knop) return;
+  if (uit === 'ok') { closeModal(); toonVerhuiscode(); return; }
+  knop.disabled = false;
+  knop.textContent = 'Probeer het nog eens';
+  $('verhuisFout').textContent = DOOS_FOUT[uit];
+}
+/* vanaf de code speelt deze kopie niet: geen potje, geen kamer, geen blik bij vrienden en niets uit de rij van een paar */
+function bevries(v) {
+  VERHUIS = v;
+  opslag(VERHUIS_KEY, JSON.stringify(v));
+  clearTimeout(friendPollTimer);
+  clearTimeout(snelKijkKlok);
+  if (MP) { bewaarSamen(); mpStop(true); }
+  verhuisKijkSoon();
+}
+function ontdooi() {
+  VERHUIS = null;
+  clearTimeout(verhuisKlok);
+  opslag(VERHUIS_KEY, null);
+  friendPollSoon(500);
+  samenWeerOp();
+  renderHome();
+}
+function toonVerhuiscode(zin) {
+  const adres = WEBADRES + '#' + MOVE_PREFIX + VERHUIS.code;
+  showModal('<div class="m-emoji">📦</div><h2>Je verhuiscode</h2>' +
+    '<p>Open SchaakHeld op schaakheld.app en tik daar op <b>Ik heb al een profiel</b>.</p>' +
+    '<p><b>Op dit apparaat:</b> tik hier op Kopieer en daar op Plak.<br><b>Op een ander apparaat:</b> scan deze code daar met 📷.</p>' +
+    '<div id="verhuisQR">' + QR.qrSvg(adres) + '</div>' +
+    '<p id="verhuisZin">' + (zin || 'De code werkt één dag. Tot je verhuisd bent, speel je hier niet.') + '</p>' +
+    '<div class="m-btns"><button class="btn sun" id="verhuisKopieer">📋 Kopieer</button>' +
+    '<button class="btn plain" id="verhuisTerug">Terug</button></div>', () => {
+      /* zolang de code er is, is dit het enige scherm: gaat het weg zonder Terug, dan komt het terug */
+      modalWeg = () => setTimeout(() => { if (VERHUIS && !opslagWeg && !modalOpen) toonVerhuiscode(); }, 0);
+      $('verhuisKopieer').addEventListener('click', () => kopieerVerhuiscode(adres));
+      $('verhuisTerug').addEventListener('click', verhuisTerug);
+    }, false, 'verhuis');
+}
+async function kopieerVerhuiscode(adres) {
+  let gelukt = false;
+  try { await navigator.clipboard.writeText(adres); gelukt = true; } catch (e) {}
+  const z = $('verhuisZin');
+  if (!z) return;
+  if (gelukt) z.textContent = 'Gekopieerd! Open nu SchaakHeld op schaakheld.app en tik daar op Plak.';
+  else {
+    z.innerHTML = 'Kopiëren lukt hier niet. Houd je vinger op het adres en kies Kopieer.<input id="verhuisAdres" readonly value="' + escHtml(adres) + '">';
+    $('verhuisAdres').addEventListener('focus', e => e.target.select());
+  }
+}
+/* Terug neemt de verhuizing terug, maar alleen als deze kopie de doos nog kan nemen */
+async function verhuisTerug() {
+  const v = VERHUIS, knop = $('verhuisTerug');
+  if (!v || verhuisBezig) return;
+  verhuisBezig = true;
+  knop.disabled = true;
+  knop.textContent = '⏳ Even wachten';
+  const c = await claimDoos(v.code);
+  if (c === 'weg') {
+    await syncHelemaal();
+    if (opslagWeg) return;
+  }
+  verhuisBezig = false;
+  if (c === 'net') {
+    if ($('verhuisTerug') !== knop) return;
+    knop.disabled = false;
+    knop.textContent = 'Terug';
+    $('verhuisZin').textContent = 'Geen verbinding. Probeer het zo nog eens! 🛜';
+    return;
+  }
+  ontdooi();
+  closeModal();
+  if (c === 'weg') showModal('<div class="m-emoji">📦</div><h2>Niet verhuisd</h2><p>De verhuizing is niet gelukt. Alles staat nog hier. Probeer het nog eens!</p>' +
+    '<div class="m-btns"><button class="btn sun" id="verhuisOk">Oké</button></div>', () => $('verhuisOk').addEventListener('click', closeModal));
+}
+/* zolang de code er is, kijkt de kopie in het profiel of de doos aankwam */
+function verhuisKijkSoon() {
+  clearTimeout(verhuisKlok);
+  verhuisKlok = setTimeout(async () => {
+    if (!VERHUIS || opslagWeg) return;
+    if (!document.hidden) await leesProfiel();
+    verhuisKijkSoon();
+  }, 15000);
+}
+/* de oude kopie wist zich zodra het profiel haar eigen doos als aangekomen noemt; true als ze nu weg is */
+async function verhuisKijk() {
+  const v = VERHUIS;
+  if (opslagWeg || !v || !DOC.set.verhuisd) return opslagWeg;
+  const id = (await doosVan(v.code)).id;
+  if (!DOC.set.verhuisd[id] || VERHUIS !== v || opslagWeg) return opslagWeg;
+  for (const k of appSleutels()) opslag(k, null);
+  opslag(VERHUISD_KEY, JSON.stringify({ v: 1 }));
+  opslagWeg = true;
+  ACC = null;
+  location.reload();
+  return true;
+}
+/* Wat van de oude kopie over is: alleen de weg erheen. De knop houdt het fragment waarmee deze pagina openging, zodat een
+   link van voor de verhuizing het nog doet. */
+function wegwijzer() {
+  let h = '';
+  try { h = location.hash || ''; } catch (e) {}
+  showModal('<div class="m-emoji">🏠</div><h2>SchaakHeld woont nu op schaakheld.app</h2>' +
+    '<p>Alles is meeverhuisd: je XP, je potjes en je vrienden. Open SchaakHeld vanaf je beginscherm, of hier:</p>' +
+    '<div class="m-btns"><a class="btn sun" id="wegNaar" href="' + escHtml(WEBADRES + h) + '" target="_blank" rel="noopener">Open schaakheld.app</a></div>');
+}
+
+/* de nieuwe app: de code komt uit Plak, uit de scanner of uit het fragment */
+function handleMoveQR(rest) {
+  if (!QR_CODE_RE.test(rest)) return false;
+  verhuisHier(rest);
+  return true;
+}
+function codeUit(t) { const m = MOVE_RE.exec(String(t)); return m ? m[1] : null; }
+function leegKlembord() { try { navigator.clipboard.writeText('').catch(() => {}); } catch (e) {} }
+async function plakVerhuiscode() {
+  let tekst = null;
+  try { tekst = await navigator.clipboard.readText(); } catch (e) {}
+  const code = tekst == null ? null : codeUit(tekst);
+  closeModal();
+  if (code) { verhuisHier(code, true); return; }
+  plakScherm(tekst == null ? '' : 'Er staat nog geen verhuiscode klaar. Tik in je oude SchaakHeld op Kopieer.');
+}
+function plakScherm(zin) {
+  showModal('<div class="m-emoji">📋</div><h2>Plak je verhuiscode</h2>' +
+    '<p id="plakZin">' + (zin || 'Houd je vinger in het vakje en kies Plak.') + '</p>' +
+    '<input id="plakInp" placeholder="plak hier" autocomplete="off" spellcheck="false">' +
+    '<div class="m-btns"><button class="btn sun" id="plakGo">Verhuis! 📦</button>' +
+    '<button class="btn plain" id="plakTerug">Terug</button></div>', () => {
+      $('plakGo').addEventListener('click', () => {
+        const code = codeUit($('plakInp').value);
+        if (!code) { $('plakZin').textContent = 'Dat is geen verhuiscode. Tik in je oude SchaakHeld op Kopieer.'; return; }
+        closeModal();
+        verhuisHier(code, true);
+      });
+      $('plakTerug').addEventListener('click', () => { closeModal(); linkEntryFlow(koppelUitInstellingen); });
+    });
+}
+const EIGEN_PROFIEL_ZIN = 'Een verhuiscode werkt alleen in een SchaakHeld zonder profiel, dus hier verandert niets. ' +
+  'Wil je toch verhuizen? Dan gaat alles wat hier staat weg: tik op ⚙️ en dan op Alles wissen. ' +
+  'Tik daarna op Ik heb al een profiel, en plak of scan je verhuiscode opnieuw.';
+function verhuisFout(fout) {
+  showModal('<div class="m-emoji">📦</div>' + (fout === 'net'
+    ? '<h2>Geen verbinding</h2><p>De server doet even niet mee. Probeer het zo nog eens! 🛜</p>'
+    : '<h2>Dat lukte niet</h2><p>Deze code werkt niet meer. Maak een nieuwe in je oude SchaakHeld.</p>') +
+    '<div class="m-btns"><button class="btn sun" id="verhuisOk">Oké</button></div>', () => {
+      $('verhuisOk').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
+    });
+}
+/* Lezen en het zegel nakijken, vragen of dit het kind is (een code kan van een vreemde komen), de doos nemen, uitpakken en
+   opnieuw starten als het apparaat dat hij nu is. Tot het nemen verandert er niets, hier niet en op de oude kopie niet, ook
+   het klembord niet: wie toch wil verhuizen, plakt de code dan opnieuw. */
+async function verhuisHier(code, geplakt) {
+  if (eigenProfielNu()) { legUitLinkVanBuiten(EIGEN_PROFIEL_ZIN); return; }
+  showModal('<div class="m-emoji">📦</div><h2>Verhuizen</h2><p>Even al je spullen ophalen… ⏳</p>', null, false, 'verhuisWacht');
+  const uit = await haalDoos(code);
+  dropModal('verhuisWacht');
+  if (!uit.doos) { verhuisFout(uit.fout); return; }
+  const naam = naamInDoos(uit.doos);
+  showModal('<div class="m-emoji">📦</div><h2>Verhuizing gevonden!</h2>' +
+    '<p>' + (naam ? 'Dit wordt de SchaakHeld van <b>' + escHtml(naam) + '</b>' : 'Dit wordt de SchaakHeld uit de verhuisdoos') +
+    ', met alles wat daar stond.<br>Doe dit alleen als die oude SchaakHeld van jou is.<br>Ben jij dat?</p>' +
+    '<div class="m-btns"><button class="btn sun" id="verhuisJa">Ja, verhuis! 📦</button>' +
+    '<button class="btn plain" id="verhuisNee">Nee</button></div>', () => {
+      $('verhuisNee').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
+      $('verhuisJa').addEventListener('click', async () => {
+        const ja = $('verhuisJa');
+        if (ja.disabled) return;
+        ja.disabled = $('verhuisNee').disabled = true;
+        ja.textContent = '⏳ Even wachten';
+        modalVast = true;
+        let c;
+        try { c = await claimDoos(code); } finally { modalVast = false; }
+        if (c === 'ok' && geplakt) leegKlembord();
+        if (c === 'ok' && pakUit(uit.doos, { v: 1, id: (await doosVan(code)).id })) {
+          opslagWeg = true;
+          location.reload();
+          return;
+        }
+        closeModal();
+        verhuisFout(c === 'net' ? 'net' : 'weg');
+      });
+    });
+}
+/* de eerste start na het uitpakken: de doos in verhuisd, zodat de oude kopie zich wist, en een keer de melding */
+function aankomst() {
+  const a = AANKOMST;
+  if (!(DOC.set.verhuisd && DOC.set.verhuisd[a.id])) addVerhuisd(a.id);
+  naVensters(() => {
+    if (AANKOMST !== a) return;
+    AANKOMST = null;
+    opslag(AANKOMST_KEY, null);
+    showToast('Verhuisd! Alles staat nu hier. ✨', true);
+  });
 }
 
 const KOPPEL_FOUT = {
@@ -5097,10 +5478,12 @@ function linkEntryFlow(uitInstellingen) {
     '<p class="bij-typen-weg">Vraag op het andere apparaat een koppelcode: tik daar op ⚙️ bovenaan, dan op Speel op een ander apparaat.</p>' +
     '<p id="linkZin" class="hidden"></p>' +
     '<div id="wordChips" class="w-chips"></div>' + woordVeld('wordInp', 'typ de vier woorden') + '<div id="wordSugg" class="w-suggs"></div>' +
+    '<button class="btn plain small" id="linkPlak">📋 Plak een verhuiscode</button>' +
     '<div class="m-btns"><button class="btn sun" id="linkGo" disabled>Koppel! 🔑</button>' +
     '<button class="btn plain" id="linkScan">📷 Of scan de QR</button>' +
     '<button class="btn plain" id="linkTerug">Terug</button></div>', () => {
       $('linkScan').addEventListener('click', () => { closeModal(); openScanner('link'); });
+      $('linkPlak').addEventListener('click', plakVerhuiscode);
       const invoer = woordInvoer(4, { chips: 'wordChips', inp: 'wordInp', sugg: 'wordSugg', knop: 'linkGo' });
       const knop = $('linkGo');
       let bezig = false;
@@ -6773,7 +7156,7 @@ if (!Array.isArray(seenInv)) seenInv = [];
 function markSeen(id) {
   seenInv.push(id);
   if (seenInv.length > 60) seenInv = seenInv.slice(-60);
-  try { localStorage.setItem('schaakheld-inv', JSON.stringify(seenInv)); } catch (e) {}
+  opslag('schaakheld-inv', JSON.stringify(seenInv));
 }
 
 async function hkdfBits(secretStr, info, n) {
@@ -7413,7 +7796,7 @@ async function verwerkPaar(fid, X) {
 }
 async function leesPaarNu(fid) {
   const f = paarVriend(fid);
-  if (!f || !f.k || versiesOnbekend) return false;
+  if (!f || !f.k || versiesOnbekend || VERHUIS) return false;
   const to = await paarBus(f);
   let d = null;
   try {
@@ -7434,7 +7817,7 @@ async function leesPaarNu(fid) {
 const afloopVan = {};
 async function werkRijAf(fid) {
   const f = paarVriend(fid);
-  if (!f || !f.k) return;
+  if (!f || !f.k || VERHUIS) return;
   if (versiesOnbekend) {
     const p = paarVan(fid);
     for (const a of p.rij) if (a.nr) afloopVan[a.nr] = { afloop: 'vervallen', oud: true };
@@ -8273,14 +8656,14 @@ let snelKijkKlok = 0;
 function snelKijken() {
   clearTimeout(snelKijkKlok);
   snelKijkKlok = 0;
-  if (document.hidden || INV || wachtOpVriend()) return;
+  if (document.hidden || INV || VERHUIS || wachtOpVriend()) return;
   snelKijkKlok = setTimeout(async () => {
     try { await leesUitnodigingen(); } catch (e) {}
     snelKijken();
   }, 5000);
 }
 async function leesUitnodigingen() {
-  if (!netAvailable() || modalOpen) return;
+  if (!netAvailable() || modalOpen || VERHUIS) return;
   const ids = Object.keys(P.friends || {}).filter(id => !P.friends[id].weg);
   if (!ids.length) return;
   const mijn = await Promise.all(ids.map(id => busFor(P.friends[id], myRole(P.friends[id]))));
@@ -8322,6 +8705,7 @@ function geldigeUitnodiging(inv) {
    uitnodiging en gaat rol b op die van de ander in. */
 async function friendPoll() {
   friendPollTimer = 0;
+  if (VERHUIS) return;
   const wachtend = !!INV;
   if (!netAvailable()) { friendPollSoon(); return; }
   /* met een venster open komt er geen uitnodiging; de laatste handeling van een weggehaalde vriend of van voor Alles
@@ -8581,9 +8965,9 @@ function stopScan() {
   }
 }
 function openScanner(kind) {
-  const prefixen = kind === 'play' ? [PLAY_PREFIX] : [LINK_PREFIX2, LINK_PREFIX];
-  const anderen = kind === 'play' ? [LINK_PREFIX2, LINK_PREFIX] : [PLAY_PREFIX];
-  const doe = { [PLAY_PREFIX]: handlePlayString, [LINK_PREFIX2]: handleLinkQR, [LINK_PREFIX]: handleLinkString };
+  const prefixen = kind === 'play' ? [PLAY_PREFIX] : [MOVE_PREFIX, LINK_PREFIX2, LINK_PREFIX];
+  const anderen = kind === 'play' ? [MOVE_PREFIX, LINK_PREFIX2, LINK_PREFIX] : [PLAY_PREFIX];
+  const doe = { [PLAY_PREFIX]: handlePlayString, [MOVE_PREFIX]: handleMoveQR, [LINK_PREFIX2]: handleLinkQR, [LINK_PREFIX]: handleLinkString };
   const titel = kind === 'play' ? 'Scan de speel-QR 🤝' : 'Scan de koppel-QR 🔑';
   const terug = kind === 'play' ? () => showHomeTab('vrienden') : () => linkEntryFlow(koppelUitInstellingen);
   const gum = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
@@ -9365,6 +9749,7 @@ const POTJE_KEY = 'schaakheld-potje', RONDJES_KEY = 'schaakheld-rondjes';
 function opslag(k, v) {
   try {
     if (v === undefined) return localStorage.getItem(k);
+    if (opslagWeg) return false;
     if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
     return true;
   } catch (e) { return v === undefined ? null : false; }
@@ -14031,6 +14416,7 @@ function naarLaatstePotjes() {
 function renderHome() {
   /* na de vensters van thuis zelf, zoals een trofee */
   setTimeout(meldUitdagingNee, 0);
+  renderVerhuisKaart();
   renderVerder();
   updateHud();
   renderPatBook();
@@ -14143,6 +14529,7 @@ $('backBtn').addEventListener('click', () => {
   pauze();
 });
 $('setBtn').addEventListener('click', openSettings);
+$('verhuisKaart').addEventListener('click', verhuisScherm);
 for (const t in HOME_TABS) $(HOME_TABS[t]).addEventListener('click', () => showHomeTab(t));
 function confirmReset() {
   /* Wissen is een potje met een vriend opgeven, en dat zegt de vraag. Met een ander gekoppeld apparaat niet: daar
@@ -14203,7 +14590,7 @@ function confirmReset() {
         /* wat tijdens het wissen binnenkwam, gaat over een profiel dat er niet meer is */
         modalQueue = [];
         goHome('spelen');
-        askName(serverGewist === false ? 'Het profiel op de server kon nu niet weg. Het blijft daar een jaar na je laatste wijziging staan.' : '');
+        askName(serverGewist === false ? 'Het profiel op de server kon nu niet weg. Het blijft daar een jaar na je laatste wijziging staan.' : '', true);
       };
       $('rstGo').addEventListener('click', () => wis(null));
       if ($('rstServer')) $('rstServer').addEventListener('click', async () => {
@@ -14221,12 +14608,15 @@ $('predictSkip').addEventListener('click', () => resolvePredict(null));
 $('meerBtn').addEventListener('click', openMeer);
 $('materiaal').addEventListener('click', openMateriaal);
 
-function askName(melding) {
+/* na Alles wissen is het apparaat leeg zoals bij de eerste start, en kan het ook een profiel ophalen of een verhuizing binnenhalen */
+function askName(melding, naWissen) {
   showModal('<div class="m-emoji">🐢</div><h2>Hoi! Ik ben Turbo!</h2>' +
     (melding ? '<p>' + escHtml(melding) + '</p>' : '') +
     '<p>Samen worden we schaakhelden.<br>Hoe heet jij?</p>' +
     '<input id="nameInp" maxlength="14" placeholder="Jouw naam" autocomplete="off">' +
-    '<div class="m-btns"><button class="btn sun" id="nameGo">Start! 🚀</button></div>', () => {
+    '<div class="m-btns"><button class="btn sun" id="nameGo">Start! 🚀</button>' +
+    (naWissen ? '<button class="btn plain" id="nameKoppel">Ik heb al een profiel 🔑</button>' : '') + '</div>', () => {
+      if (naWissen) $('nameKoppel').addEventListener('click', () => { closeModal(); linkEntryFlow(); });
       const go = () => {
         const v = $('nameInp').value.trim();
         setPref('name', v || 'kampioen');
@@ -14239,31 +14629,39 @@ function askName(melding) {
     });
 }
 
-/* een profiel dat zijn level nooit bewaarde: het level van nu telt als gevierd */
-if (P.lastLevel == null) { P.lastLevel = levelIdx(P.xp); saveP(); }
-applyTheme();
-herstelParen();
-samenWeerOp();
-samenZonderSleutelWeg();
-renderHome();
-showScreen('home');
 /* wat de app na het opstarten laat zien als er geen link of speelcode is */
 function gaVerderAlsBegin() {
   if (!P.name && !ACC) askWelcome();
   else if (!P.name) askName();
   else { checkNewWeek(); thuisVieren(); }
 }
-if (!checkPlayFragment() && !checkLinkFragment()) gaVerderAlsBegin();
-/* een apparaat dat onder een oudere versie koppelde en nog niets verdiende, staat zo toch in het profiel */
-if (ACC) meldApparaat();
-if (ACC) syncNow();
-friendPollSoon(1500);
-/* weer in beeld: meteen kijken; op de achtergrond stond de snelle blik naar uitnodigingen stil */
-document.addEventListener('visibilitychange', () => { if (!document.hidden) friendPollSoon(500); });
+if (WEGWIJZER) wegwijzer();
+else {
+  /* een profiel dat zijn level nooit bewaarde: het level van nu telt als gevierd */
+  if (P.lastLevel == null) { P.lastLevel = levelIdx(P.xp); saveP(); }
+  applyTheme();
+  herstelParen();
+  if (!VERHUIS) { samenWeerOp(); samenZonderSleutelWeg(); }
+  renderHome();
+  showScreen('home');
+  /* een oude kopie met een code laat alleen die code zien, ook na een herstart */
+  if (VERHUIS) { toonVerhuiscode(); verhuisKijk(); verhuisKijkSoon(); }
+  else if (!checkPlayFragment() && !checkLinkFragment()) gaVerderAlsBegin();
+  if (AANKOMST) aankomst();
+  /* een apparaat dat onder een oudere versie koppelde en nog niets verdiende, staat zo toch in het profiel */
+  if (ACC) meldApparaat();
+  if (ACC) syncNow();
+  friendPollSoon(1500);
+  /* weer in beeld: meteen kijken; op de achtergrond stond de snelle blik naar uitnodigingen stil */
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (VERHUIS) leesProfiel(); else friendPollSoon(500);
+  });
+}
 
 /* PWA: op GitHub Pages cachet de service worker de app voor offline gebruik.
    In omgevingen zonder sw.js faalt dit stil. */
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if (!WEGWIJZER && 'serviceWorker' in navigator && location.protocol === 'https:') {
   try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
 }
 </script>

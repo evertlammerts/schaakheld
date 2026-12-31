@@ -30,6 +30,7 @@ func main() {
 	maxPending := flag.Int("max-pending", defaultMaxPending, "max koppelingen met woordcodes tegelijk")
 	maxBuses := flag.Int("max-buses", defaultMaxBuses, "max uitnodigingen tegelijk")
 	maxPotjes := flag.Int("max-potjes", defaultMaxPotjes, "max staten van een paar")
+	maxVerhuis := flag.Int("max-verhuis", defaultMaxVerhuis, "max verhuisdozen tegelijk")
 	metricsAddr := flag.String("metrics-addr", "", "adres voor GET /metrics, als systemd geen socket metrics doorgeeft; leeg is geen metrics")
 	overdracht := flag.String("overdracht", "", "bestand waarin een stop de kamers, koppelingen, uitnodigingen en koppelcodes aan de volgende start doorgeeft; leeg is geen overdracht")
 	stopWacht := flag.Duration("stop-wacht", defaultStopWacht, "hoe lang een stop op lopende verzoeken wacht")
@@ -69,6 +70,7 @@ func main() {
 		maxPending:  *maxPending,
 		maxBuses:    *maxBuses,
 		maxPotjes:   *maxPotjes,
+		maxVerhuis:  *maxVerhuis,
 		overdracht:  *overdracht,
 		stopWacht:   *stopWacht,
 	})

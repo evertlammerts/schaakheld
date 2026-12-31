@@ -46,6 +46,7 @@ type metrics struct {
 	quota                    teller
 	druk                     teller
 	opslag                   teller
+	dozen                    teller
 	origin                   atomic.Int64
 	onbevestigdVerlopen      atomic.Int64
 	mu                       sync.Mutex
@@ -60,11 +61,12 @@ func newMetrics() *metrics {
 	return &metrics{
 		start: time.Now(),
 		rev:   rev, aangepast: aangepast, goversie: goversie,
-		vol:       nieuweTeller("accounts", "buses", "links", "potjes", "rooms", "websockets"),
+		vol:       nieuweTeller("accounts", "boxes", "buses", "links", "potjes", "rooms", "websockets"),
 		plaats:    nieuweTeller("accounts", "pending", "potjes", "rooms"),
-		quota:     nieuweTeller("accounts", "buses", "halves", "links", "potjes", "rooms", "websockets", "wissen"),
-		druk:      nieuweTeller("bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"),
+		quota:     nieuweTeller("accounts", "boxes", "buses", "halves", "links", "potjes", "rooms", "websockets", "wissen"),
+		druk:      nieuweTeller("box", "bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"),
 		opslag:    nieuweTeller("read", "write", "handover-read"),
+		dozen:     nieuweTeller("stored", "claimed", "expired", "too_big"),
 		verzoeken: map[[2]string]int64{},
 	}
 }
@@ -198,6 +200,7 @@ func (s *server) verzamel() []familie {
 	s.sweepRoomsLocked()
 	s.sweepBusesLocked()
 	s.sweepPotjesLocked()
+	s.veegDozenLocked()
 	entries := map[string]int64{
 		"accounts":   int64(s.accounts),
 		"links":      int64(len(s.links)),
@@ -206,6 +209,7 @@ func (s *server) verzamel() []familie {
 		"websockets": int64(s.wsActive.Load()),
 		"buses":      int64(len(s.buses)),
 		"potjes":     int64(len(s.potjes)),
+		"boxes":      int64(len(s.dozen)),
 	}
 	s.mu.Unlock()
 	caps := map[string]int64{
@@ -216,6 +220,7 @@ func (s *server) verzamel() []familie {
 		"websockets": int64(s.cfg.maxWs),
 		"buses":      int64(s.cfg.maxBuses),
 		"potjes":     int64(s.cfg.maxPotjes),
+		"boxes":      int64(s.cfg.maxVerhuis),
 	}
 	var ent, capa []monster
 	for tabel, n := range entries {
@@ -237,6 +242,7 @@ func (s *server) verzamel() []familie {
 	voeg("schaakheld_evictions_total", "Entries weggegooid om plaats te maken.", "counter", uitTeller(m.plaats, "table")...)
 	voeg("schaakheld_profiles_expired_unconfirmed_total", "Profielen die onbevestigd verliepen.", "counter",
 		monster{"", getal(m.onbevestigdVerlopen.Load())})
+	voeg("schaakheld_boxes_total", "Verhuisdozen die werden opgeslagen, geclaimd, verliepen of te groot waren.", "counter", uitTeller(m.dozen, "event")...)
 	voeg("schaakheld_busy_total", "Verzoeken die na het wachten op een plek 429 kregen.", "counter", uitTeller(m.druk, "queue")...)
 
 	var vz []monster

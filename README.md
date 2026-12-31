@@ -166,6 +166,15 @@ Op een iPad of telefoon: "Zet op beginscherm", dan opent hij als echte app
 met het schildpad-icoon. De service worker haalt online altijd de nieuwste
 versie op en valt offline terug op de cache.
 
+De site staat op een eigen adres, `https://schaakheld.app/` (de machine van
+`tools/hetzner/`), want op het oude adres, `https://evert.lammerts.online/schaakheld/`
+(GitHub Pages), kunnen andere pagina's de opslag lezen. Daar blijft de app
+werken, met op Thuis de kaart "SchaakHeld verhuist". Die maakt een
+verhuiscode: de app op schaakheld.app neemt daarmee alles van dit apparaat
+over, ook het account, door plakken op hetzelfde apparaat of scannen op een
+ander, en daarna wist de oude kopie zich. Elke link die de app deelt, wijst
+naar schaakheld.app.
+
 ## Bouwen en testen
 
 ```

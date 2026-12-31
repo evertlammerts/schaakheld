@@ -23,13 +23,16 @@ function maakApparaat(naam, opties) {
      bij een echte herstart; zonder dit schreef een oude Turbo-zet nog in de
      opslag van de nieuwe */
   const eigenTimer = function (fn, ms) { return setTimeout(function () { if (!leven.dood) fn(); }, ms); };
+  /* zoals een browser zegt elk verzoek en elke lijn naar de server van welke origin de pagina komt */
   const EigenSocket = function (url) {
     const s = netwerk.uit ? new GeenNetSocket(url) : new WebSocket(url);
+    s.__origin = loc.origin;
     leven.sockets.push(s);
     return s;
   };
   /* netwerk.haak(url, o, fetch) laat een test de verzoeken van alleen dit apparaat sturen */
   const eigenFetch = function (url, o) {
+    o = Object.assign({}, o, { headers: Object.assign({}, o && o.headers, { Origin: loc.origin }) });
     return netwerk.uit ? Promise.reject(new TypeError('Load failed')) : netwerk.haak ? netwerk.haak(url, o, fetch) : fetch(url, o);
   };
   /* een klok die scheef staat: dit apparaat leest de tijd van de wereld plus klokAf ms */
@@ -54,7 +57,8 @@ function maakApparaat(naam, opties) {
   }
   const maak = new Function(...namen, __APP_SRC + '\n;return function (code) { return eval(code); };');
   const ev = maak(...waarden);
-  const app = {
+  /* vul: het object van een instantie die herlaadt, zodat de test het kan blijven vasthouden */
+  const app = Object.assign(opties.vul || {}, {
     naam, doc, els: doc.__els, opslag, location: loc, ev, leven, netwerk, klokAf,
     get(expr) { return ev('(' + expr + ')'); },
     el(id) { return doc.getElementById(id); },
@@ -65,8 +69,18 @@ function maakApparaat(naam, opties) {
     open() { return !doc.getElementById('overlay').classList.contains('hidden'); },
     tik(id) { return tikEl(app, doc.__els[id], '#' + id); },
     fen() { return app.get('session && session.S ? toFEN(session.S) : null'); }
-  };
+  });
   ORAKEL.apps.push(app);
+  /* location.reload(): deze instantie sterft en een nieuwe start op dezelfde opslag; het object van de test wordt de
+     nieuwe instantie, zodat een test die het vasthoudt verder tikt op de app na het herladen */
+  loc.reload = function () {
+    if (leven.dood) return;
+    loc.herladen = (loc.herladen || 0) + 1;
+    stopApparaat(app);
+    setTimeout(function () {
+      maakApparaat(app.naam, { opslag: app.opslag, locatie: loc, netwerk: app.netwerk, herstart: true, klokAf: app.klokAf, vul: app });
+    }, 0);
+  };
   if (!opties.herstart) {
     ev('closeModal()');
     if (naam) ev('setPref("name", ' + JSON.stringify(naam) + ')');
@@ -431,6 +445,9 @@ async function orakelBlok(naam, blok, gebouwd) {
        toekomst, en dan wijkt geen kamer meer voor een nieuwe: na vierenzestig is de nep-server vol. */
     if (typeof __server !== 'undefined') for (const id in __server.wsrooms) if (!__kamerBezet(__server.wsrooms[id])) delete __server.wsrooms[id];
     if (typeof __server !== 'undefined') __server.relay = null;
+    if (typeof __server !== 'undefined') __server.origins = __ORIGINS.slice();
+    if (typeof __server !== 'undefined') __server.doosVenster = null;
+    if (typeof __klembord !== 'undefined') navigator.clipboard = __klembord();
     echteDatum();
     Math.random = __echteRandom;
   }

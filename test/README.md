@@ -59,6 +59,13 @@ geladen is.
 - `orakel-twee.js`: samen spelen in een kamer, vrienden worden, uitnodigen
   en koppelen, met de helpers `wordenVrienden`, `nodigUit` en `zegt` (wat
   een kind nu leest).
+- `orakel-verhuis.js`: verhuizen van het oude adres naar schaakheld.app.
+  `orakelVerhuisFlow` (in de flowsuite) legt de route van de doos op de
+  nep-server vast, toont de kaart, maakt de code en bevriest de oude kopie;
+  `orakelVerhuisTwee` (in de tweeapparatensuite) verhuist een apparaat naar
+  een app op een andere origin: de doos, de vraag met de naam, de wedloop om
+  de doos, het wissen van de oude kopie, een app met een eigen profiel, en
+  het grootste apparaat, waarvan de suite de doos meet en afdrukt.
 - `orakel-twee-6.js`: potjes met vrienden die dagen duren, zoals de
   kinderen het zien. Helpers: `tijd(ms)` en `tijdFijn(ms)` laten de wereld
   in stapjes van 2,5 s of 50 ms lopen, `schuifKlok(ms)` verzet de datum,
@@ -148,9 +155,14 @@ gedeeld.
 - `maakApparaat(naam, opties)`: een kind met een naam. Opties: `opslag`
   (vooraf gevuld: een bewaard potje, een document van nu), `beweging: true`
   (de app laat een stuk schuiven; standaard vraagt de shim minder beweging,
-  zodat een zet meteen staat) en `klokAf` (de klok van dit apparaat loopt
-  zoveel ms voor of achter). `app.netwerk.haak = (url, o, fetch) => ...`
-  stuurt de verzoeken van alleen dit apparaat.
+  zodat een zet meteen staat), `klokAf` (de klok van dit apparaat loopt
+  zoveel ms voor of achter) en `locatie` (de adresbalk, standaard met de
+  origin `https://test.local`; `maakLocatie(origin, pad)` maakt er een
+  op een andere origin, zoals `maakLocatie('https://schaakheld.app', '/')`).
+  Twee apparaten op twee origins zijn twee adressen in één browser: elk een
+  eigen opslag, en elk verzoek draagt de `Origin` van zijn adresbalk.
+  `app.netwerk.haak = (url, o, fetch) => ...` stuurt de verzoeken van
+  alleen dit apparaat.
 - `__server.relay = (bericht, van, stuur, naar) => ...` maakt de relay kwaad
   voor één test: elk bericht tussen twee stoeltjes gaat erdoor, en alleen
   wat `stuur(bericht)` krijgt, komt bij de ander (`naar`, of `null`
@@ -160,6 +172,8 @@ gedeeld.
   de opslag zet, zoals een apparaat ze bewaart: als tekst, met de versie.
 - `herlaad(app)`: de app gaat dicht (timers en sockets stoppen) en start
   opnieuw op dezelfde opslag, hetzelfde netwerk en dezelfde scheve klok.
+  Roept de app zelf `location.reload()` aan, dan gebeurt hetzelfde, en het
+  object `app` is daarna de nieuwe start; `location.herladen` telt hoe vaak.
 - `wacht(ms)`: de timers die binnen `ms` vallen lopen af, en de beloftes
   erna; standaard vijf seconden. De klok gaat niet verder dan de laatste
   timer die afliep: wie echt N seconden verder wil, zet eerst een timer op
@@ -233,10 +247,15 @@ dan leest een test dat deel via zijn id, niet via de kaart.
 De nep-server heeft de semantiek van `server/`: koppelcodes, profielen,
 kamers, paren, brievenbussen voor uitnodigingen, en de staten van een paar
 met hun versie (`POST /v1/potje`: schrijven met de gelezen versie, `409`
-met de staat van nu, dertig dagen, hoogstens 1024). De grenzen van de
+met de staat van nu, dertig dagen, hoogstens 1024), en de verhuisdozen
+(`/v1/verhuis/<id>`, `__server.dozen`: een keer schrijven, de claim met
+`DELETE`, een dag, hoogstens 4 MiB). De grenzen van de
 nep-server zijn de testwaarden van `newTestServer` in `server/server_test.go`
 (64 kamers, 512 uitnodigingen, 1024 staten van een paar), niet de
-standaarden van de server. `__server.klok` schuift de klok van de server
+standaarden van de server. Behalve bij de verhuisdozen: daar gelden de
+standaarden, 64 tegelijk (`MAX_VERHUIS`) en drie per dag
+(`__server.doosVenster`, voor het ene adres dat de nep-server kent), want de
+app zegt bij elke weigering iets eigens. Na elke test is het venster leeg. `__server.klok` schuift de klok van de server
 vooruit, `__herstartServer()` is een crash of
 een herstart van de machine: het gooit weg wat alleen in het geheugen staat,
 breekt elke open lijn en houdt de staten die op schijf staan.
@@ -245,6 +264,19 @@ overdracht in `server/overdracht.go`: elke open lijn van een kamer gaat dicht
 met 1012 en de reden `herstart`, en elke tabel blijft. `__potjesKwijt()`
 speelt een verloren map met staten na. Hou de nep-server gelijk met de
 Go-code.
+
+Zoals de server laat de nep-server alleen de origins van zijn lijst toe
+(`__server.origins`: het oude adres, schaakheld.app, de iOS-app en
+`https://test.local`): een verzoek met een andere `Origin` krijgt 403, en
+een lijn naar de relay gaat niet open. Een test die een ander adres nodig
+heeft, zet het erbij; na elke test staat de lijst terug.
+
+De nep-WebCrypto controleert ook wat AES-GCM verzegelde: een veranderde
+byte, een ander stuk erachter of een verkeerde sleutel laat het openen
+falen, en verzegelen kost zestien bytes, zoals echt. `navigator.clipboard`
+is een nep-klembord: `tekst` is wat erop staat, en met `lezen = false`
+weigert `readText` zoals een browser zonder toestemming. Na elke test is
+het leeg.
 
 De nep-server sluit een lijn zoals `server/room.go`: een onbekende kamer of
 een fout stoeltje met 1008 en de reden `onbekend`, een kapotte join met
@@ -275,7 +307,14 @@ geweigerde verzoekregel, dat een vloed
 verzoeken op `/v1/profile/` 429 geeft en geen regel in `error.log` zet, en
 dat dezelfde vloed op `/v1/room` de limiet nog wel logt. De vloed gaat
 tegelijk (`xargs -P`), zodat de 429's niet van de snelheid van de machine
-afhangen.
+afhangen. Onder de naam `schaakheld.app` (via `curl --resolve`) serveert
+nginx de gebouwde app uit de repo: elk bestand byte voor byte met zijn
+soort, `no-cache` op `/`, `/index.html` en `/sw.js`, ook daar
+`Strict-Transport-Security`, en elk ander pad een 404 dat de backend nooit
+ziet. Bouw dus eerst met `./build.sh`. Een verhuisdoos van precies 4 MiB
+komt door naar de backend en een byte meer is 413, terwijl de andere routes
+al 200 KB weigeren; het toegangslog schrijft het pad van een doos als
+`/v1/verhuis/-`, en geen log bevat het nummer van de doos.
 
 `nginx/oudelogs.sh` controleert `wis_oude_logs` uit
 `tools/hetzner/bestanden/oude-logs.sh` op een tijdelijke map: de geroteerde

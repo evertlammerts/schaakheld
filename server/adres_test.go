@@ -740,7 +740,7 @@ func TestPotjeTabelStandaard(t *testing.T) {
 
 func TestStandaardLimieten(t *testing.T) {
 	l := adresLimieten{}.metStandaard()
-	want := adresLimieten{Kamers: 120, Halven: 60, Bussen: 60, Potjes: 50, Koppelcodes: 30, Profielen: 20, Wissen: 20, Verbindingen: 32}
+	want := adresLimieten{Kamers: 120, Halven: 60, Bussen: 60, Potjes: 50, Koppelcodes: 30, Profielen: 20, Wissen: 20, Verhuis: 3, Verbindingen: 32}
 	if l != want {
 		t.Fatalf("standaardlimieten %+v, wil %+v", l, want)
 	}

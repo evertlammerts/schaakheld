@@ -540,6 +540,7 @@ async function alles() {
   await orakelTwee6();
   await orakelPaar();
   await orakelKamer();
+  await orakelVerhuisTwee();
   print('');
   print('orakel: ' + ORAKEL.nogNiet + ' nog niet gebouwd, ' + ORAKEL.gebouwd + ' gebouwd');
   print(fails === 0 ? 'ALL TWO-DEVICE TESTS PASSED' : (fails + ' TWO-DEVICE TESTS FAILED'));

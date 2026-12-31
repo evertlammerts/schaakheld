@@ -890,6 +890,30 @@ ok('modal zonder cancel: eigen knop sluit', modalOpen === false &&
   ok('compat: samenvoegen met een doc met een 0: de 0 blijft, de sommen zijn gelijk', samen.cnt.xp.d3 === 0 && viewFromDoc(samen).xp === 520);
   ok('een nieuw profiel: niets getoond, en het kent zijn level', (emptyDoc().loc.shownBadges || [1]).length === 0 && emptyDoc().loc.lastLevel === 0);
 })();
+/* verhuisd, de ids van de dozen die een nieuwe app na een verhuizing nam: een verzameling die alleen groeit, en die de vorige release niet kent */
+(function () {
+  var oud = { v: 2, epoch: 0, cnt: { xp: { d1: 50 } }, set: { badges: { schaakmat: true } }, lww: { name: { v: 'Oscar', t: 1 } },
+    max: { best: 0 }, loc: { streak: 0, lastLevel: 1 } };
+  var ipad = JSON.parse(JSON.stringify(oud)), telefoon = JSON.parse(JSON.stringify(oud));
+  ipad.set.verhuisd = { Zm9vYmFyZGVlbG51bDAwMQ: true };
+  telefoon.set.verhuisd = { QmFyYmF6ZGVlbG51bDAwMg: true };
+  var lees = function (d) { return normDoc(JSON.parse(JSON.stringify(d))); };
+  var ids = function (d) { return JSON.stringify(Object.keys(d.set.verhuisd || {}).sort()); };
+  var d = lees(oud);
+  ok('[8.12] compat: een doc van de vorige release leest, zonder verhuisd, met zijn XP, naam en trofee',
+    ids(d) === '[]' && viewFromDoc(d).xp === 50 && viewFromDoc(d).name === 'Oscar' && d.set.badges.schaakmat === true);
+  ok('[8.12] compat: verhuisd blijft na samenvoegen met een doc zonder het veld, in beide richtingen',
+    ids(mergeDoc(lees(ipad), lees(oud))) === '["Zm9vYmFyZGVlbG51bDAwMQ"]' && ids(mergeDoc(lees(oud), lees(ipad))) === '["Zm9vYmFyZGVlbG51bDAwMQ"]');
+  var a = mergeDoc(lees(ipad), lees(telefoon)), b = mergeDoc(lees(telefoon), lees(ipad));
+  ok('[8.12] verhuisd: twee dozen van dezelfde dag worden de vereniging, in beide richtingen',
+    ids(a) === '["QmFyYmF6ZGVlbG51bDAwMg","Zm9vYmFyZGVlbG51bDAwMQ"]' && ids(b) === ids(a) && viewFromDoc(a).xp === 50);
+  ok('[8.12] verhuisd gaat mee door bewaren en laden', ids(lees(a)) === ids(a));
+  var rommel = JSON.parse(JSON.stringify(oud));
+  rommel.set.verhuisd = { Zm9vYmFyZGVlbG51bDAwMQ: true, kort: true, QmFyYmF6ZGVlbG51bDAwMg: false, 'Zm9vYmFyZGVlbG51bDAw/w': true };
+  ok('[8.12] verhuisd houdt alleen ids van een doos die er staan', ids(lees(rommel)) === '["Zm9vYmFyZGVlbG51bDAwMQ"]');
+  rommel.set.verhuisd = 'Zm9vYmFyZGVlbG51bDAwMQ';
+  ok('[8.12] een verhuisd dat geen verzameling is, telt als leeg', ids(lees(rommel)) === '[]' && viewFromDoc(lees(rommel)).xp === 50);
+})();
 /* de velden van het startadvies: start (LWW), lastKind en lastSeen (per apparaat) en de teller c.drie */
 (function () {
   var nieuw = { v: 2, epoch: 0, cnt: { 'c.drie': { d1: 4, d2: 3 } }, set: { badges: {} },
@@ -2997,6 +3021,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
 
   await orakelZelftest();
   await orakelFlow();
+  await orakelVerhuisFlow(toRGBA);
   await orakelFlow5();
   await orakelFlow6();
   await orakelVersies();

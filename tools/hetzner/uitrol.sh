@@ -25,8 +25,12 @@ for a in "$@"; do
   esac
 done
 
-if [ $VUIL = 0 ] && [ -n "$(git -C "$ROOT" status --porcelain -- server tools/hetzner privacy.html)" ]; then
-  echo "server/, tools/hetzner/ of privacy.html heeft niet-gecommitte wijzigingen; commit ze of gebruik --vuil" >&2
+# de bestanden die schaakheld.app serveert, zoals build.sh ze in de repo zet
+WEB="index.html sw.js manifest.webmanifest icon-180.png icon-192.png icon-512.png icon-512-mask.png privacy.html"
+# $WEB is bedoeld als losse woorden.
+# shellcheck disable=SC2086
+if [ $VUIL = 0 ] && [ -n "$(git -C "$ROOT" status --porcelain -- server tools/hetzner $WEB)" ]; then
+  echo "server/, tools/hetzner/ of de bestanden van de app hebben niet-gecommitte wijzigingen; commit ze of gebruik --vuil" >&2
   exit 1
 fi
 
@@ -72,8 +76,10 @@ esac
 
 mkdir "$TMP/stuur"
 (cd "$BRON/server" && CGO_ENABLED=0 GOOS=linux GOARCH=$GOARCH go build -trimpath -o "$TMP/stuur/schaakheld-server" .)
-cp "$BRON/tools/hetzner/op-de-machine.sh" "$BRON/tools/hetzner/eerste-start.sh" "$BRON/privacy.html" "$TMP/stuur/"
+cp "$BRON/tools/hetzner/op-de-machine.sh" "$BRON/tools/hetzner/eerste-start.sh" "$TMP/stuur/"
 cp -R "$BRON/tools/hetzner/bestanden" "$TMP/stuur/"
+mkdir "$TMP/stuur/web"
+for f in $WEB; do cp "$BRON/$f" "$TMP/stuur/web/"; done
 
 MAP=$(ssh_ 'mktemp -d /tmp/schaak-uitrol.XXXXXX')
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$TMP/stuur" -c . | ssh_ "tar -x -C $MAP"
@@ -94,16 +100,20 @@ HIERNAMEN=$(ssh_ "$SUDO cat /etc/schaakheld/namen-hier")
 for naam in $HIERNAMEN; do
   case $naam in
     schaakheld.app)
-      for pad in / /privacy.html; do
+      for paar in /:index.html /privacy.html:privacy.html /sw.js:sw.js; do
+        pad=${paar%%:*} bestand=${paar#*:}
         soort=$(curl -fsS --resolve "$naam:443:$HOST" -o "$TMP/pagina" -w '%{content_type}' "https://$naam$pad") || { echo "https://$naam$pad antwoordt niet" >&2; exit 1; }
-        [ "$soort" = "text/html; charset=utf-8" ] || { echo "https://$naam$pad is $soort, geen html in utf-8" >&2; exit 1; }
-        cmp -s "$TMP/pagina" "$BRON/privacy.html" || { echo "https://$naam$pad is niet de privacy.html van $REVISIE" >&2; exit 1; }
+        case $bestand in
+          *.html) [ "$soort" = "text/html; charset=utf-8" ] || { echo "https://$naam$pad is $soort, geen html in utf-8" >&2; exit 1; } ;;
+          *) [ "$soort" = "application/javascript; charset=utf-8" ] || { echo "https://$naam$pad is $soort, geen JavaScript in utf-8" >&2; exit 1; } ;;
+        esac
+        cmp -s "$TMP/pagina" "$BRON/$bestand" || { echo "https://$naam$pad is niet de $bestand van $REVISIE" >&2; exit 1; }
       done
       for pad in /healthz /v1/room /metrics; do
         code=$(curl -sS --resolve "$naam:443:$HOST" -o /dev/null -w '%{http_code}' "https://$naam$pad")
         [ "$code" = 404 ] || { echo "https://$naam$pad geeft $code, geen 404" >&2; exit 1; }
       done
-      echo "https://$naam/: de privacypagina van deze commit, en de API is er niet" ;;
+      echo "https://$naam/: de app en de privacypagina van deze commit, en de API is er niet" ;;
     *)
       [ "$(curl -fsS --resolve "$naam:443:$HOST" "https://$naam/healthz")" = ok ] || { echo "https://$naam/healthz antwoordt niet ok" >&2; exit 1; }
       echo "https://$naam/healthz: ok" ;;

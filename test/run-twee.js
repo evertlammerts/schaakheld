@@ -20,4 +20,5 @@ load('test/orakel-twee.js');
 load('test/orakel-twee-6.js');
 load('test/orakel-paar.js');
 load('test/orakel-kamer.js');
+load('test/orakel-verhuis.js');
 load('test/twee-apparaten.js');

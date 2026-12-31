@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -13,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 /* ---------- testgereedschap ---------- */
@@ -60,7 +64,7 @@ func newTestServer(t *testing.T, mut func(*config)) (*server, *fakeClock) {
 		maxPotjes:   maxPotjes,
 		// de tests die een tabel vullen komen van een adres; de tests van de
 		// quota zetten kleine grenzen
-		perAdres: adresLimieten{Kamers: 1 << 20, Halven: 1 << 20, Bussen: 1 << 20, Potjes: 1 << 20, Koppelcodes: 1 << 20, Profielen: 1 << 20, Wissen: 1 << 20, Verbindingen: 1 << 20},
+		perAdres: adresLimieten{Kamers: 1 << 20, Halven: 1 << 20, Bussen: 1 << 20, Potjes: 1 << 20, Koppelcodes: 1 << 20, Profielen: 1 << 20, Wissen: 1 << 20, Verhuis: 1 << 20, Verbindingen: 1 << 20},
 		now:      clk.now,
 		// op macOS kost een fsync zo'n 8 ms en de grenstests schrijven duizenden
 		// bestanden; de schijftests zetten hem weer aan met fsync nil
@@ -740,12 +744,42 @@ func TestCORS(t *testing.T) {
 	}
 }
 
+// [8.9] zonder -origin laat de server het oude adres, het eigen adres schaakheld.app en de iOS-app toe, voor een
+// verzoek en voor de relay
+func TestStandaardOriginsKennenBeideAdressen(t *testing.T) {
+	origins, err := leesOrigins(standaardOrigins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := newTestServer(t, func(c *config) { c.origins = origins })
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for _, o := range []string{"https://schaakheld.app", "https://evert.lammerts.online", "schaakheld://app"} {
+		req := httptest.NewRequest("OPTIONS", "/v1/profile/abcdefgh12345678", nil)
+		req.Header.Set("Origin", o)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		if w.Code != 204 || w.Header().Get("Access-Control-Allow-Origin") != o {
+			t.Errorf("preflight van %s: status %d, ACAO %q", o, w.Code, w.Header().Get("Access-Control-Allow-Origin"))
+		}
+		c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+"/v1/room/ws",
+			&websocket.DialOptions{HTTPHeader: http.Header{"Origin": {o}}})
+		if err != nil {
+			t.Errorf("origin %s: de relay ging niet open: %v", o, err)
+			continue
+		}
+		c.CloseNow()
+	}
+}
+
 func TestOriginLijst(t *testing.T) {
 	goed := []struct {
 		in  string
 		uit []string
 	}{
-		{standaardOrigins, []string{"https://evert.lammerts.online", "schaakheld://app"}},
+		{standaardOrigins, []string{"https://schaakheld.app", "https://evert.lammerts.online", "schaakheld://app"}},
 		{"https://evert.lammerts.online", []string{"https://evert.lammerts.online"}},
 		{"http://127.0.0.1:8719", []string{"http://127.0.0.1:8719"}},
 		{" https://a.example ,  schaakheld://app ", []string{"https://a.example", "schaakheld://app"}},

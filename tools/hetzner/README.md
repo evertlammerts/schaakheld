@@ -50,9 +50,11 @@ en de vingerafdruk uit de webconsole van Hetzner:
   30, daarboven 429), hoogstens 128 verbindingen of verzoeken tegelijk per
   adres (ook 429), `X-Real-IP` met dat adres naar de server (die telt er
   nieuwe kamers, halve speelcodes, uitnodigingen, potjes met een vriend,
-  koppelcodes, profielen en open relayverbindingen per adres mee, alleen in
+  koppelcodes, profielen, verhuisdozen en open relayverbindingen per adres mee, alleen in
   het geheugen; een IPv6-adres telt als zijn /64), en de relay met een uur de
-  tijd per verbinding. Elke proxy voor de server moet `X-Real-IP` zetten, anders
+  tijd per verbinding. Een verzoek mag hoogstens 128k meesturen, behalve
+  onder `/v1/verhuis/`: een verhuisdoos draagt alles van een apparaat en mag
+  4 MiB zijn, de grens van de server. Elke proxy voor de server moet `X-Real-IP` zetten, anders
   delen al zijn clients een grens. De kit
   zet ook `/etc/nginx/nginx.conf`, dat van Debian met 8192 verbindingen per
   worker: een kamerverbinding kost nginx er twee. Omdat de kit configbestanden
@@ -61,9 +63,15 @@ en de vingerafdruk uit de webconsole van Hetzner:
   over.
 - `/metrics` (de server) en `/node-metrics` (node_exporter) alleen met
   `Authorization: Bearer <token>`; zonder token is het een gewone 404.
-- Onder `schaakheld.app` alleen de privacypagina: `/` en `/privacy.html`
-  geven de `privacy.html` van de uitgerolde commit, elk ander pad een 404,
-  dus de API is onder die naam niet te bereiken. De naam komt in hetzelfde
+- Onder `schaakheld.app` de app zelf, het eigen adres waar apparaten naartoe
+  verhuizen: `/` (de `index.html`), `sw.js`, `manifest.webmanifest` en de
+  iconen, zoals `build.sh` ze in de uitgerolde commit zette, en
+  `/privacy.html`. De pagina en `sw.js` hebben `Cache-Control: no-cache`, zodat
+  een uitrol de volgende keer dat de app opent aankomt. Elk ander pad is een
+  404, dus de API is onder die naam niet te bereiken. Een wijziging aan de app
+  komt hier alleen met `uitrol.sh`; op het oude adres,
+  `https://evert.lammerts.online/schaakheld/`, komt ze met de push naar `main`
+  (GitHub Pages). De naam komt in hetzelfde
   certificaat zodra hij een keer bij de namen van `uitrol.sh` stond. Het
   A-record staat bij Cloudflare op "DNS only": met de proxy aan zag ook
   Cloudflare elke bezoeker, en dat zegt de privacypagina niet.
@@ -75,7 +83,9 @@ en de vingerafdruk uit de webconsole van Hetzner:
   `ifempty` in plaats van `notifempty`. Een log dat leeg blijft, roteert zo
   toch elke dag, anders veroudert het bestand ervoor niet; `error.log` bevat
   ook adressen en verzoeken.
-- Geen log bevat een profielnummer naast een adres. Het toegangslog van nginx
+- Geen log bevat een profielnummer of het nummer van een verhuisdoos naast
+  een adres. Het toegangslog van nginx schrijft elk pad onder `/v1/verhuis/` als
+  `/v1/verhuis/-`, en `error.log` schrijft daar alleen `crit`. Het toegangslog van nginx
   schrijft elk pad onder `/v1/profile/` (het genormaliseerde pad, dus ook
   `//v1/profile/x` en `/v1/%70rofile/x`) als `/v1/profile/-`, gevolgd door de
   rest van het pad alleen als die een segment van kleine letters is (zoals
@@ -162,8 +172,10 @@ en de vingerafdruk uit de webconsole van Hetzner:
 
     tools/hetzner/uitrol.sh [--vuil] [NAAM...]
 
-Weigert met niet-gecommitte wijzigingen in `server/`, `tools/hetzner/` of
-`privacy.html`.
+Weigert met niet-gecommitte wijzigingen in `server/`, `tools/hetzner/` of de
+bestanden van de app (`index.html`, `sw.js`, `manifest.webmanifest`, de
+iconen en `privacy.html`). Bouw de app dus eerst met `./build.sh` en commit
+wat het schreef.
 Zonder `--vuil` bouwt het uit een verse kloon van HEAD, dus alleen wat
 gecommit is gaat mee en de build meldt `modified="false"`; met `--vuil` bouwt
 het de werkmap. Het draait `go vet` en de Go-tests, bouwt voor de architectuur
@@ -181,9 +193,9 @@ actief zijn. Tot slot controleert de Mac dat de metrics
 de zojuist gebouwde commit melden en dat elke bewaarde naam die naar de machine
 wijst op `https://NAAM/healthz` `ok` zegt, met een gecontroleerd certificaat en
 vastgepind op het adres van de machine. Voor `schaakheld.app` controleert hij
-in plaats daarvan dat `/` en `/privacy.html` byte voor byte de `privacy.html`
-van de commit zijn, als html in utf-8, en dat `/healthz`, `/v1/room` en
-`/metrics` er 404 zijn.
+in plaats daarvan dat `/`, `/privacy.html` en `/sw.js` byte voor byte de
+`index.html`, de `privacy.html` en de `sw.js` van de commit zijn, als html of
+JavaScript in utf-8, en dat `/healthz`, `/v1/room` en `/metrics` er 404 zijn.
 
 Breek een uitrol niet af. Gebeurt het toch (Ctrl-C), dan loopt het werk op de
 machine door en zet het bij een nieuwe binary die niet start de vorige terug,
@@ -237,7 +249,11 @@ unit zet er geen, dus deze standaarden gelden:
 - `-max-pending 1024`: koppelingen met een woordcode tegelijk;
 - `-max-buses 4096`: uitnodigingen tegelijk;
 - `-max-potjes 4096`: staten van een paar;
+- `-max-verhuis 64`: verhuisdozen tegelijk, op schijf, elk hoogstens een dag;
 - `-max-links 8192`: openstaande koppelcodes.
+
+Een adres mag op een dag drie verhuisdozen zetten; die grens staat in de
+code, net als de andere grenzen per adres.
 
 Een andere waarde zet je in `ExecStart` van `bestanden/schaakheld.service`, en
 dan rol je uit. De metrics melden de grenzen die gelden als
@@ -250,8 +266,17 @@ misschien ook om meer `worker_connections` in `bestanden/nginx.conf`.
 
     node tools/hetzner/rook.mjs https://NAAM [--onveilig] [--met-profiel]
 
-Controleert healthz, de CORS-origins, een koppelcode, een kamer met twee
-websockets (ook na 70 seconden stilte) en dat `/metrics` zonder token 404 is.
+Controleert healthz, de CORS-origins (ook `https://schaakheld.app`), dat
+`https://schaakheld.app/` de app serveert en `/privacy.html` de privacypagina,
+met `no-cache` op de pagina en `sw.js`, een verhuisdoos van 1,5 MiB (zetten,
+teruglezen, twee claims tegelijk waarvan er een wint, en daarna weg), een
+koppelcode, een kamer met twee websockets (ook na 70 seconden stilte) en dat
+`/metrics` zonder token 404 is. De controle van `https://schaakheld.app` gaat
+naar de machine van `NAAM`, op poort 443 met die naam in SNI en `Host`, zoals
+`uitrol.sh` met `curl --resolve`: waar de naam in de DNS naar wijst, doet er
+niet toe. De verhuisdoos telt een dag mee bij de drie per dag van het adres
+waarvandaan de rooktest draait, dus een rooktest van thuis laat thuis die dag
+twee verhuiscodes over.
 `--onveilig` accepteert een zelfondertekend certificaat. `--met-profiel` zet
 ook een profiel en leest het terug; dat neemt voorgoed een van de 2048
 accountplekken, dus gebruik het zuinig.

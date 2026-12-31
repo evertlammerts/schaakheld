@@ -213,9 +213,13 @@ zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644
 install -d /etc/letsencrypt/renewal-hooks/deploy
 zet "$B/certbot-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/schaak-nginx 0755
 install -d -m 0755 /var/www/schaakheld-app
-# nginx serveert de pagina van schijf en install haalt het doel eerst weg.
-zet "$HIER/privacy.html" /var/www/schaakheld-app/privacy.html.nieuw 0644
-mv -f /var/www/schaakheld-app/privacy.html.nieuw /var/www/schaakheld-app/privacy.html
+# nginx serveert de app van schijf en install haalt het doel eerst weg. De
+# service worker komt als laatste: zijn installatie haalt de pagina op, en die
+# moet dan al de nieuwe zijn.
+for f in icon-180.png icon-192.png icon-512.png icon-512-mask.png manifest.webmanifest privacy.html index.html sw.js; do
+  zet "$HIER/web/$f" "/var/www/schaakheld-app/$f.nieuw" 0644
+  mv -f "/var/www/schaakheld-app/$f.nieuw" "/var/www/schaakheld-app/$f"
+done
 # De privacypagina belooft dat nginx een verzoek hooguit vijftien dagen bewaart;
 # daarom roteert ook een leeg log, anders veroudert het bestand ervoor niet.
 if ! cmp -s "$B/logrotate-nginx" /etc/logrotate.d/nginx; then

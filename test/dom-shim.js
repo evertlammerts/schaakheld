@@ -369,13 +369,27 @@ function maakDocument(vast) {
 function maakOpslag() {
   return {
     _m: {},
+    get length() { return Object.keys(this._m).length; },
+    key(i) { const k = Object.keys(this._m); return i >= 0 && i < k.length ? k[i] : null; },
     getItem(k) { return k in this._m ? this._m[k] : null; },
     setItem(k, v) { this._m[k] = String(v); },
     removeItem(k) { delete this._m[k]; }
   };
 }
-function maakLocatie() {
+/* Zonder origin de pagina van de testwereld; met een origin (https://schaakheld.app) een pagina op dat adres, zodat
+   apps op twee adressen naast elkaar draaien. reload() telt alleen; maakApparaat maakt er een echte herstart van. */
+function maakLocatie(origin, pad) {
   const loc = { protocol: 'file:', origin: 'https://test.local', pathname: '/schaakheld/', search: '', hash: '' };
+  if (origin) {
+    const m = /^([a-z][a-z0-9+.-]*:)\/\/(.*)$/.exec(origin);
+    loc.protocol = m[1];
+    loc.host = m[2];
+    loc.hostname = m[2].replace(/:\d+$/, '');
+    loc.origin = origin;
+    loc.pathname = pad || '/';
+  }
+  loc.herladen = 0;
+  loc.reload = function () { loc.herladen++; };
   loc.__history = { replaceState() { loc.hash = ''; } };
   return loc;
 }
@@ -383,6 +397,14 @@ var document = maakDocument();
 var __els = document.__els;
 var window = globalThis;
 var navigator = {};
+/* het klembord van het apparaat: gedeeld door de apps in de wereld, zoals twee apps op één iPad. lezen: false is een
+   browser die de app het klembord niet laat lezen. Aan het eind van elke test is het leeg en te lezen. */
+function __klembord() {
+  return { tekst: '', lezen: true,
+    writeText(t) { this.tekst = String(t); return Promise.resolve(); },
+    readText() { return this.lezen ? Promise.resolve(this.tekst) : Promise.reject(new Error('NotAllowedError')); } };
+}
+navigator.clipboard = __klembord();
 var localStorage = maakOpslag();
 
 /* TextEncoder/TextDecoder: jsc heeft ze niet; utf-8 via de escape-truc */
@@ -417,6 +439,13 @@ function __bytesUit(h, n) {
     out[i] = h & 255;
   }
   return out;
+}
+function __nepBewaking(k, tekst) {
+  const b = new Uint8Array(k.length + 1 + tekst.length);
+  b.set(__ksBytes(k));
+  b[k.length] = 124;
+  b.set(tekst, k.length + 1);
+  return __nepDigest(b).slice(0, 8);
 }
 function __nepDigest(bytes) {
   bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -496,21 +525,27 @@ var crypto = {
         return a.length === b.length && a.every(function (v, i) { return v === b[i]; });
       });
     },
+    /* zoals AES-GCM 16 bytes meer dan de tekst: acht voor de sleutel en acht die de tekst bewaken, zodat een veranderde,
+       ontbrekende of verwisselde byte het openen laat falen */
     encrypt(params, key, data) {
       data = data instanceof Uint8Array ? data : new Uint8Array(data);
-      const ks = __ksBytes(key.k), tag = __keyTag(key.k), out = new Uint8Array(data.length + 8);
+      const ks = __ksBytes(key.k), tag = __keyTag(key.k), out = new Uint8Array(data.length + 16);
       for (let i = 0; i < 8; i++) out[i] = (tag >> ((i % 4) * 8)) & 255;
       for (let i = 0; i < data.length; i++) out[i + 8] = data[i] ^ ks[i % ks.length] ^ 170;
+      out.set(__nepBewaking(key.k, data), data.length + 8);
       return Promise.resolve(out.buffer);
     },
     decrypt(params, key, data) {
       data = data instanceof Uint8Array ? data : new Uint8Array(data);
       const ks = __ksBytes(key.k), tag = __keyTag(key.k);
+      if (data.length < 16) return Promise.reject(new Error('te kort'));
       for (let i = 0; i < 8; i++) {
         if (data[i] !== ((tag >> ((i % 4) * 8)) & 255)) return Promise.reject(new Error('verkeerde sleutel'));
       }
-      const out = new Uint8Array(data.length - 8);
+      const out = new Uint8Array(data.length - 16);
       for (let i = 0; i < out.length; i++) out[i] = data[i + 8] ^ ks[i % ks.length] ^ 170;
+      const bewaking = __nepBewaking(key.k, out);
+      for (let i = 0; i < 8; i++) if (data[out.length + 8 + i] !== bewaking[i]) return Promise.reject(new Error('veranderd'));
       return Promise.resolve(out.buffer);
     }
   }
@@ -519,7 +554,13 @@ var crypto = {
 /* Nep-fetch met dezelfde semantiek als de Go-server (koppelcodes eenmalig,
    profielblobs met bearer secret, kamers en wederzijdse paren), zodat de
    flows end-to-end testbaar zijn. */
-var __server = { links: {}, profiles: {}, wsrooms: {}, pending: {}, buses: {}, potjes: {}, klok: 0, teller: 0 };
+var __server = { links: {}, profiles: {}, wsrooms: {}, pending: {}, buses: {}, potjes: {}, dozen: {}, doosVenster: null, klok: 0, teller: 0 };
+/* zoals -origin in server.go: de standaardOrigins en het adres van de testwereld. Een verzoek of een lijn met een andere
+   Origin krijgt 403 en geen handler; zonder Origin (de app in de globale scope van de flowsuite) gaat alles door. Een
+   test die meer toestaat, zet het in __server.origins; aan het eind van elke test staat de lijst weer zo. */
+var __ORIGINS = ['https://evert.lammerts.online', 'https://schaakheld.app', 'schaakheld://app', 'https://test.local'];
+__server.origins = __ORIGINS.slice();
+function __originMag(o) { return !o || __server.origins.indexOf(o) >= 0; }
 /* grenzen en TTL uit bus.go, room.go en server.go. De nep-server meet tijd op
    de klok van de wereld, zoals de Go-server op die van zijn eigen machine: de
    datum van de test als die vastgezet is (die loopt met de virtuele klok mee en
@@ -532,6 +573,9 @@ var LINK_TTL = 10 * 60000, MAX_LINKS = 8192;
 var PROFIEL_TTL = 365 * 24 * 3600000, ONBEVESTIGD_TTL = 24 * 3600000, MAX_PROFIELEN = 65536;
 /* standaardWissenPerDag in adres.go: de nep-server kent maar een adres */
 var WIS_FOUT_MAX = 20;
+/* verhuis.go en adres.go: een doos leeft een dag, hoogstens 4 MiB, 64 tegelijk, en een adres zet er 3 per venster van een
+   dag; de nep-server kent maar een adres, en elke regel begint met een leeg venster (orakelBlok) */
+var VERHUIS_TTL = 24 * 3600000, MAX_VERHUIS = 64, MAX_VERHUIS_BLOB = 4 << 20, VERHUIS_PER_DAG = 3;
 var KAMER_STILTE = 12 * 3600000, KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000, MAX_WS_BYTES = 4 << 10;
 function __busNu() { return (typeof __datumBasis !== 'undefined' && __datumBasis !== null ? Date.now() : __klok) + __server.klok; }
 function __veegBussen() {
@@ -539,6 +583,9 @@ function __veegBussen() {
 }
 function __veegPotjes() {
   for (var id in __server.potjes) if (__server.potjes[id].tot <= __busNu()) delete __server.potjes[id];
+}
+function __veegDozen() {
+  for (var id in __server.dozen) if (__server.dozen[id].tot <= __busNu()) delete __server.dozen[id];
 }
 function __hexVan(bytes) {
   var hex = '';
@@ -657,6 +704,7 @@ var fetch = function (url, opts) {
       json: () => Promise.resolve(data),
       arrayBuffer: () => Promise.resolve(data instanceof Uint8Array ? data.buffer.slice(0) : new ArrayBuffer(0))
     });
+    if (!__originMag(hdrs.Origin)) { res(403); return; }
     /* zoals readJSON: een json-body die niet parseert (ook tekst na het
        object) is 400; POST /v1/room leest geen body */
     let body = opts.body;
@@ -802,6 +850,29 @@ var fetch = function (url, opts) {
       } else {
         (!prof || prof.secret !== secret) ? res(404) : res(200, prof.blob);
       }
+    } else if (path.indexOf('/v1/verhuis/') === 0) {
+      /* zoals verhuis.go: elke route vraagt de sleutel, en een verkeerde ziet eruit als geen doos; een doos wordt een keer
+         geschreven, en van wie hem wissen krijgt alleen de eerste 200. Bij het zetten komt eerst de grootte (413), dan de
+         quota van het adres (429), dan een doos die er al is (409), dan een volle tabel (503). */
+      const id = path.slice('/v1/verhuis/'.length);
+      if (['GET', 'PUT', 'DELETE'].indexOf(m) < 0) return res(405);
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(id) || secret.length < 16 || secret.length > 128) return res(404);
+      __veegDozen();
+      const d = __server.dozen[id], nu = __busNu();
+      if (m === 'PUT') {
+        const n = body == null ? 0 : body.byteLength != null ? body.byteLength : body.length;
+        if (n > MAX_VERHUIS_BLOB) return res(413);
+        if (!n) return res(400);
+        const v = __server.doosVenster;
+        if (v && nu - v.begin < VERHUIS_TTL && v.n >= VERHUIS_PER_DAG) return res(429);
+        if (d) return res(409);
+        if (Object.keys(__server.dozen).length >= MAX_VERHUIS) return res(503);
+        __server.dozen[id] = { secret, blob: new Uint8Array(body), tot: nu + VERHUIS_TTL };
+        if (!v || nu - v.begin >= VERHUIS_TTL) __server.doosVenster = { begin: nu, n: 1 }; else v.n++;
+        res(204);
+      } else if (!d || d.secret !== secret) res(404);
+      else if (m === 'DELETE') { delete __server.dozen[id]; res(200); }
+      else res(200, d.blob);
     } else res(404);
   });
 };
@@ -845,8 +916,17 @@ function WebSocket(url) {
      ging */
   this._rm = null;
   this.onopen = null; this.onmessage = null; this.onclose = null;
+  /* __origin zet de harnas meteen na het maken; de server weigert een vreemde origin met 403, en de browser meldt dat als
+     een fout en 1006 zonder reden */
+  this.__origin = '';
   setTimeout(() => {
     if (self.readyState !== 0) return;
+    if (!__originMag(self.__origin)) {
+      self.readyState = 3;
+      if (self.onerror) self.onerror({});
+      if (self.onclose) self.onclose({ code: 1006, reason: '', wasClean: false });
+      return;
+    }
     self.readyState = 1;
     if (self.onopen) self.onopen({});
   }, 0);

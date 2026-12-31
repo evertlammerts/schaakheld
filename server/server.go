@@ -67,6 +67,7 @@ const (
 	defaultMaxPending  = 1024
 	defaultMaxBuses    = 8192
 	defaultMaxPotjes   = 16384
+	defaultMaxVerhuis  = 64
 	defaultStopWacht   = 10 * time.Second
 	defaultCheckSlots  = 64
 )
@@ -101,8 +102,9 @@ var (
 	originRe = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[a-z0-9.-]+(:[0-9]+)?$`)
 )
 
-// schaakheld://app is de iOS-app: die toont de pagina onder dat adres.
-const standaardOrigins = "https://evert.lammerts.online,schaakheld://app"
+// schaakheld.app is het eigen adres van de app, evert.lammerts.online het oude, waar apparaten die nog niet verhuisd
+// zijn blijven spelen; schaakheld://app is de iOS-app: die toont de pagina onder dat adres.
+const standaardOrigins = "https://schaakheld.app,https://evert.lammerts.online,schaakheld://app"
 
 // CORS en de relay vergelijken de Origin-header precies met de lijst, en een
 // browser stuurt schema en host in kleine letters; daarom staan ze zo in de
@@ -132,6 +134,7 @@ type config struct {
 	maxPending  int                  // max helften en matches van woordcodes tegelijk
 	maxBuses    int                  // max uitnodigingen tegelijk
 	maxPotjes   int                  // max staten van een paar
+	maxVerhuis  int                  // max verhuisdozen tegelijk
 	checkSlots  int                  // gelijktijdige bus-checks
 	perAdres    adresLimieten        // nieuwe entries en verbindingen per client-adres
 	overdracht  string               // pad van het overdrachtsbestand; leeg is geen overdracht
@@ -163,6 +166,7 @@ type server struct {
 	pending     map[string]*pendingPair
 	buses       map[string]busEntry
 	potjes      map[string]potjeEntry
+	dozen       map[string]doosEntry // de verhuisdozen; de bytes staan alleen op schijf
 
 	// losse semaforen (elk cfg.redeemSlots breed) voor de
 	// onge-authenticeerde schrijfpaden, zodat een vloed op het ene pad
@@ -175,6 +179,7 @@ type server struct {
 	busC    chan struct{}
 	checkC  chan struct{}
 	potjeC  chan struct{}
+	doosC   chan struct{}
 
 	adressen *adressen
 
@@ -222,6 +227,9 @@ func newServer(cfg config) (*server, error) {
 	if cfg.maxPotjes <= 0 {
 		cfg.maxPotjes = defaultMaxPotjes
 	}
+	if cfg.maxVerhuis <= 0 {
+		cfg.maxVerhuis = defaultMaxVerhuis
+	}
 	if cfg.checkSlots <= 0 {
 		cfg.checkSlots = defaultCheckSlots
 	}
@@ -243,6 +251,7 @@ func newServer(cfg config) (*server, error) {
 		pending:  map[string]*pendingPair{},
 		buses:    map[string]busEntry{},
 		potjes:   map[string]potjeEntry{},
+		dozen:    map[string]doosEntry{},
 		wsConns:  map[*websocket.Conn]struct{}{},
 		adressen: nieuweAdressen(cfg.perAdres),
 		redeemC:  make(chan struct{}, cfg.redeemSlots),
@@ -253,6 +262,7 @@ func newServer(cfg config) (*server, error) {
 		busC:     make(chan struct{}, cfg.redeemSlots),
 		checkC:   make(chan struct{}, cfg.checkSlots),
 		potjeC:   make(chan struct{}, cfg.redeemSlots),
+		doosC:    make(chan struct{}, cfg.redeemSlots),
 	}
 	entries, err := os.ReadDir(cfg.dataDir)
 	if err != nil {
@@ -266,6 +276,9 @@ func newServer(cfg config) (*server, error) {
 	}
 	s.veegProfielenLocked()
 	if err := s.laadPotjes(); err != nil {
+		return nil, err
+	}
+	if err := s.laadDozen(); err != nil {
 		return nil, err
 	}
 	s.leesOverdracht()
@@ -282,6 +295,9 @@ func newServer(cfg config) (*server, error) {
 	mux.HandleFunc("POST /v1/bus", s.handleBusPost)
 	mux.HandleFunc("POST /v1/bus/check", s.handleBusCheck)
 	mux.HandleFunc("POST /v1/potje", s.handlePotjePost)
+	mux.HandleFunc("PUT /v1/verhuis/{id}", s.handleDoosPut)
+	mux.HandleFunc("GET /v1/verhuis/{id}", s.handleDoosGet)
+	mux.HandleFunc("DELETE /v1/verhuis/{id}", s.handleDoosDelete)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "ok\n")
 	})
@@ -369,6 +385,8 @@ func (s *server) wachtrijNaam(c chan struct{}) string {
 		return "buscheck"
 	case s.potjeC:
 		return "potje"
+	case s.doosC:
+		return "box"
 	}
 	return ""
 }
@@ -556,6 +574,7 @@ func (s *server) veegProfielenLocked() {
 		n++
 	}
 	s.accounts = n
+	s.veegDozenLocked()
 	sort.SliceStable(kandidaten, func(i, j int) bool { return kandidaten[i].updated < kandidaten[j].updated })
 	s.kandidaten = kandidaten
 }

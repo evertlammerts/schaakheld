@@ -396,6 +396,15 @@
     font-family: var(--font); font-size: 14px; font-weight: bold; color: var(--ink);
   }
   .verder-ook .vo-pijl { font-size: 18px; }
+  .verhuis-kaart {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; width: 100%; min-height: 44px;
+    margin: 0 0 14px; padding: 10px 16px; cursor: pointer; text-align: left; font-family: var(--font); color: var(--ink);
+    background: var(--sun-soft); border: 2px solid var(--sun); border-radius: 16px;
+  }
+  .verhuis-kaart.hidden { display: none; }
+  .verhuis-kaart .vh-titel { font-size: 16px; font-weight: bold; }
+  .verhuis-kaart .vh-zin { grid-column: 1; font-size: 14px; color: var(--ink-soft); }
+  .verhuis-kaart .vo-pijl { grid-column: 2; grid-row: 1 / span 2; font-size: 18px; }
   .verder-bewaard { margin: 6px 16px 0; font-size: 13px; color: var(--ink); }
   /* het blad Wat nog bezig is: per ding wat het is, de titel en waar het staat */
   .lopend-lijst { margin-top: 4px; text-align: left; }
@@ -893,8 +902,14 @@
   /* vaste hoogtes: wat onder het veld staat springt niet als er een woord bijkomt */
   .w-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; height: 44px; margin: 0 0 8px; overflow: hidden; }
   .w-chips.vier { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 44px; align-content: flex-start; height: 94px; }
-  #linkQR { width: 170px; max-width: 50vw; margin: 8px auto; }
-  @media (max-height: 659px) { #linkQR { width: 120px; } }
+  #linkQR, #verhuisQR { width: 170px; max-width: 50vw; margin: 8px auto; }
+  @media (max-height: 659px) { #linkQR, #verhuisQR { width: 120px; } }
+  .verhuis-stappen { text-align: left; margin: 8px 0; padding-left: 22px; }
+  .verhuis-stappen li { margin: 6px 0; }
+  #verhuisFout:empty { display: none; }
+  #verhuisAdres, #plakInp { display: block; width: 100%; margin-top: 8px; }
+  #linkPlak { display: block; margin: 0 auto 14px; }
+  a.btn { display: block; text-align: center; text-decoration: none; color: var(--ink); }
   .w-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px;
     border: 1.5px solid rgba(23, 69, 111, .25); background: var(--surface); font: inherit; font-weight: 700; color: var(--text); }
   .w-chip b { color: var(--text-quiet); pointer-events: none; }
@@ -1028,6 +1043,8 @@
     <!-- Tab 1: Spelen — alleen kiezen wat je gaat doen -->
     <div id="view-spelen" class="home-view">
       <div class="groet"><span class="groet-turtle">🐢</span><span id="groet">Hoi! 👋</span></div>
+      <button id="verhuisKaart" class="verhuis-kaart hidden"><span class="vh-titel">🏠 SchaakHeld verhuist</span>
+        <span class="vh-zin">Naar een eigen adres. Alles gaat mee!</span><span class="vo-pijl">›</span></button>
       <div id="verder" class="verder hidden"></div>
       <button id="weekStrip" class="weekstrip" title="Jouw week"></button>
       <div class="mode-grid games">

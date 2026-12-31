@@ -15,8 +15,9 @@ Tussen haakjes de grens die Apple stelt.
   geen aankopen.
 - Kindercategorie: nee.
 - Privacybeleid: https://schaakheld.app/privacy.html
-- Ondersteuning: https://schaakheld.app/ (App Store Connect verandert dit
-  adres alleen met een nieuwe versie).
+- Ondersteuning: https://schaakheld.app/privacy.html, de pagina met het
+  contactadres; op https://schaakheld.app/ staat nu de app zelf (App Store
+  Connect verandert dit adres alleen met een nieuwe versie).
 - Versleuteling: de app gebruikt alleen wat iOS zelf meebrengt
   (`ITSAppUsesNonExemptEncryption` is NO in `ios/Info.plist`).
 
@@ -94,7 +95,7 @@ connect two players, and its own copy of the child's progress that iOS backups
 include and that the app restores if iOS clears the web storage.
 
 Playing together and linking a second device use our server. To try playing
-together without a second iPhone: open https://evert.lammerts.online/schaakheld/
+together without a second iPhone: open https://schaakheld.app/
 in a browser on a computer, choose "Met een vriend" and then "Laat mijn code
 zien". In the app, choose "Met een vriend", then "Ik scan de code", and scan
 the code on the screen. "Ik typ woorden" works the same way without a camera.

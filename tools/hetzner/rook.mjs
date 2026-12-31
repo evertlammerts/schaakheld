@@ -3,7 +3,8 @@
 // [--onveilig] [--met-profiel]. Stopt bij de eerste fout met wat er verwacht
 // werd en wat er kwam. Laat niets blijvends achter, behalve met --met-profiel:
 // dat zet een profiel onder een nieuw willekeurig id en neemt voorgoed een van
-// de 2048 plekken.
+// de 2048 plekken. De verhuisdoos die hij zet en claimt, telt een dag mee bij
+// de drie dozen per dag van het adres waarvandaan hij draait.
 //
 // Met --herstart [SECONDEN] (standaard 60) controleert het alleen een herstart:
 // een kamer met beide stoeltjes verbonden, en gezondheidsverzoeken tot elk
@@ -11,6 +12,7 @@
 // 1012 een snelle reeks. De herstart zelf doe je terwijl het loopt.
 import http from 'node:http';
 import https from 'node:https';
+import { lookup } from 'node:dns/promises';
 import { randomBytes } from 'node:crypto';
 
 const args = process.argv.slice(2);
@@ -42,6 +44,29 @@ const post = (pad, body) =>
     body: JSON.stringify(body),
   });
 
+// het eigen adres van de app, met de privacypagina; nginx serveert het op dezelfde machine
+const APP = 'https://schaakheld.app';
+const APP_NAAM = new URL(APP).hostname;
+
+// Een verzoek aan schaakheld.app op de machine die NAAM is, zoals uitrol.sh met
+// curl --resolve: waar de naam in de DNS naar wijst, doet er niet toe.
+async function opMachine(pad) {
+  const host = new URL(basis).hostname.replace(/^\[|\]$/g, '');
+  const machine = await lookup(host).catch((e) => faal(`het adres van ${host}`, 'een adres', e.code || e.message));
+  return new Promise((klaar) => {
+    const verzoek = https.get(
+      { host: machine.address, port: 443, path: pad, servername: APP_NAAM, agent: false, headers: { Host: APP_NAAM, 'User-Agent': 'schaakheld-rook' } },
+      (r) => {
+        const delen = [];
+        r.on('data', (d) => delen.push(d));
+        r.on('end', () => klaar({ status: r.statusCode, kop: (n) => r.headers[n] ?? null, tekst: Buffer.concat(delen).toString('utf8') }));
+        r.on('error', (e) => faal(`GET ${APP}${pad} op ${machine.address}`, 'een antwoord', e.code || e.message));
+      },
+    );
+    verzoek.on('error', (e) => faal(`GET ${APP}${pad} op ${machine.address}`, 'een antwoord', e.code || e.message));
+    verzoek.setTimeout(30000, () => verzoek.destroy(new Error('geen antwoord in 30 s')));
+  });
+}
 const welkom = (b) => b.includes('"welkom"');
 const wsUrl = basis.replace(/^http/, 'ws') + '/v1/room/ws';
 function verbind(kamer, stoel) {
@@ -236,6 +261,7 @@ const gezond = await fetch(basis + '/healthz');
 eis('GET /healthz', 'ok', (await gezond.text()).trim());
 
 for (const [origin, verwacht] of [
+  [APP, APP],
   ['https://evert.lammerts.online', 'https://evert.lammerts.online'],
   ['schaakheld://app', 'schaakheld://app'],
   ['https://example.org', null],
@@ -246,6 +272,29 @@ for (const [origin, verwacht] of [
   });
   eis(`preflight voor ${origin}`, String(verwacht), String(r.headers.get('access-control-allow-origin')));
 }
+
+for (const [pad, soort, merk, bewaar] of [
+  ['/', 'text/html; charset=utf-8', '<link rel="manifest" href="manifest.webmanifest">', 'no-cache'],
+  ['/sw.js', 'application/javascript; charset=utf-8', "const ASSETS = ['./', './index.html'", 'no-cache'],
+  ['/privacy.html', 'text/html; charset=utf-8', '<title>SchaakHeld: privacy en hulp</title>', null],
+]) {
+  const r = await opMachine(pad);
+  eis(`GET ${APP}${pad}`, `200 ${soort}`, `${r.status} ${r.kop('content-type')}`);
+  eis(`${APP}${pad} is wat het moet zijn`, true, r.tekst.includes(merk));
+  eis(`Cache-Control van ${APP}${pad}`, String(bewaar), String(r.kop('cache-control')));
+}
+
+// Een doos boven de 128k die nginx elders toelaat, zodat ook de grens van de route op de machine meetelt.
+const doos = `${basis}/v1/verhuis/${randomBytes(16).toString('base64url')}`;
+const doosKop = { Authorization: `Bearer ${randomBytes(32).toString('base64url')}` };
+const inhoud = randomBytes(1536 * 1024);
+eis('een verhuisdoos van 1,5 MiB zetten', '204', String((await fetch(doos, { method: 'PUT', headers: doosKop, body: inhoud })).status));
+const doosTerug = await fetch(doos, { headers: doosKop });
+eis('de doos teruglezen', '200', String(doosTerug.status));
+eis('de doos heeft dezelfde inhoud', true, Buffer.from(await doosTerug.arrayBuffer()).equals(inhoud));
+const claims = await Promise.all([1, 2].map(() => fetch(doos, { method: 'DELETE', headers: doosKop }).then((r) => r.status)));
+eis('van twee claims tegelijk wint er een', '200,404', claims.sort().join(','));
+eis('na de claim is de doos weg', '404', String((await fetch(doos, { headers: doosKop })).status));
 
 const code = 'rook-' + hex(6);
 const payload = 'rook-' + hex(8);

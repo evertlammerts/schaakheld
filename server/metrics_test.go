@@ -142,11 +142,11 @@ func wachtOp(t *testing.T, s *server, sleutel string, waarde float64) meting {
 }
 
 var (
-	meetTabellen = []string{"accounts", "buses", "links", "pending", "potjes", "rooms", "websockets"}
-	meetVol      = []string{"accounts", "buses", "links", "potjes", "rooms", "websockets"}
-	meetQuota    = []string{"accounts", "buses", "halves", "links", "potjes", "rooms", "websockets", "wissen"}
+	meetTabellen = []string{"accounts", "boxes", "buses", "links", "pending", "potjes", "rooms", "websockets"}
+	meetVol      = []string{"accounts", "boxes", "buses", "links", "potjes", "rooms", "websockets"}
+	meetQuota    = []string{"accounts", "boxes", "buses", "halves", "links", "potjes", "rooms", "websockets", "wissen"}
 	meetWeg      = []string{"accounts", "pending", "potjes", "rooms"}
-	meetWachtrij = []string{"bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"}
+	meetWachtrij = []string{"box", "bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"}
 )
 
 func stilleLog(t *testing.T) {
@@ -237,13 +237,13 @@ func TestMetricsVerseServer(t *testing.T) {
 	s, _ := newTestServer(t, func(c *config) { c.maxAccounts = 5; c.maxLinks = 7 })
 	m := scrape(t, s)
 	caps := map[string]float64{"accounts": 5, "links": 7, "rooms": maxRooms, "pending": maxPending,
-		"websockets": maxWsConns, "buses": maxBuses, "potjes": maxPotjes}
+		"websockets": maxWsConns, "buses": maxBuses, "potjes": maxPotjes, "boxes": defaultMaxVerhuis}
 	for _, tb := range meetTabellen {
 		m.wil(t, meetSleutel("schaakheld_entries", "table", tb), 0)
 		m.wil(t, meetSleutel("schaakheld_capacity", "table", tb), caps[tb])
 	}
-	if n := len(m.familie("schaakheld_entries")); n != 7 {
-		t.Errorf("entries heeft %d labelsets, wil 7", n)
+	if n := len(m.familie("schaakheld_entries")); n != len(meetTabellen) {
+		t.Errorf("entries heeft %d labelsets, wil %d", n, len(meetTabellen))
 	}
 	if n := len(m.familie("schaakheld_full_total")); n != len(meetVol) {
 		t.Errorf("full heeft %d labelsets, wil %d", n, len(meetVol))
@@ -263,8 +263,8 @@ func TestMetricsVerseServer(t *testing.T) {
 	for _, tb := range meetWeg {
 		m.wil(t, meetSleutel("schaakheld_evictions_total", "table", tb), 0)
 	}
-	if n := len(m.familie("schaakheld_busy_total")); n != 8 {
-		t.Errorf("busy heeft %d labelsets, wil 8", n)
+	if n := len(m.familie("schaakheld_busy_total")); n != len(meetWachtrij) {
+		t.Errorf("busy heeft %d labelsets, wil %d", n, len(meetWachtrij))
 	}
 	for _, q := range meetWachtrij {
 		m.wil(t, meetSleutel("schaakheld_busy_total", "queue", q), 0)
@@ -325,6 +325,7 @@ func TestMetricsEenVanElk(t *testing.T) {
 	if c := schrijfPotje(s, pb, pbus, "x"); c != 204 {
 		t.Fatalf("potje: %d", c)
 	}
+	zetDoosOp(t, s, doosID, []byte("doos"))
 	c := verbind(t, ctx, ts, room, seat)
 
 	m := scrape(t, s)
@@ -888,6 +889,7 @@ func TestMetricsFamiliesPreciesEnGetypeerd(t *testing.T) {
 		"schaakheld_full_total": "counter", "schaakheld_evictions_total": "counter", "schaakheld_busy_total": "counter",
 		"schaakheld_quota_refused_total": "counter", "schaakheld_requests_total": "counter", "schaakheld_origin_refused_total": "counter",
 		"schaakheld_storage_errors_total": "counter", "schaakheld_profiles_expired_unconfirmed_total": "counter",
+		"schaakheld_boxes_total": "counter",
 	}
 	if len(m.typen) != len(soorten) {
 		t.Errorf("%d families, wil er %d: %v", len(m.typen), len(soorten), m.volgorde)

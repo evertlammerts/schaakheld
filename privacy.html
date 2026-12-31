@@ -42,6 +42,7 @@
   <li><b>Een kamer om samen te spelen</b>: de server geeft de zetten en de gekozen naam door aan het andere apparaat en bewaart ze niet. Een kamer verdwijnt als er twaalf uur niets meer gebeurt, en uiterlijk twee dagen na het begin.</li>
   <li><b>Een uitnodiging van een vriend</b>: versleuteld, tien minuten, alleen in het geheugen.</li>
   <li><b>Een potje met een vriend dat dagen duurt</b>: versleuteld, tot dertig dagen nadat een van jullie apparaten het voor het laatst bijwerkte.</li>
+  <li><b>Een verhuisdoos</b>, als SchaakHeld van het oude adres naar schaakheld.app verhuist: alles wat op het apparaat stond, versleuteld met de verhuiscode, die de server niet ziet. Hij gaat weg zodra de nieuwe SchaakHeld hem ophaalt, en anders na een dag.</li>
 </ul>
 <p>Zoals elke webserver noteert hij bij elk verzoek het IP-adres, de tijd, welk adres gevraagd werd, het antwoord, de pagina waar het verzoek vandaan kwam en wat voor apparaat het vroeg. Dat blijft hooguit vijftien dagen staan, alleen om misbruik te herkennen en tegen te houden. Wie de server steeds weer probeert te misbruiken, wordt geblokkeerd; dat adres gaat dan, met de tijd en de soort misbruik, ook naar CrowdSec, een dienst die zulke adressen deelt zodat andere servers ze ook kunnen blokkeren. Hetzner maakt elke dag een reservekopie van de server en bewaart er zeven, dus in een reservekopie kan alles hooguit een week langer staan.</p>
 
@@ -74,6 +75,7 @@
   <li><b>A room to play together</b>: the server passes the moves and the chosen name to the other device and does not store them. A room disappears after twelve hours without anything happening, and two days after it started at most.</li>
   <li><b>An invitation from a friend</b>: encrypted, ten minutes, in memory only.</li>
   <li><b>A game with a friend that lasts days</b>: encrypted, until thirty days after one of your devices last updated it.</li>
+  <li><b>A moving box</b>, when SchaakHeld moves from the old address to schaakheld.app: everything that was on the device, encrypted with the moving code, which the server does not see. It is removed as soon as the new SchaakHeld picks it up, and otherwise after a day.</li>
 </ul>
 <p>Like every web server, it notes for each request the IP address, the time, the address asked for, the answer, the page the request came from and what kind of device asked. That is kept fifteen days at most, only to recognise and stop abuse. Whoever keeps trying to abuse the server is blocked; that address, with the time and the kind of abuse, then also goes to CrowdSec, a service that shares such addresses so other servers can block them too. Hetzner makes a daily backup of the server and keeps seven, so a backup can hold anything up to a week longer.</p>
 

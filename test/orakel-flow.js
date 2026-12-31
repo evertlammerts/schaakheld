@@ -8753,7 +8753,7 @@ async function orakelFlow() {
     check('een nieuwe code, weer 10 minuten', /Werkt nog 10 minuten/.test(a.scherm()) && a.scherm() !== oud);
   });
 
-  await regel('[4.15] een gedeelde link gaat op een andere telefoon open: de koppel-QR en de speel-QR dragen het adres van de pagina als dat een webadres is, en anders dat van de website', async function (check) {
+  await regel('[4.15] [8.10] een gedeelde link gaat op een andere telefoon open: de koppel-QR en de speel-QR dragen het adres van de website, schaakheld.app, waar de pagina ook staat', async function (check) {
     const opAdres = function (protocol, host, pad) {
       const loc = maakLocatie();
       loc.protocol = protocol;
@@ -8765,11 +8765,15 @@ async function orakelFlow() {
     };
     const vanSchijf = opAdres('file:', '', '/Downloads/schaakheld/index.html');
     vanSchijf.origin = 'null';
+    /* een ontwikkelserver laat zijn eigen origin toe; een bestand komt hier alleen om zijn link */
+    __server.origins.push('http://127.0.0.1:8711', 'null');
     const gevallen = [
-      ['de website', opAdres('https:', 'test.local', '/schaakheld/'), 'https://test.local/schaakheld/'],
-      ['een ontwikkelserver', opAdres('http:', '127.0.0.1:8711', '/'), 'http://127.0.0.1:8711/'],
-      ['de iOS-app', opAdres('schaakheld:', 'app', '/'), 'https://evert.lammerts.online/schaakheld/'],
-      ['een bestand op de computer', vanSchijf, 'https://evert.lammerts.online/schaakheld/'],
+      ['het oude adres', opAdres('https:', 'evert.lammerts.online', '/schaakheld/'), 'https://schaakheld.app/'],
+      ['schaakheld.app', opAdres('https:', 'schaakheld.app', '/'), 'https://schaakheld.app/'],
+      ['een andere website', opAdres('https:', 'test.local', '/schaakheld/'), 'https://schaakheld.app/'],
+      ['een ontwikkelserver', opAdres('http:', '127.0.0.1:8711', '/'), 'https://schaakheld.app/'],
+      ['de iOS-app', opAdres('schaakheld:', 'app', '/'), 'https://schaakheld.app/'],
+      ['een bestand op de computer', vanSchijf, 'https://schaakheld.app/'],
     ];
     for (const [wie, loc, adres] of gevallen) {
       const a = nieuwKind({ locatie: loc });
