@@ -23,17 +23,23 @@ Tussen haakjes de grens die Apple stelt.
 
 ## Privacyvragen
 
-Gegevens worden niet verzameld ("Data Not Collected"). De app vraagt niets
-over het kind behalve een naam, en die blijft op het apparaat of gaat
-versleuteld naar de server, met een sleutel die alleen de gekoppelde apparaten
-hebben. In een kamer gaan zetten en de naam via de server naar het andere
-kind, zonder dat de server ze bewaart. De server bewaart de sleutel van het
+Verzameld wordt alleen "User ID" (Gebruikers-ID), voor de werking van de app
+(App Functionality), niet gekoppeld aan de identiteit van de gebruiker en niet
+voor tracking. Dat is het willekeurige nummer waaronder een gekoppeld profiel
+versleuteld op de server staat. Evert zet dit in App Store Connect; tot en met
+1.0 (2) stond daar "Data Not Collected".
+
+Verder vraagt de app niets over het kind behalve een naam, en die blijft op het
+apparaat of gaat versleuteld naar de server, met een sleutel die alleen de
+gekoppelde apparaten hebben. In een kamer gaan de zetten en de naam versleuteld
+naar het andere kind, met een sleutel die alleen de twee apparaten hebben; de
+server geeft ze door en bewaart ze niet. De server bewaart de sleutel van het
 profiel nooit en krijgt hem niet te zien; alleen een profiel uit een oudere
-versie van de website stuurt hem nog een keer mee om over te stappen. Zoals
-elke webserver houdt nginx hooguit vijftien dagen IP-adressen bij, alleen
-tegen misbruik en aan geen profiel gekoppeld; wie misbruik blijft proberen,
-gaat ook naar CrowdSec. Wat de server bewaart en hoe lang, staat in het
-privacybeleid.
+versie van de website stuurt hem nog mee om over te stappen, hoogstens drie
+keer per apparaat. Zoals elke webserver houdt nginx hooguit vijftien dagen
+IP-adressen bij, alleen tegen misbruik en aan geen profiel gekoppeld; wie
+misbruik blijft proberen, gaat ook naar CrowdSec. Wat de server bewaart en hoe
+lang, staat in het privacybeleid.
 
 ## Promotietekst (170)
 
@@ -105,5 +111,5 @@ each other only the name they choose, and only after scanning or typing each
 other's code. Linking devices creates no account: the progress is stored
 encrypted under a random number, with a key only the linked devices have.
 "Alles wissen" in the settings removes the name, progress, games and link from
-the device, and the server removes a linked profile a year after it was last
-used.
+the device, and can also delete the linked profile from the server at once;
+otherwise the server removes it a year after it was last used.
