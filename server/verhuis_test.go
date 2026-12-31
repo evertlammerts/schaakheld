@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -145,7 +146,7 @@ func TestDoosLeeftEenDag(t *testing.T) {
 		t.Fatalf("een seconde voor het einde: status %d, wil 200", c)
 	}
 	klok.advance(time.Second)
-	for _, methode := range []string{"GET", "DELETE"} {
+	for _, methode := range []string{"DELETE", "GET"} {
 		if w := do(t, s, methode, doosPad(doosID), doosSleutel, nil); w.Code != 404 {
 			t.Errorf("%s na een dag: status %d, wil 404", methode, w.Code)
 		}
@@ -225,12 +226,15 @@ func TestDoosOverleeftEenHerstart(t *testing.T) {
 	}
 }
 
-// Een adres zet hoogstens drie nieuwe dozen per dag, met 429 daarboven; een
-// ander adres heeft zijn eigen drie, en een dag later mag het weer.
+// Een adres zet hoogstens tien nieuwe dozen per dag, met 429 daarboven; een
+// ander adres heeft zijn eigen tien, en een dag later mag het weer.
 func TestDoosQuotaPerAdres(t *testing.T) {
 	s, klok := newTestServer(t, func(c *config) { c.perAdres.Verhuis = 0 })
-	ids := []string{"ZG9vc251bW1lcjAwMDAwMQ", "ZG9vc251bW1lcjAwMDAwMg", "ZG9vc251bW1lcjAwMDAwMw", "ZG9vc251bW1lcjAwMDAwNA"}
-	for i, id := range ids[:3] {
+	var ids []string
+	for i := 0; i < 11; i++ {
+		ids = append(ids, fmt.Sprintf("ZG9vc251bW1lcjAwMDAw%02d", i))
+	}
+	for i, id := range ids[:10] {
 		if w := doVan(s, "PUT", doosPad(id), "203.0.113.7", doosSleutel, []byte("doos")); w.Code != 204 {
 			t.Fatalf("doos %d: status %d, wil 204", i+1, w.Code)
 		}
@@ -241,13 +245,13 @@ func TestDoosQuotaPerAdres(t *testing.T) {
 			}
 		}
 	}
-	if w := doVan(s, "PUT", doosPad(ids[3]), "203.0.113.7", doosSleutel, []byte("doos")); w.Code != 429 {
-		t.Errorf("een vierde doos van hetzelfde adres: status %d, wil 429", w.Code)
+	if w := doVan(s, "PUT", doosPad(ids[10]), "203.0.113.7", doosSleutel, []byte("doos")); w.Code != 429 {
+		t.Errorf("een elfde doos van hetzelfde adres: status %d, wil 429", w.Code)
 	}
-	if c, _ := leesDoosTerug(t, s, ids[3]); c != 404 {
+	if c, _ := leesDoosTerug(t, s, ids[10]); c != 404 {
 		t.Errorf("de geweigerde doos staat er toch: status %d", c)
 	}
-	if w := doVan(s, "PUT", doosPad(ids[3]), "198.51.100.9", doosSleutel, []byte("doos")); w.Code != 204 {
+	if w := doVan(s, "PUT", doosPad(ids[10]), "198.51.100.9", doosSleutel, []byte("doos")); w.Code != 204 {
 		t.Errorf("een doos van een ander adres: status %d, wil 204", w.Code)
 	}
 	m := scrape(t, s)
@@ -332,8 +336,8 @@ func TestDoosGrenzenZijnInstellingen(t *testing.T) {
 	}
 	m := scrape(t, s)
 	m.wil(t, meetSleutel("schaakheld_capacity", "table", "boxes"), 64)
-	if s.cfg.perAdres.Verhuis != 3 {
-		t.Errorf("standaard %d dozen per adres per dag, wil 3", s.cfg.perAdres.Verhuis)
+	if s.cfg.perAdres.Verhuis != 10 {
+		t.Errorf("standaard %d dozen per adres per dag, wil 10", s.cfg.perAdres.Verhuis)
 	}
 	s2, _ := newTestServer(t, func(c *config) { c.maxVerhuis = 5 })
 	scrape(t, s2).wil(t, meetSleutel("schaakheld_capacity", "table", "boxes"), 5)
@@ -442,4 +446,60 @@ func TestDoosKijktNaHetLezenOpnieuw(t *testing.T) {
 		}
 		scrape(t, s).wil(t, meetSleutel("schaakheld_boxes_total", "event", "stored"), 1)
 	}
+}
+
+// De nepsleutel van de vergelijking zonder doos is zelf een sleutel die een
+// verzoek kan sturen: met hem is een id zonder doos ook niet te claimen.
+func TestDoosNepsleutelClaimtNiets(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	for _, methode := range []string{"DELETE", "GET"} {
+		if w := do(t, s, methode, doosPad(doosID), "schaakheld-dummy", nil); w.Code != 404 {
+			t.Errorf("%s van een id zonder doos met de nepsleutel: status %d, wil 404", methode, w.Code)
+		}
+	}
+	scrape(t, s).wil(t, meetSleutel("schaakheld_boxes_total", "event", "claimed"), 0)
+}
+
+// Een doos die een server zette voordat de klok terugsprong, leeft na een
+// herstart nog hoogstens een dag.
+func TestDoosNaEenKlokDieTerugsprong(t *testing.T) {
+	dir := t.TempDir()
+	s1, klok := newTestServer(t, func(c *config) { c.dataDir = dir })
+	zetDoosOp(t, s1, doosID, []byte("doos"))
+	nu := klok.now().Add(-10 * 24 * time.Hour)
+	s2, err := newServer(config{dataDir: dir, origins: s1.cfg.origins, redeemSlots: 8, maxVerhuis: 2,
+		perAdres: s1.cfg.perAdres, now: func() time.Time { return nu }, fsync: func(*os.File) error { return nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := leesDoosTerug(t, s2, doosID); c != 200 {
+		t.Fatalf("na de herstart: status %d, wil 200", c)
+	}
+	nu = nu.Add(verhuisTTL)
+	if c, _ := leesDoosTerug(t, s2, doosID); c != 404 {
+		t.Errorf("een dag na de herstart: status %d, wil 404", c)
+	}
+}
+
+// Twee PUTs die hun body nog lezen, houden hun plekken vast; de claim heeft
+// een eigen rij en wacht er niet op.
+func TestDoosClaimWachtNietOpTragePUTs(t *testing.T) {
+	s, _ := newTestServer(t, func(c *config) { c.redeemSlots = 2; c.queueWait = 50 * time.Millisecond })
+	zetDoosOp(t, s, doosAnder, []byte("de doos die het kind claimt"))
+	var lezers []*wachtLezer
+	klaar := make(chan int, 2)
+	for _, id := range []string{"VHJhYWdUcmFhZ1RyYWFnMQ", "VHJhYWdUcmFhZ1RyYWFnMg"} {
+		l := &wachtLezer{r: bytes.NewReader([]byte("x")), begonnen: make(chan struct{}), los: make(chan struct{})}
+		lezers = append(lezers, l)
+		go func(id string) { klaar <- zetMetLezer(s, id, "198.51.100.9", l).Code }(id)
+		<-l.begonnen
+	}
+	if w := do(t, s, "DELETE", doosPad(doosAnder), doosSleutel, nil); w.Code != 200 {
+		t.Errorf("de claim terwijl twee trage PUTs lezen: status %d, wil 200", w.Code)
+	}
+	for _, l := range lezers {
+		close(l.los)
+	}
+	<-klaar
+	<-klaar
 }

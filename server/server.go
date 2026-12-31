@@ -180,6 +180,7 @@ type server struct {
 	checkC  chan struct{}
 	potjeC  chan struct{}
 	doosC   chan struct{}
+	claimC  chan struct{}
 
 	adressen *adressen
 
@@ -263,6 +264,7 @@ func newServer(cfg config) (*server, error) {
 		checkC:   make(chan struct{}, cfg.checkSlots),
 		potjeC:   make(chan struct{}, cfg.redeemSlots),
 		doosC:    make(chan struct{}, cfg.redeemSlots),
+		claimC:   make(chan struct{}, cfg.redeemSlots),
 	}
 	entries, err := os.ReadDir(cfg.dataDir)
 	if err != nil {
@@ -387,6 +389,8 @@ func (s *server) wachtrijNaam(c chan struct{}) string {
 		return "potje"
 	case s.doosC:
 		return "box"
+	case s.claimC:
+		return "claim"
 	}
 	return ""
 }

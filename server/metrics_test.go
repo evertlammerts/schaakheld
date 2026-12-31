@@ -146,7 +146,7 @@ var (
 	meetVol      = []string{"accounts", "boxes", "buses", "links", "potjes", "rooms", "websockets"}
 	meetQuota    = []string{"accounts", "boxes", "buses", "halves", "links", "potjes", "rooms", "websockets", "wissen"}
 	meetWeg      = []string{"accounts", "pending", "potjes", "rooms"}
-	meetWachtrij = []string{"box", "bus", "buscheck", "link", "pair", "potje", "put", "redeem", "room"}
+	meetWachtrij = []string{"box", "bus", "buscheck", "claim", "link", "pair", "potje", "put", "redeem", "room"}
 )
 
 func stilleLog(t *testing.T) {
@@ -569,6 +569,8 @@ func TestMetricsDruk(t *testing.T) {
 		{"potje", s.potjeC, func() int {
 			return do(t, s, "POST", "/v1/potje", "", jsonBody(t, map[string]string{"bus": pbus, "bewijs": pb, "blob": "x", "als": ""})).Code
 		}},
+		{"box", s.doosC, func() int { return do(t, s, "PUT", doosPad(doosID), doosSleutel, []byte("doos")).Code }},
+		{"claim", s.claimC, func() int { return do(t, s, "DELETE", doosPad(doosID), doosSleutel, nil).Code }},
 	}
 	telling := map[string]float64{}
 	for _, w := range wachtrijen {

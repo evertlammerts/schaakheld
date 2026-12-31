@@ -256,7 +256,7 @@ unit zet er geen, dus deze standaarden gelden:
 - `-max-verhuis 64`: verhuisdozen tegelijk, op schijf, elk hoogstens een dag;
 - `-max-links 8192`: openstaande koppelcodes.
 
-Een adres mag op een dag drie verhuisdozen zetten; die grens staat in de
+Een adres mag op een dag tien verhuisdozen zetten; die grens staat in de
 code, net als de andere grenzen per adres.
 
 Een andere waarde zet je in `ExecStart` van `bestanden/schaakheld.service`, en
@@ -278,9 +278,9 @@ koppelcode, een kamer met twee websockets (ook na 70 seconden stilte) en dat
 `/metrics` zonder token 404 is. De controle van `https://schaakheld.app` gaat
 naar de machine van `NAAM`, op poort 443 met die naam in SNI en `Host`, zoals
 `uitrol.sh` met `curl --resolve`: waar de naam in de DNS naar wijst, doet er
-niet toe. De verhuisdoos telt een dag mee bij de drie per dag van het adres
+niet toe. De verhuisdoos telt een dag mee bij de tien per dag van het adres
 waarvandaan de rooktest draait, dus een rooktest van thuis laat thuis die dag
-twee verhuiscodes over.
+negen verhuiscodes over.
 `--onveilig` accepteert een zelfondertekend certificaat. `--met-profiel` zet
 ook een profiel en leest het terug; dat neemt voorgoed een van de 2048
 accountplekken, dus gebruik het zuinig.

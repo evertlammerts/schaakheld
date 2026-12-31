@@ -63,9 +63,13 @@ geladen is.
   `orakelVerhuisFlow` (in de flowsuite) legt de route van de doos op de
   nep-server vast, toont de kaart, maakt de code en bevriest de oude kopie;
   `orakelVerhuisTwee` (in de tweeapparatensuite) verhuist een apparaat naar
-  een app op een andere origin: de doos, de vraag met de naam, de wedloop om
-  de doos, het wissen van de oude kopie, een app met een eigen profiel, en
-  het grootste apparaat, waarvan de suite de doos meet en afdrukt.
+  een app op een andere origin: de doos, een doos van een vreemde, de vraag
+  met de naam, de vraag in een Safari-tab, de wedloop om de doos, een doos
+  die er niet meer is, het wissen van de oude kopie (ook van een kopie die na
+  Terug weer speelt, met `schaakheld-verdwenen`), een bevroren kopie met
+  vrienden en een kamer, de rij van een paar voor de import, een app met een
+  eigen profiel, en het grootste apparaat, waarvan de suite de doos meet en
+  afdrukt.
 - `orakel-twee-6.js`: potjes met vrienden die dagen duren, zoals de
   kinderen het zien. Helpers: `tijd(ms)` en `tijdFijn(ms)` laten de wereld
   in stapjes van 2,5 s of 50 ms lopen, `schuifKlok(ms)` verzet de datum,
@@ -253,9 +257,10 @@ met de staat van nu, dertig dagen, hoogstens 1024), en de verhuisdozen
 nep-server zijn de testwaarden van `newTestServer` in `server/server_test.go`
 (64 kamers, 512 uitnodigingen, 1024 staten van een paar), niet de
 standaarden van de server. Behalve bij de verhuisdozen: daar gelden de
-standaarden, 64 tegelijk (`MAX_VERHUIS`) en drie per dag
-(`__server.doosVenster`, voor het ene adres dat de nep-server kent), want de
-app zegt bij elke weigering iets eigens. Na elke test is het venster leeg. `__server.klok` schuift de klok van de server
+standaarden, 64 tegelijk (`MAX_VERHUIS`) en tien per dag
+(`__server.doosVenster`, voor het ene adres dat de nep-server kent), en de
+nep-server weigert in de volgorde van de Go-server: eerst wat geen body
+nodig heeft (429, 409, 503), dan 413 en 400. Na elke test is het venster leeg. `__server.klok` schuift de klok van de server
 vooruit, `__herstartServer()` is een crash of
 een herstart van de machine: het gooit weg wat alleen in het geheugen staat,
 breekt elke open lijn en houdt de staten die op schijf staan.

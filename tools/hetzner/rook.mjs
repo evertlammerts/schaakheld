@@ -4,7 +4,7 @@
 // werd en wat er kwam. Laat niets blijvends achter, behalve met --met-profiel:
 // dat zet een profiel onder een nieuw willekeurig id en neemt voorgoed een van
 // de 2048 plekken. De verhuisdoos die hij zet en claimt, telt een dag mee bij
-// de drie dozen per dag van het adres waarvandaan hij draait.
+// de tien dozen per dag van het adres waarvandaan hij draait.
 //
 // Met --herstart [SECONDEN] (standaard 60) controleert het alleen een herstart:
 // een kamer met beide stoeltjes verbonden, en gezondheidsverzoeken tot elk

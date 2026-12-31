@@ -46,7 +46,7 @@ const (
 	standaardKoppelcodesPer10   = 30
 	standaardProfielenPerDag    = 20
 	standaardWissenPerDag       = 20 // mislukte pogingen om een profiel te wissen
-	standaardVerhuisPerDag      = 3
+	standaardVerhuisPerDag      = 10
 	standaardVerbindingenPerAdr = 32
 	adresVeegElke               = time.Minute
 )

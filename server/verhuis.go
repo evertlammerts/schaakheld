@@ -150,9 +150,12 @@ func (s *server) doosPastLocked(w http.ResponseWriter, id, adres string) bool {
 	return true
 }
 
-// handleDoosPut zet een doos, een keer per id. Een doos kan 4 MiB zijn, dus
-// de server kijkt eerst of hij past en leest pas dan; terwijl hij leest, kan
-// een andere PUT de plek nemen, dus daarna kijkt hij opnieuw.
+// handleDoosPut zet een doos, een keer per id. Anders dan bij inwisselen
+// pakt hij zijn plek voor hij de body leest: een doos kan 4 MiB zijn, en de
+// plekken begrenzen hoeveel er tegelijk in het geheugen staan, terwijl de body
+// van een inwissel een paar bytes is. Hij kijkt eerst of de doos past en leest
+// pas dan; terwijl hij leest, kan een andere PUT de plek nemen, dus daarna
+// kijkt hij opnieuw.
 func (s *server) handleDoosPut(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	hash, ok := bearerHash(r)
@@ -245,6 +248,7 @@ func (s *server) handleDoosGet(w http.ResponseWriter, r *http.Request) {
 
 // handleDoosDelete claimt een doos: 200 alleen voor wie hem weghaalde, zodat
 // van het oude adres dat terugneemt en het nieuwe dat binnenhaalt er een wint.
+// De claim heeft eigen plekken: een trage PUT houdt hem niet op.
 func (s *server) handleDoosDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	hash, ok := bearerHash(r)
@@ -252,10 +256,10 @@ func (s *server) handleDoosDelete(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
-	if !s.acquire(w, s.doosC) {
+	if !s.acquire(w, s.claimC) {
 		return
 	}
-	defer func() { <-s.doosC }()
+	defer func() { <-s.claimC }()
 	time.Sleep(s.cfg.redeemDelay)
 	s.mu.Lock()
 	defer s.mu.Unlock()

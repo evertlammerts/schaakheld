@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fJg85wIoMBFgaaVG9BdGyPWO5bgh338slMDMCC9sYZI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IfXrXvlTDtzCVfy1udHdgXaxZHxbWffMrEMnn8WGKpQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -5115,7 +5115,7 @@ function checkLinkFragment() {
   if (!prefix) return false;
   const rest = h.slice(prefix.length + 1), nu = prefix === LINK_PREFIX2;
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  if (prefix === MOVE_PREFIX) return handleMoveQR(rest);
+  if (prefix === MOVE_PREFIX) return navigator.standalone === false ? verhuisInSafari(rest) : handleMoveQR(rest);
   if (eigenProfielNu() && (nu ? QR_CODE_RE.test(rest) : linkAcc(rest))) { legUitLinkVanBuiten(); return true; }
   return nu ? handleLinkQR(rest) : handleLinkString(rest);
 }
@@ -5135,8 +5135,9 @@ function legUitLinkVanBuiten(zin) {
    kopie zich. */
 const OUD_ADRES = 'https://evert.lammerts.online', MOVE_PREFIX = 'SHMOVE1:', MOVE_RE = /SHMOVE1:([0-9a-f]{32})(?![0-9a-f])/;
 const VERHUIS_KEY = 'schaakheld-verhuis', VERHUISD_KEY = 'schaakheld-verhuisd', AANKOMST_KEY = 'schaakheld-aankomst';
+const VERDWENEN_KEY = 'schaakheld-verdwenen';
 /* het serveradres hoort bij de pagina, de rest bij de verhuizing zelf */
-const NIET_IN_DOOS = ['schaakheld-server', VERHUIS_KEY, VERHUISD_KEY, AANKOMST_KEY];
+const NIET_IN_DOOS = ['schaakheld-server', VERHUIS_KEY, VERHUISD_KEY, AANKOMST_KEY, VERDWENEN_KEY];
 function opOudAdres() { return location.origin === OUD_ADRES; }
 function leesSleutel(k, goed) {
   let d = null;
@@ -5146,6 +5147,18 @@ function leesSleutel(k, goed) {
 /* VERHUIS: de oude kopie heeft een code en speelt niet meer. AANKOMST: de doos kwam hier aan, met het id dat in verhuisd moet. */
 let VERHUIS = leesSleutel(VERHUIS_KEY, d => typeof d.code === 'string' && QR_CODE_RE.test(d.code));
 let AANKOMST = leesSleutel(AANKOMST_KEY, d => typeof d.id === 'string' && DOOS_ID_RE.test(d.id));
+/* De dozen die verdwenen voordat Terug ze kon nemen: een import kan ze hebben zonder dat het profiel dat al zegt. Verhuisd
+   houdt de 64 nieuwste ids, dus een ouder id komt er nooit meer in. */
+function verdwenen() {
+  const d = leesSleutel(VERDWENEN_KEY, d => Array.isArray(d.ids));
+  return d ? d.ids.filter(id => typeof id === 'string' && DOOS_ID_RE.test(id)) : [];
+}
+function onthoudVerdwenen(id) {
+  const ids = verdwenen().filter(x => x !== id).concat([id]).slice(-MAX_VERHUISD);
+  opslag(VERDWENEN_KEY, JSON.stringify({ v: 1, ids }));
+}
+/* een kopie met een code, en een pagina die haar opslag opgaf, sturen niets naar vrienden */
+function bevroren() { return !!VERHUIS || opslagWeg; }
 function appSleutels() {
   const uit = [];
   try {
@@ -5165,8 +5178,11 @@ function pakIn() {
   }
   return doos;
 }
+/* de vraag noemt de naam uit het profiel: een doos zonder profiel als JSON is geen doos */
 function doosGoed(d) {
   if (!d || d.v !== 1 || !d.j || !d.s || typeof d.j !== 'object' || typeof d.s !== 'object') return false;
+  const doc = d.j.schaakheld1;
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || 'schaakheld1' in d.s) return false;
   const ks = Object.keys(d.j).concat(Object.keys(d.s));
   if (ks.some(k => k.indexOf('schaakheld') !== 0 || NIET_IN_DOOS.includes(k))) return false;
   return Object.keys(d.s).every(k => typeof d.s[k] === 'string' && !(k in d.j)) && geldigAcc(d.j['schaakheld-acc']);
@@ -5203,12 +5219,13 @@ async function doosVerzoek(code, method, body) {
   if (body) { o.body = body; o.headers['Content-Type'] = 'application/octet-stream'; }
   return fetch(SYNC_URL + '/v1/verhuis/' + d.id, o);
 }
-/* 'ok', of waarom de server hem niet nam: 'quota' (429), 'vol' (503), 'groot' (413) of 'net' */
+/* 'ok', of waarom de server hem niet nam: 'druk' (429 en 503: de quota van het adres, de wachtrij, nginx en een volle tabel
+   zeggen het kind allemaal hetzelfde), 'groot' (413) of 'net' */
 async function zetDoos(code, bytes) {
   if (!netAvailable()) return 'net';
   let st = 0;
   try { st = (await doosVerzoek(code, 'PUT', bytes)).status; } catch (e) {}
-  return { 204: 'ok', 429: 'quota', 503: 'vol', 413: 'groot' }[st] || 'net';
+  return { 204: 'ok', 429: 'druk', 503: 'druk', 413: 'groot' }[st] || 'net';
 }
 /* de geopende doos, of { fout: 'weg' } voor een doos die er niet is of niet opengaat, en { fout: 'net' } zonder antwoord */
 async function haalDoos(code) {
@@ -5242,24 +5259,23 @@ function verhuisScherm() {
     '<p id="verhuisFout"></p>' +
     '<div class="m-btns"><button class="btn sun" id="verhuisKlaar">Ik ben klaar, maak mijn verhuiscode</button>' +
     '<button class="btn plain" id="verhuisNiet">Terug</button></div>', () => {
-      $('verhuisNiet').addEventListener('click', closeModal);
+      $('verhuisNiet').addEventListener('click', () => { if (!verhuisBezig) closeModal(); });
       $('verhuisKlaar').addEventListener('click', maakVerhuiscode);
     });
 }
 /* wat de stappen zeggen als de server de doos niet nam */
 const DOOS_FOUT = {
   druk: 'De server is nu druk. Probeer het later nog eens!',
-  quota: 'Op dit netwerk zijn vandaag al veel verhuiscodes gemaakt. Morgen lukt het weer!',
-  vol: 'De server is nu druk. Probeer het later nog eens!',
   groot: 'Er staat zo veel op dit apparaat dat het niet in één verhuisdoos past. Speel hier gewoon verder!',
   net: 'Dat lukte nu niet. Probeer het zo nog eens! 🛜'
 };
 let verhuisBezig = false, verhuisKlok = 0;
 async function maakVerhuiscode() {
-  if (verhuisBezig || VERHUIS) return;
+  if (verhuisBezig) return;
+  if (VERHUIS) { alleenVerhuiscode(); return; }
   verhuisBezig = true;
-  const knop = $('verhuisKlaar');
-  knop.disabled = true;
+  const knop = $('verhuisKlaar'), niet = $('verhuisNiet');
+  knop.disabled = niet.disabled = true;
   knop.textContent = '⏳ Even wachten';
   /* het account staat op de server, zodat het teken dat de doos aankwam deze kopie kan bereiken */
   const poging = await accountOpServer();
@@ -5271,11 +5287,17 @@ async function maakVerhuiscode() {
     if (uit !== 'ok') ontdooi();
   }
   verhuisBezig = false;
+  if (uit === 'ok') { alleenVerhuiscode(); return; }
   if ($('verhuisKlaar') !== knop) return;
-  if (uit === 'ok') { closeModal(); toonVerhuiscode(); return; }
-  knop.disabled = false;
+  knop.disabled = niet.disabled = false;
   knop.textContent = 'Probeer het nog eens';
   $('verhuisFout').textContent = DOOS_FOUT[uit];
+}
+/* een kopie met een code laat alleen het scherm met de code zien: wat er open stond of wachtte, gaat weg */
+function alleenVerhuiscode() {
+  modalQueue = [];
+  if (modalOpen) closeModal();
+  toonVerhuiscode();
 }
 /* vanaf de code speelt deze kopie niet: geen potje, geen kamer, geen blik bij vrienden en niets uit de rij van een paar */
 function bevries(v) {
@@ -5320,18 +5342,17 @@ async function kopieerVerhuiscode(adres) {
     $('verhuisAdres').addEventListener('focus', e => e.target.select());
   }
 }
-/* Terug neemt de verhuizing terug, maar alleen als deze kopie de doos nog kan nemen */
+/* Terug neemt de verhuizing terug, maar alleen als deze kopie de doos nog kan nemen. Is de doos weg, dan heeft een import
+   hem of verliep hij; alleen een sync die lukt, laat zien of het profiel hem al noemt. */
 async function verhuisTerug() {
   const v = VERHUIS, knop = $('verhuisTerug');
   if (!v || verhuisBezig) return;
   verhuisBezig = true;
   knop.disabled = true;
   knop.textContent = '⏳ Even wachten';
-  const c = await claimDoos(v.code);
-  if (c === 'weg') {
-    await syncHelemaal();
-    if (opslagWeg) return;
-  }
+  let c = await claimDoos(v.code);
+  if (c === 'weg' && !(await syncHelemaal()).ok) c = 'net';
+  if (opslagWeg) return;
   verhuisBezig = false;
   if (c === 'net') {
     if ($('verhuisTerug') !== knop) return;
@@ -5340,9 +5361,11 @@ async function verhuisTerug() {
     $('verhuisZin').textContent = 'Geen verbinding. Probeer het zo nog eens! 🛜';
     return;
   }
+  if (c === 'weg') onthoudVerdwenen((await doosVan(v.code)).id);
   ontdooi();
   closeModal();
-  if (c === 'weg') showModal('<div class="m-emoji">📦</div><h2>Niet verhuisd</h2><p>De verhuizing is niet gelukt. Alles staat nog hier. Probeer het nog eens!</p>' +
+  if (c === 'weg') showModal('<div class="m-emoji">📦</div><h2>Je code werkt niet meer</h2><p>Alles staat nog hier, dus je kunt hier verder spelen. ' +
+    'Staat je SchaakHeld al op schaakheld.app? Dan gaat deze vanzelf weg.</p>' +
     '<div class="m-btns"><button class="btn sun" id="verhuisOk">Oké</button></div>', () => $('verhuisOk').addEventListener('click', closeModal));
 }
 /* zolang de code er is, kijkt de kopie in het profiel of de doos aankwam */
@@ -5354,18 +5377,23 @@ function verhuisKijkSoon() {
     verhuisKijkSoon();
   }, 15000);
 }
-/* de oude kopie wist zich zodra het profiel haar eigen doos als aangekomen noemt; true als ze nu weg is */
+function dozenAangekomen(ids) { const v = DOC.set.verhuisd || {}; return ids.some(id => v[id]); }
+/* de oude kopie wist zich zodra het profiel een van haar dozen als aangekomen noemt: die van haar code, of een die
+   verdween; true als ze nu weg is */
 async function verhuisKijk() {
-  const v = VERHUIS;
-  if (opslagWeg || !v || !DOC.set.verhuisd) return opslagWeg;
-  const id = (await doosVan(v.code)).id;
-  if (!DOC.set.verhuisd[id] || VERHUIS !== v || opslagWeg) return opslagWeg;
+  const v = VERHUIS, ids = verdwenen();
+  if (opslagWeg || !DOC.set.verhuisd) return opslagWeg;
+  if (v) ids.push((await doosVan(v.code)).id);
+  if (opslagWeg || VERHUIS !== v || !dozenAangekomen(ids)) return opslagWeg;
+  wisJezelf();
+  location.reload();
+  return true;
+}
+function wisJezelf() {
   for (const k of appSleutels()) opslag(k, null);
   opslag(VERHUISD_KEY, JSON.stringify({ v: 1 }));
   opslagWeg = true;
   ACC = null;
-  location.reload();
-  return true;
 }
 /* Wat van de oude kopie over is: alleen de weg erheen. De knop houdt het fragment waarmee deze pagina openging, zodat een
    link van voor de verhuizing het nog doet. */
@@ -5381,6 +5409,17 @@ function wegwijzer() {
 function handleMoveQR(rest) {
   if (!QR_CODE_RE.test(rest)) return false;
   verhuisHier(rest);
+  return true;
+}
+/* Op iOS opent een code die de camera scant in Safari, en wat Safari bewaart, ziet SchaakHeld op het beginscherm nooit */
+function verhuisInSafari(rest) {
+  if (!QR_CODE_RE.test(rest)) return false;
+  showModal('<div class="m-emoji">📦</div><h2>Je bent nu in Safari</h2>' +
+    '<p>Staat SchaakHeld op je beginscherm? Open het daar, tik op Ik heb al een profiel en scan de code met 📷.</p>' +
+    '<div class="m-btns"><button class="btn sun" id="safariOk">Oké</button><button class="btn plain" id="safariHier">Hier verhuizen</button></div>', () => {
+      $('safariOk').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
+      $('safariHier').addEventListener('click', () => { closeModal(); verhuisHier(rest); });
+    });
   return true;
 }
 function codeUit(t) { const m = MOVE_RE.exec(String(t)); return m ? m[1] : null; }
@@ -5414,6 +5453,7 @@ const EIGEN_PROFIEL_ZIN = 'Een verhuiscode werkt alleen in een SchaakHeld zonder
 function verhuisFout(fout) {
   showModal('<div class="m-emoji">📦</div>' + (fout === 'net'
     ? '<h2>Geen verbinding</h2><p>De server doet even niet mee. Probeer het zo nog eens! 🛜</p>'
+    : fout === 'rij' ? '<h2>Nog even geduld</h2><p>Je SchaakHeld moet eerst nog iets versturen. Probeer het zo nog eens! 🛜</p>'
     : '<h2>Dat lukte niet</h2><p>Deze code werkt niet meer. Maak een nieuwe in je oude SchaakHeld.</p>') +
     '<div class="m-btns"><button class="btn sun" id="verhuisOk">Oké</button></div>', () => {
       $('verhuisOk').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
@@ -5442,7 +5482,8 @@ async function verhuisHier(code, geplakt) {
         ja.textContent = '⏳ Even wachten';
         modalVast = true;
         let c;
-        try { c = await claimDoos(code); } finally { modalVast = false; }
+        try { c = await rijenVerstuurd() ? await claimDoos(code) : 'rij'; } finally { modalVast = false; }
+        if (c === 'rij') { closeModal(); verhuisFout('rij'); return; }
         if (c === 'ok' && geplakt) leegKlembord();
         if (c === 'ok' && pakUit(uit.doos, { v: 1, id: (await doosVan(code)).id })) {
           opslagWeg = true;
@@ -5454,15 +5495,31 @@ async function verhuisHier(code, geplakt) {
       });
     });
 }
+/* Het uitpakken vervangt de opslag, ook de rij van elk paar: wat daar nog wacht (de opgave van Alles wissen), gaat eerst,
+   want een ander kind wacht erop. True als niets meer wacht. */
+async function rijenVerstuurd() {
+  const wachtend = () => Object.keys(paren()).filter(fid => paarVriend(fid) && Array.isArray(paren()[fid].rij) && paren()[fid].rij.length > 0);
+  await Promise.all(wachtend().map(leesPaar));
+  return !wachtend().length;
+}
 /* de eerste start na het uitpakken: de doos in verhuisd, zodat de oude kopie zich wist, en een keer de melding */
 function aankomst() {
   const a = AANKOMST;
   if (!(DOC.set.verhuisd && DOC.set.verhuisd[a.id])) addVerhuisd(a.id);
+  aankomstSync(AANKOMST_SYNC_MS);
   naVensters(() => {
     if (AANKOMST !== a) return;
     AANKOMST = null;
     opslag(AANKOMST_KEY, null);
     showToast('Verhuisd! Alles staat nu hier. ✨', true);
+  });
+}
+
+/* zolang verhuisd niet op de server staat, wist de oude kopie zich niet: deze app synct tot het lukt, zolang ze draait */
+const AANKOMST_SYNC_MS = 8000, AANKOMST_SYNC_MAX = 120000;
+function aankomstSync(na) {
+  syncNow().then(ok => {
+    if (!ok && ACC && !opslagWeg) setTimeout(() => aankomstSync(Math.min(2 * na, AANKOMST_SYNC_MAX)), na);
   });
 }
 
@@ -7799,7 +7856,7 @@ async function verwerkPaar(fid, X) {
 }
 async function leesPaarNu(fid) {
   const f = paarVriend(fid);
-  if (!f || !f.k || versiesOnbekend || VERHUIS) return false;
+  if (!f || !f.k || versiesOnbekend || bevroren()) return false;
   const to = await paarBus(f);
   let d = null;
   try {
@@ -7820,7 +7877,7 @@ async function leesPaarNu(fid) {
 const afloopVan = {};
 async function werkRijAf(fid) {
   const f = paarVriend(fid);
-  if (!f || !f.k || VERHUIS) return;
+  if (!f || !f.k || bevroren()) return;
   if (versiesOnbekend) {
     const p = paarVan(fid);
     for (const a of p.rij) if (a.nr) afloopVan[a.nr] = { afloop: 'vervallen', oud: true };
@@ -8659,14 +8716,14 @@ let snelKijkKlok = 0;
 function snelKijken() {
   clearTimeout(snelKijkKlok);
   snelKijkKlok = 0;
-  if (document.hidden || INV || VERHUIS || wachtOpVriend()) return;
+  if (document.hidden || INV || bevroren() || wachtOpVriend()) return;
   snelKijkKlok = setTimeout(async () => {
     try { await leesUitnodigingen(); } catch (e) {}
     snelKijken();
   }, 5000);
 }
 async function leesUitnodigingen() {
-  if (!netAvailable() || modalOpen || VERHUIS) return;
+  if (!netAvailable() || modalOpen || bevroren()) return;
   const ids = Object.keys(P.friends || {}).filter(id => !P.friends[id].weg);
   if (!ids.length) return;
   const mijn = await Promise.all(ids.map(id => busFor(P.friends[id], myRole(P.friends[id]))));
@@ -8708,7 +8765,7 @@ function geldigeUitnodiging(inv) {
    uitnodiging en gaat rol b op die van de ander in. */
 async function friendPoll() {
   friendPollTimer = 0;
-  if (VERHUIS) return;
+  if (bevroren()) return;
   const wachtend = !!INV;
   if (!netAvailable()) { friendPollSoon(); return; }
   /* met een venster open komt er geen uitnodiging; de laatste handeling van een weggehaalde vriend of van voor Alles
@@ -14569,6 +14626,7 @@ function confirmReset() {
         opslag(HERKANSING_KEY, null);
         opslag(TRUC_PLEK_KEY, null);
         opslag(STAP_KEY, null);
+        opslag(VERDWENEN_KEY, null);
         trucPlekNu = null;
         if (samenLoopt() && !(ander && vriendZonderKamer())) {
           MP.result = { kind: 'opgave', by: MP.myColor, ply: MP.S.hist.length };
@@ -14639,6 +14697,8 @@ function gaVerderAlsBegin() {
   else { checkNewWeek(); thuisVieren(); }
 }
 if (WEGWIJZER) wegwijzer();
+/* een kopie waarvan het bewaarde profiel een van haar dozen al noemt, wist zich voor ze iets begint, ook zonder netwerk */
+else if (dozenAangekomen(verdwenen())) { wisJezelf(); wegwijzer(); }
 else {
   /* een profiel dat zijn level nooit bewaarde: het level van nu telt als gevierd */
   if (P.lastLevel == null) { P.lastLevel = levelIdx(P.xp); saveP(); }
@@ -14664,7 +14724,7 @@ else {
 
 /* PWA: op GitHub Pages cachet de service worker de app voor offline gebruik.
    In omgevingen zonder sw.js faalt dit stil. */
-if (!WEGWIJZER && 'serviceWorker' in navigator && location.protocol === 'https:') {
+if (!opslagWeg && 'serviceWorker' in navigator && location.protocol === 'https:') {
   try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
 }
 </script>

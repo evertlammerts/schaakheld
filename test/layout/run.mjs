@@ -1721,9 +1721,9 @@ for (const [W, H] of KLEIN) {
 }
 
 /* verhuizen naar schaakheld.app: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag of het de doos van
-   dit kind is, de naam na Alles wissen met Ik heb al een profiel, en de wegwijzer. Elk geval
-   zet zijn scherm met de functies van de app; past(ids) zegt per id of de tekst in de breedte past, en raak(ids) of de
-   knop na scrollen te tikken is. */
+   dit kind is, het venster in een Safari-tab, de naam na Alles wissen met Ik heb al een profiel, en de wegwijzer. Elk geval
+   zet zijn scherm met de functies van de app; past(ids) zegt per id of de tekst in de breedte past, raak(ids) of de
+   knop na scrollen te tikken is, en zinTeLezen() of de zin van het venster met scrollen helemaal te lezen is. */
 const VERHUIS_HULP = `
   const past = (ids) => page.evaluate(ids => ids.map(id => { const e = document.getElementById(id);
     if (!e || !e.getClientRects().length) return { id, weg: true };
@@ -1735,6 +1735,9 @@ const VERHUIS_HULP = `
     b.scrollIntoView({ block: 'center' });
     const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return { id, raak: !!e && b.contains(e) }; }), ids);
+  const zinTeLezen = () => page.evaluate(() => { const e = document.querySelector('#modalBox p');
+    e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect();
+    return r.left >= -0.5 && r.right <= innerWidth + 0.5 && [0.1, 0.5, 0.9].every(f => { const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f); return !!x && e.contains(x); }); });
   const meet = async (n, wat, teksten, knoppen) => {
     for (const z of await past(teksten)) check(n, wat + ': ' + z.id + (z.weg ? ' staat er niet' : ' past in de breedte'), !z.weg && !z.over && z.binnen);
     for (const k of await raak(knoppen)) check(n, wat + ': ' + k.id + ' is te bereiken en te tikken', k.raak);
@@ -1744,7 +1747,7 @@ const VERHUIS_HULP = `
   const CODE = '00112233445566778899aabbccddeeff';
 `;
 for (const [W, H] of KLEIN) {
-  const n = '[8.13] ' + W + 'x' + H + ': verhuizen: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag, de naam na Alles wissen en de wegwijzer passen, en elke knop is te tikken';
+  const n = '[8.13] ' + W + 'x' + H + ': verhuizen: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag, het venster in Safari, de naam na Alles wissen en de wegwijzer passen, en elke knop is te tikken';
   GEVALLEN.push({ regels: [n], code: `
       const n = ${JSON.stringify(n)};
       ${VERHUIS_HULP}
@@ -1784,10 +1787,15 @@ for (const [W, H] of KLEIN) {
       await page.waitForTimeout(300);
       check(n, 'testopzet: de vraag noemt de naam', await page.evaluate(() => /SchaakHeld van Maximiliaantje/.test(document.getElementById('modalBox').textContent)));
       await meet(n, 'de vraag', ['verhuisJa', 'verhuisNee'], ['verhuisJa', 'verhuisNee']);
-      check(n, 'de vraag: de zin is met scrollen helemaal te lezen', await page.evaluate(() => { const e = document.querySelector('#modalBox p');
-        e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect();
-        return r.left >= -0.5 && r.right <= innerWidth + 0.5 && [0.1, 0.5, 0.9].every(f => { const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height * f); return !!x && e.contains(x); }); }));
+      check(n, 'de vraag: de zin is met scrollen helemaal te lezen', await zinTeLezen());
       await foto('verhuis-vraag-${W}x${H}');
+      await page.evaluate(c => { closeModal(); verhuisInSafari(c); }, CODE);
+      await page.waitForTimeout(300);
+      check(n, 'testopzet: het venster in Safari', await page.evaluate(() => /Je bent nu in Safari/.test(document.getElementById('modalBox').textContent)));
+      await meet(n, 'in Safari', [], ['safariOk', 'safariHier']);
+      check(n, 'in Safari: de kop past in de breedte', await page.evaluate(() => { const h = document.querySelector('#modalBox h2'); return !!h && h.scrollWidth <= h.clientWidth + 1; }));
+      check(n, 'in Safari: de zin is met scrollen helemaal te lezen', await zinTeLezen());
+      await foto('verhuis-safari-${W}x${H}');
       await page.evaluate(() => { closeModal(); askName(null, true); });
       await page.waitForTimeout(400);
       await meet(n, 'de naam na Alles wissen', ['nameInp'], ['nameInp', 'nameGo', 'nameKoppel']);

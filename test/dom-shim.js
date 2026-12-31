@@ -573,9 +573,9 @@ var LINK_TTL = 10 * 60000, MAX_LINKS = 8192;
 var PROFIEL_TTL = 365 * 24 * 3600000, ONBEVESTIGD_TTL = 24 * 3600000, MAX_PROFIELEN = 65536;
 /* standaardWissenPerDag in adres.go: de nep-server kent maar een adres */
 var WIS_FOUT_MAX = 20;
-/* verhuis.go en adres.go: een doos leeft een dag, hoogstens 4 MiB, 64 tegelijk, en een adres zet er 3 per venster van een
+/* verhuis.go en adres.go: een doos leeft een dag, hoogstens 4 MiB, 64 tegelijk, en een adres zet er 10 per venster van een
    dag; de nep-server kent maar een adres, en elke regel begint met een leeg venster (orakelBlok) */
-var VERHUIS_TTL = 24 * 3600000, MAX_VERHUIS = 64, MAX_VERHUIS_BLOB = 4 << 20, VERHUIS_PER_DAG = 3;
+var VERHUIS_TTL = 24 * 3600000, MAX_VERHUIS = 64, MAX_VERHUIS_BLOB = 4 << 20, VERHUIS_PER_DAG = 10;
 var KAMER_STILTE = 12 * 3600000, KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000, MAX_WS_BYTES = 4 << 10;
 function __busNu() { return (typeof __datumBasis !== 'undefined' && __datumBasis !== null ? Date.now() : __klok) + __server.klok; }
 function __veegBussen() {
@@ -852,21 +852,22 @@ var fetch = function (url, opts) {
       }
     } else if (path.indexOf('/v1/verhuis/') === 0) {
       /* zoals verhuis.go: elke route vraagt de sleutel, en een verkeerde ziet eruit als geen doos; een doos wordt een keer
-         geschreven, en van wie hem wissen krijgt alleen de eerste 200. Bij het zetten komt eerst de grootte (413), dan de
-         quota van het adres (429), dan een doos die er al is (409), dan een volle tabel (503). */
+         geschreven, en van wie hem wissen krijgt alleen de eerste 200. Bij het zetten komt eerst wat de server weet voor hij de
+         body leest: de quota van het adres (429), een doos die er al is (409) en een volle tabel (503); dan pas de body,
+         te groot (413) of leeg (400). */
       const id = path.slice('/v1/verhuis/'.length);
       if (['GET', 'PUT', 'DELETE'].indexOf(m) < 0) return res(405);
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(id) || secret.length < 16 || secret.length > 128) return res(404);
       __veegDozen();
       const d = __server.dozen[id], nu = __busNu();
       if (m === 'PUT') {
-        const n = body == null ? 0 : body.byteLength != null ? body.byteLength : body.length;
-        if (n > MAX_VERHUIS_BLOB) return res(413);
-        if (!n) return res(400);
         const v = __server.doosVenster;
         if (v && nu - v.begin < VERHUIS_TTL && v.n >= VERHUIS_PER_DAG) return res(429);
         if (d) return res(409);
         if (Object.keys(__server.dozen).length >= MAX_VERHUIS) return res(503);
+        const n = body == null ? 0 : body.byteLength != null ? body.byteLength : body.length;
+        if (n > MAX_VERHUIS_BLOB) return res(413);
+        if (!n) return res(400);
         __server.dozen[id] = { secret, blob: new Uint8Array(body), tot: nu + VERHUIS_TTL };
         if (!v || nu - v.begin >= VERHUIS_TTL) __server.doosVenster = { begin: nu, n: 1 }; else v.n++;
         res(204);
