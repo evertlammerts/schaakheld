@@ -139,8 +139,11 @@ final class AppTests: PaginaTest {
     func testVersleutelingVanVriendenEnKoppelen() async throws {
         try await legeApp()
         let uitkomst = try await pagina("""
-            const a = await ecdhStart(), b = await ecdhStart();
-            const k = await ecdhFinish(a.kp, b.pub), l = await ecdhFinish(b.kp, a.pub);
+            const a = await kamerBegin(), b = await kamerBegin(), g = randBytes(16);
+            const ia = await kamerIsk(a.kp, 'kamer1', true, a, b, g), ib = await kamerIsk(b.kp, 'kamer1', false, b, a, g);
+            const tag = await kamerTagKlopt(ib, true, await kamerTag(ia, true));
+            const zegel = await kamerOpen((await kamerZegels(ib, false)).in, await kamerDicht((await kamerZegels(ia, true)).uit, 'hoi'));
+            const k = b64url(await kamerVriend(ia, 1, 2)), l = tag && zegel === 'hoi' ? b64url(await kamerVriend(ib, 1, 2)) : '';
             const brief = await sealJSON(k, 'paar', { zet: 'e2e4' });
             let vreemd = 'gelezen';
             try { await openJSON(k + 'x', 'paar', brief); } catch (e) { vreemd = 'geweigerd'; }

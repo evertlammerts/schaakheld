@@ -110,6 +110,9 @@ node tools/compat/selftest.mjs || { echo "FAIL compat-selftest"; exit 1; }
 
 # De wiskunde van koppelen met vier woorden (CPace op P-256) met de echte Web Crypto van node: de DOM-shim rekent nep.
 node test/koppel-cpace.mjs || { echo "FAIL koppel-cpace"; exit 1; }
+# De sleutel van een kamer met de echte Web Crypto van node: de functies
+# komen uit src/tail.html zelf, niet uit een kopie.
+node test/kamersleutel.mjs || { echo "FAIL kamersleutel"; exit 1; }
 
 # Layoutcontroles in een echte browser-engine, voor wat op schermmaten
 # hangt. Zonder playwright-cli een waarschuwing, zoals bij go.

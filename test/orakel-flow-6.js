@@ -591,7 +591,7 @@ async function orakelFlow6() {
   await regel('[6.9] een nieuw potje ruimt de kaart op: wat niet te lezen is en een einde dat het kind zag en de vriend kent gaan weg; lopende potjes met andere kinderen, een einde dat het kind nog niet zag en wat de vriend nog moet leren blijven', function (check) {
     const a = maakApparaat('Mees');
     const r = function (id, extra) {
-      return Object.assign({ gameId: id, fid: null, room: 'kamer' + id, seat: 'stoel' + id, host: true, myColor: 'w', gameNo: 1, moves: ['e2e4'],
+      return Object.assign({ gameId: id, fid: null, room: 'kamer' + id, seat: 'stoel' + id, sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, moves: ['e2e4'],
         peerName: 'Daan', result: null, offer: null, shown: false, updated: 1 }, extra);
     };
     const klaar = { kind: 'opgave', by: 'b', ply: 1 };

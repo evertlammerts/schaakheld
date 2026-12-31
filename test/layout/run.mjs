@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '3.12', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', 'V2', 'V9', 'V10']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '3.12', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', 'V2', 'V9', 'V10', 'V11', 'V12']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -1477,7 +1477,7 @@ for (const [W, H] of KLEIN) {
       const n = ${JSON.stringify(n)};
       await vers(${W}, ${H});
       const k = await page.evaluate(async () => {
-        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
+        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', route: { soort: 'link' }, isk: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
           peerName: 'Fien', open: true, weg: false, gameId: 'potje-test-1', peerOn: true };
         Object.assign(MP, vrBegin(1));
         mpBeginGame();
@@ -1510,7 +1510,7 @@ for (const [W, H, uitslag, vol] of [[360, 640, 'w'], [375, 553, 'w'], [375, 647,
       await vers(${W}, ${H});
       const k = await page.evaluate(async (vol) => {
         if (vol) { setPref('weekGoal', { kind: 'vriend', n: 1 }); ensureDay(); P.day.vriend = { 'naam:Maximiliaantje': 3 }; saveP(); }
-        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
+        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', route: { soort: 'link' }, isk: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
           peerName: 'Maximiliaantje', open: true, weg: false, gameId: 'potje-test-1', peerOn: true };
         Object.assign(MP, vrBegin(1));
         mpBeginGame();
@@ -1550,7 +1550,7 @@ for (const [W, H] of [[360, 640], [375, 553], [390, 844], [768, 1004]]) {
       const n = ${JSON.stringify(n)};
       await vers(${W}, ${H});
       const k = await page.evaluate(async () => {
-        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
+        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', route: { soort: 'link' }, isk: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
           peerName: 'Maximiliaantje', open: true, weg: false, gameId: 'potje-test-1', peerOn: true };
         mpBeginGame();
         await new Promise(r => setTimeout(r, 300));
@@ -1592,7 +1592,7 @@ for (const [W, H] of KLEIN) {
       check(n, 'tegen Turbo is geen deel ingekrompen' + (krimp.length ? ': ' + krimp.join(', ') : ''), krimp.length === 0);
       await vers(${W}, ${H});
       await page.evaluate(async () => {
-        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
+        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', route: { soort: 'link' }, isk: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
           peerName: 'Fien', open: true, weg: false, gameId: 'potje-test-1', peerOn: true };
         Object.assign(MP, vrBegin(1));
         mpBeginGame();
@@ -2013,7 +2013,7 @@ for (const [W, H] of KLEIN) {
       const n = ${JSON.stringify(n)};
       await vers(${W}, ${H}, {});
       await page.waitForTimeout(1500);
-      await page.evaluate(() => handlePlayString('zW_Mn7fF3mkK0q-UYDaVbw.G2brQ9_TwApaNNOCYGMTIw'));
+      await page.evaluate(() => handlePlayString('zW_Mn7fF3mkK0q-UYDaVbw.G2brQ9_TwApaNNOCYGMTIw.' + 'a1'.repeat(16)));
       await page.waitForTimeout(500);
       const doos = await rect('#modalBox'), ja = await rect('#mpJa'), nee = await rect('#mpNee'), zin = await rect('#modalBox p');
       check(n, 'het venster met de waarschuwing', !!zin && /Een link kan ook van een vreemde komen/.test(await page.evaluate(() => document.getElementById('modalBox').textContent)));
@@ -2058,6 +2058,52 @@ for (const [W, H] of [[360, 640], [375, 553], [768, 1004]]) {
       check(n, 'het veld en Start! in beeld', binnen(veld, ${W}, ${H}) && binnen(start, ${W}, ${H}));
       check(n, 'het venster binnen het scherm, en niets scrolt zijwaarts', binnen(doos, ${W}, ${H}) && (await pagina()).sw <= ${W});
       await foto('naam-melding-${W}x${H}');` });
+}
+
+/* wat de app zegt als twee apparaten niet veilig verbinden, en als het maatje een oudere app heeft: de doos, de knop en de zin in beeld */
+for (const [W, H] of KLEIN) {
+  const n = '[V11] ' + W + 'x' + H + ': de vensters van een kamer zonder sleutel: verbinden lukte niet, en het maatje heeft een oudere app';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H}, {});
+      await page.waitForTimeout(1500);
+      for (const [wat, melding] of [['verbinden lukte niet', 'RUIL_KAPOT'], ['een oudere app', 'OUDE_APP']]) {
+        await page.evaluate(m => { closeModal(); naarHuisMelding(...{ RUIL_KAPOT, OUDE_APP }[m]); }, melding);
+        await page.waitForTimeout(300);
+        const doos = await rect('#modalBox'), ok = await rect('#meldOk'), zin = await rect('#modalBox p');
+        const tekst = await page.evaluate(m => document.getElementById('modalBox').textContent.indexOf({ RUIL_KAPOT, OUDE_APP }[m][2]) >= 0, melding);
+        check(n, wat + ': testopzet, het venster met de zin', !!zin && tekst);
+        check(n, wat + ': de doos en de knop in beeld', binnen(doos, ${W}, ${H}) && binnen(ok, ${W}, ${H}));
+        check(n, wat + ': de zin past in de doos', !!zin && !!doos && zin.left >= doos.left - 0.5 && zin.right <= doos.right + 0.5 && zin.bottom <= doos.bottom + 0.5);
+        check(n, wat + ': niets in het venster scrolt', await page.evaluate(() => { const b = document.getElementById('modalBox'); return b.scrollHeight <= b.clientHeight + 1; }));
+      }` });
+}
+
+/* na een potje via een speelcode zegt de eindkaart hoe vrienden worden wel kan; de zin staat heel op de kaart */
+for (const [W, H] of KLEIN) {
+  const n = '[V12] ' + W + 'x' + H + ': de eindkaart na een potje via een speelcode: de zin over vrienden worden staat heel op de kaart en niets scrolt';
+  GEVALLEN.push({ regels: [n], code: `
+      const n = ${JSON.stringify(n)};
+      await vers(${W}, ${H}, {});
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => {
+        MP = { room: 'r', seat: 's', host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false, peerName: 'Maximiliaan', open: false, weg: false,
+          route: { soort: 'code' }, isk: null };
+        Object.assign(MP, vrBegin(1));
+        MP.anderKent = true;
+        mpBeginGame();
+        mpMsg({ t: 'opgave', gameNo: 1 });
+      });
+      await page.waitForTimeout(1500);
+      const k = await page.evaluate(() => { const e = document.getElementById('eindkaart'), w = document.getElementById('ekWacht');
+        if (!e || !e.getClientRects().length || !w || !w.getClientRects().length) return null;
+        const a = e.getBoundingClientRect(), b = w.getBoundingClientRect();
+        return { sh: e.scrollHeight, ch: e.clientHeight, tekst: w.textContent, kaart: { top: a.top, bottom: a.bottom, left: a.left, right: a.right },
+          zin: { top: b.top, bottom: b.bottom, left: b.left, right: b.right } }; });
+      check(n, 'testopzet: de eindkaart met de zin', !!k && k.tekst === 'Vrienden worden kan na een potje met de QR-code.');
+      check(n, 'de zin staat heel op de kaart', !!k && k.zin.top >= k.kaart.top - 0.5 && k.zin.bottom <= k.kaart.bottom + 0.5 &&
+        k.zin.left >= k.kaart.left - 0.5 && k.zin.right <= k.kaart.right + 0.5);
+      check(n, 'niets scrolt in de kaart (' + (k ? k.sh + ' in ' + k.ch : '') + ')', !!k && k.sh <= k.ch + 1);` });
 }
 
 /* het blad: elke rij is minstens 56 hoog, de titel staat boven waar het ding staat, en niets is breder dan het scherm */
@@ -2276,7 +2322,7 @@ for (const [W, H] of AF_MATEN) {
       const n = ${JSON.stringify(n)};
       await vers(${W}, ${H}, ${JSON.stringify(metPaar('begin', null, { 'schaakheld-potje': JSON.stringify({ v: 2, games: { 1: { level: 1, moves: ['e2e4', 'e7e5'], tips: 3, drawAsked: null, started: 1, updated: 1, patXP: 0 } } }) }))});
       await page.evaluate(() => {
-        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
+        MP = { room: 'kamer-test-1', seat: 'stoel-test-1', route: { soort: 'link' }, isk: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, revMine: false, revTheirs: false,
           peerName: ${JSON.stringify(LANG)}, open: true, weg: false, gameId: 'potjebegin01', peerOn: false, paar: ${JSON.stringify(MAXI)},
           viaFriend: ${JSON.stringify(MAXI)} };
         Object.assign(MP, vrBegin(1));

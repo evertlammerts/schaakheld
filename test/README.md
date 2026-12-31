@@ -6,7 +6,8 @@
 |---|---|---|
 | engine | `test-engine.js` (perft-counts zijn heilig), `orakel-engine.js` | jsc |
 | flow | `flow-test.js`, `orakel-flow.js`, `orakel-flow-5.js`, `orakel-flow-6.js`, `orakel-versies.js` | jsc, DOM-shim |
-| twee apparaten | `twee-apparaten.js`, `orakel-twee.js`, `orakel-twee-6.js`, `orakel-paar.js` | jsc, DOM-shim, gedeelde nep-server |
+| twee apparaten | `twee-apparaten.js`, `orakel-twee.js`, `orakel-twee-6.js`, `orakel-paar.js`, `orakel-kamer.js` | jsc, DOM-shim, gedeelde nep-server |
+| sleutel van een kamer | `kamersleutel.mjs` | node, met de echte Web Crypto |
 | server | `server/*_test.go`, ook `orakel_test.go` en `potje_test.go` | go |
 | beleid en cache | `csp.mjs`, `sw-test.mjs` | node |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
@@ -70,6 +71,18 @@ geladen is.
   apparaat, de veertien dagen op de klok van de server, een verloren staat
   die een apparaat terugschrijft, een nieuwere of onleesbare staat die
   blijft staan, en een willekeurige reeks handelingen op vier apparaten.
+- `orakel-kamer.js`: de sleutel van een kamer. Een relay die zijn eigen
+  sleutels ertussen zet, op elke route; één uitwisseling per verblijf; elk
+  bericht verzegeld, en wat opnieuw of later komt, valt weg; een potje van
+  500 halve zetten onder de 4 KiB van de relay; vrienden uit de sleutel; een
+  maatje met een oudere app en een bewaard potje van voor de sleutel.
+  Helpers: `relayErtussen(app, raad)` is zo'n relay (met `raad` als wat hij
+  van het geheim van de route denkt), `kNaRelay` zegt wat beide kinderen dan
+  moeten zien, `kVerbonden()` is een kamer van een speellink met twee
+  verbonden kinderen.
+- `kamersleutel.mjs`: de wiskunde van de sleutel met de echte Web Crypto van
+  node. Het haalt de functies uit `src/tail.html`, tussen de twee
+  kommentaarregels die het blok openen en sluiten, en nooit uit een kopie.
 - `server/orakel_test.go` en `server/potje_test.go`: de server, met het
   schrijven met een versie, twee schrijvers tegelijk en de schijf.
 - `csp.mjs`: het Content-Security-Policy in `index.html`: de hash van het ene
@@ -219,8 +232,18 @@ Go-code.
 De nep-server sluit een lijn zoals `server/room.go`: een onbekende kamer of
 een fout stoeltje met 1008 en de reden `onbekend`, een kapotte join met
 1008 `eerst joinen`, een overgenomen stoeltje met `{"t":"stoel"}` en dan
-1006. Zonder netwerk gaat een lijn nooit open en sluit hij met 1006 zonder
-reden; de app sluit zelf met 1005.
+1006, een bericht van meer dan 4 KiB met 1009. Zonder netwerk gaat een lijn
+nooit open en sluit hij met 1006 zonder reden; de app sluit zelf met 1005.
+
+Een test kan de relay vijandig maken. `__server.relayLog`, een lijst, krijgt
+elk bericht dat een speler stuurde (`{kamer, van, data}`). Een functie in
+`__server.relay(data, van, naar)` beslist per bericht: niets teruggeven laat
+het door, `null` houdt het tegen, een tekst of een lijst teksten gaat in
+zijn plaats. `__server.lever(sock, data)` stuurt een eigen bericht naar een
+stoeltje. De nep-WebCrypto kent ook ECDH op P-256 (een publieke sleutel van
+65 bytes die met 4 begint, en een punt dat dat niet is, weigert hij), HMAC
+(`sign` en `verify`) en HKDF; hij is symmetrisch en rond-trippend, en een
+verkeerde sleutel faalt.
 
 ## De nginx-suite
 

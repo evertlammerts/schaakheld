@@ -4477,7 +4477,7 @@ async function orakelFlow() {
 
   /* het potje met Sem is de verbinding (de kamer blijkt weg), dus het einde met Fien opent zonder verbinding */
   await regel('[2.3] het einde van een potje met een ander kind dat afliep terwijl Mees weg was: het knopje en het blad noemen het kind bij naam', async function (check) {
-    const o = maakOpslag(), potje = (id, naam, zetten, uitslag) => ({ gameId: id, room: 'kamer' + id, seat: 'stoel' + id, host: true, myColor: 'w',
+    const o = maakOpslag(), potje = (id, naam, zetten, uitslag) => ({ gameId: id, room: 'kamer' + id, seat: 'stoel' + id, sleutel: 'k'.repeat(43), host: true, myColor: 'w',
       gameNo: 1, moves: zetten, peerName: naam, fid: null, result: uitslag, offer: null, shown: false, updated: 1794700000000 });
     o.setItem('schaakheld-samen', JSON.stringify({ v: 1, games: {
       potjeoud0001: potje('potjeoud0001', 'Fien', ['e2e4', 'd7d5', 'd2d3', 'd5e4'], { kind: 'opgave', by: 'w', ply: 4 }),
@@ -8786,9 +8786,9 @@ async function orakelFlow() {
       await wacht();
       const speel = a.get('QR.gezien.slice()');
       const kamer = a.get('MP && MP.room');
-      const gast = kamer && __server.wsrooms[kamer] && __server.wsrooms[kamer].order[1];
-      check(wie + ': de speel-QR', !!gast && speel.length > 0 &&
-        speel.every(t => t === adres + '#SHPLAY1:' + kamer + '.' + gast));
+      const gast = kamer && __server.wsrooms[kamer] && __server.wsrooms[kamer].order[1], geheim = a.get('MP && MP.route && MP.route.geheim');
+      check(wie + ': de speel-QR, met het geheim van de kamer', !!gast && /^[0-9a-f]{32}$/.test(geheim) && speel.length > 0 &&
+        speel.every(t => t === adres + '#SHPLAY2:' + kamer + '.' + gast + '.' + geheim));
     }
   });
 }

@@ -34,11 +34,12 @@ async function tik(venster) {
 }
 
 /* een QR laten scannen: het fragment uit de QR van de host in de adresbalk
-   van de gast, precies wat de camera-app doet */
+   van de gast, precies wat de camera-app doet; het geheim van de link staat
+   alleen in de QR */
 function scanQR(host, gast) {
   const room = host.get('MP.room');
   const gastTok = __server.wsrooms[room].order[1];
-  gast.location.hash = '#' + host.get('PLAY_PREFIX') + room + '.' + gastTok;
+  gast.location.hash = '#' + host.get('PLAY_PREFIX') + room + '.' + gastTok + host.get('MP.route && MP.route.geheim ? "." + MP.route.geheim : ""');
   gast.ev('checkPlayFragment()');
 }
 
@@ -88,7 +89,7 @@ async function alles() {
   await tik();
   ok('qr: Oscar ziet dezelfde drie plaatjes als Evert',
     oscar.ziet('Verbonden met Evert') && evert.ziet('Verbonden met Oscar') &&
-    oscar.get('mpEmojiTrio(MP.room)') === evert.get('mpEmojiTrio(MP.room)'));
+    !!oscar.get('MP.plaatjes') && oscar.get('MP.plaatjes') === evert.get('MP.plaatjes') && oscar.ziet(oscar.get('MP.plaatjes')));
   ok('qr: alleen de host krijgt de startknop', evert.ziet('mpGo') && !oscar.ziet('mpGo'));
   evert.tik('mpGo');
   await tik();
@@ -299,7 +300,7 @@ async function alles() {
     evert.get('MP.host') !== oscar.get('MP.host'));
   ok('woorden: allebei zien ze de verbinding en dezelfde drie plaatjes',
     evert.ziet('Verbonden met Oscar') && oscar.ziet('Verbonden met Evert') &&
-    evert.get('mpEmojiTrio(MP.room)') === oscar.get('mpEmojiTrio(MP.room)'));
+    !!evert.get('MP.plaatjes') && evert.get('MP.plaatjes') === oscar.get('MP.plaatjes') && evert.ziet(evert.get('MP.plaatjes')));
   const woordHost = evert.get('MP.host') ? evert : oscar;
   woordHost.tik('mpGo');
   await tik();
@@ -536,6 +537,7 @@ async function alles() {
   await orakelTwee();
   await orakelTwee6();
   await orakelPaar();
+  await orakelKamer();
   print('');
   print('orakel: ' + ORAKEL.nogNiet + ' nog niet gebouwd, ' + ORAKEL.gebouwd + ' gebouwd');
   print(fails === 0 ? 'ALL TWO-DEVICE TESTS PASSED' : (fails + ' TWO-DEVICE TESTS FAILED'));

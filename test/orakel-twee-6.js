@@ -3804,7 +3804,8 @@ async function orakelTwee6() {
     await wacht();
     check('testopzet: Mees zette, nog geen antwoord, geen ✔ bewaard', mees.get('session.S.hist.length') === 1 && mees.get('!!MP.startBericht') && !bewaardBalk(mees));
     fien.ev('globalThis.__stil = false');
-    await tijd(5000);
+    /* in stapjes: elke stap van het antwoord wacht op het zegel, een belofte */
+    await tijdFijn(5000);
     check('het antwoord kwam: ✔ bewaard', !mees.get('!!MP.startBericht') && bewaardBalk(mees));
   });
 
@@ -3917,7 +3918,10 @@ async function orakelTwee6() {
     hunBewijzen: 'de groet van de ander', hunGroet: 'de groet van de ander', bewezen: 'de groet van de ander', bewezenFid: 'de groet van de ander',
     bewijzenP: 'de eigen bewijzen, opnieuw uit de vrienden', neeGezegd: 'vrienden worden per verblijf in de kamer',
     vr: 'vrienden worden per verblijf in de kamer; alleen het nummer van het verblijf gaat mee', vrMaakt: 'vrienden worden per verblijf in de kamer',
-    vrSleutel: 'vrienden worden per verblijf in de kamer',
+    zegels: 'volgen bij het hervatten uit de bewaarde sleutel', plaatjes: 'volgen bij het hervatten uit de bewaarde sleutel',
+    ruil: 'een uitwisseling die niet af is, telt niet: na een herlading begint ze opnieuw', ruilTimer: 'een timer',
+    volg: 'het volgnummer hoort bij het verblijf: een nieuw verblijf begint bij 0',
+    rij: 'wat verzegeld de deur uit gaat, op deze verbinding', binnen: 'wat binnenkomt, op deze verbinding', binnenTel: 'wat binnenkomt, op deze verbinding',
     startBericht: 'een begin zonder antwoord valt weg met de verbinding',
     eindKop: 'een zin over een tik in deze run', eindRegel: 'een zin over een tik in deze run', zetVervallen: 'een zin over een tik in deze run',
     allebeiOp: 'een zin over een tik in deze run', zinNet: 'een zin over een tik in deze run', lijnWasWeg: 'een zin over de lijn in deze run'

@@ -458,9 +458,26 @@ var crypto = {
     digest(alg, bytes) {
       return Promise.resolve(__nepDigest(bytes).buffer);
     },
+    /* een publieke sleutel van P-256 is 65 bytes en begint met 4; de echte Web Crypto weigert ook een punt dat niet
+       op de kromme ligt */
     importKey(fmt, keyBytes, alg) {
-      if (alg && alg.name === 'ECDH') return Promise.resolve({ ecdhPub: Array.from(keyBytes) });
-      return Promise.resolve({ k: Array.from(keyBytes).join(',') });
+      if (alg && alg.name === 'ECDH') {
+        const b = Array.from(new Uint8Array(keyBytes));
+        return b.length === 65 && b[0] === 4 ? Promise.resolve({ ecdhPub: b }) : Promise.reject(new Error('geen punt'));
+      }
+      return Promise.resolve({ k: Array.from(new Uint8Array(keyBytes)).join(',') });
+    },
+    sign(alg, key, data) {
+      let h = 2166136261;
+      const seed = key.k + '|hmac|' + Array.from(new Uint8Array(data)).join(',');
+      for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619) >>> 0;
+      return Promise.resolve(__bytesUit(h, 32).buffer);
+    },
+    verify(alg, key, sig, data) {
+      return crypto.subtle.sign(alg, key, data).then(function (goed) {
+        const a = new Uint8Array(goed), b = new Uint8Array(sig);
+        return a.length === b.length && a.every(function (x, i) { return x === b[i]; });
+      });
     },
     deriveKey(params, key) { return Promise.resolve({ k: key.k + '|' + Array.from(params.info).join(',') }); },
     /* HKDF-bits: deterministisch uit sleutel plus info; ECDH-bits: symmetrisch
@@ -477,8 +494,9 @@ var crypto = {
       return Promise.resolve(__bytesUit(h, bits / 8).buffer);
     },
     generateKey(alg) {
-      const raw = new Uint8Array(32);
+      const raw = new Uint8Array(65);
       crypto.getRandomValues(raw);
+      raw[0] = 4;
       const arr = Array.from(raw);
       return Promise.resolve({ publicKey: { ecdhPub: arr }, privateKey: { ecdhPriv: arr } });
     },
@@ -529,7 +547,7 @@ var LINK_TTL = 10 * 60000, MAX_LINKS = 8192;
 var PROFIEL_TTL = 365 * 24 * 3600000, ONBEVESTIGD_TTL = 24 * 3600000, MAX_PROFIELEN = 65536;
 /* standaardWissenPerDag in adres.go: de nep-server kent maar een adres */
 var WIS_FOUT_MAX = 20;
-var KAMER_STILTE = 12 * 3600000, KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000;
+var KAMER_STILTE = 12 * 3600000, KAMER_STIL = 15 * 60000, KAMER_MAX = 3 * 3600000, POTJE_STIL = 12 * 3600000, POTJE_MAX = 48 * 3600000, MAX_KAMERS = 64, KAMER_RUST = 3000, MAX_WS_BYTES = 4 << 10;
 function __busNu() { return (typeof __datumBasis !== 'undefined' && __datumBasis !== null ? Date.now() : __klok) + __server.klok; }
 function __veegBussen() {
   for (var id in __server.buses) if (__server.buses[id].tot <= __busNu()) delete __server.buses[id];
@@ -819,6 +837,15 @@ var performance = { now: () => __klok };
 var requestAnimationFrame = function () { return 0; };
 var cancelAnimationFrame = function () {};
 
+function __lever(sock, data) {
+  const d = typeof __server.vertraging === 'function' ? __server.vertraging(sock, data) : 0;
+  const op = Math.max(__klok + d, sock.__laatsteLevering || 0);
+  sock.__laatsteLevering = op;
+  setTimeout(() => {
+    if (sock.readyState === 1 && sock.onmessage) sock.onmessage({ data });
+  }, op - __klok);
+}
+__server.lever = __lever;
 /* Nep-WebSocket met dezelfde relay-semantiek als de Go-server: eerste
    bericht is de join {room, seat}, daarna gaan berichten naar het andere
    stoeltje; welkom- en peer-signalen zoals in room.go. Aflevering loopt
@@ -839,15 +866,11 @@ function WebSocket(url) {
     if (self.onopen) self.onopen({});
   }, 0);
   /* __server.vertraging(sock, data) geeft een lijn die tijd kost (in ms); zoals een echte verbinding levert hij in
-     volgorde af, ook als een later bericht minder lang onderweg is */
-  const lever = (sock, data) => {
-    const d = typeof __server.vertraging === 'function' ? __server.vertraging(sock, data) : 0;
-    const op = Math.max(__klok + d, sock.__laatsteLevering || 0);
-    sock.__laatsteLevering = op;
-    setTimeout(() => {
-      if (sock.readyState === 1 && sock.onmessage) sock.onmessage({ data });
-    }, op - __klok);
-  };
+     volgorde af, ook als een later bericht minder lang onderweg is. Een relay die niet te vertrouwen is:
+     __server.relay(data, van, stuur, naar) krijgt elk bericht van een stoeltje; stuur(d) brengt d bij de ander (naar,
+     null zolang er niemand is), en wat de haak niet stuurt, komt niet aan. __server.lever(sock, data) stuurt een eigen
+     bericht naar een stoeltje. __server.relayLog, een lijst, krijgt elk bericht dat een speler stuurde. */
+  const lever = __lever;
   const peer = () => {
     const rm = self._rm;
     if (!rm) return null;
@@ -859,6 +882,8 @@ function WebSocket(url) {
   };
   this.send = function (data) {
     if (self.readyState !== 1) return;
+    /* zoals SetReadLimit(maxWsBytes) in room.go: een bericht boven 4 KiB sluit de lijn van wie het stuurde */
+    if (new TextEncoder().encode(String(data)).length > MAX_WS_BYTES) { self._sluit(1009, '', true); return; }
     if (!self._room) {
       let join = null;
       try { join = JSON.parse(data); } catch (e) {}
@@ -893,10 +918,9 @@ function WebSocket(url) {
     /* zoals room.go: een speler stuurt de berichten van de server zelf niet door */
     if (__serverBericht(data)) return;
     self._rm.bericht = __busNu();
-    /* __server.relay(data, van, stuur) speelt een relay die een test kwaad maakt: stuur(data) brengt een bericht bij de
-       ander, en wat de haak niet stuurt, komt niet aan */
+    if (__server.relayLog) __server.relayLog.push({ kamer: self._room, van: self._seat, data: data });
     const stuur = function (d) { const p = peer(); if (p) lever(p, d); };
-    if (typeof __server.relay === 'function') __server.relay(data, self, stuur); else stuur(data);
+    if (typeof __server.relay === 'function') __server.relay(data, self, stuur, peer()); else stuur(data);
   };
   /* code en reden zoals de browser ze meldt: 1008 met een reden als de server
      de verbinding weigert (room.go), 1006 als de lijn wegvalt zonder

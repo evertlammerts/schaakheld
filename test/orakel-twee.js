@@ -350,8 +350,8 @@ async function orakelTwee() {
 
   await regel('[4.1] een zet die in een lijn verdween die al kapot was: na het opnieuw verbinden dezelfde stand', async function (check) {
     const { wit, zwart } = await tweeZetten();
-    /* bij zwart gaat precies dit ene zetbericht verloren, wit merkt niets */
-    zwart.ev('(function () { var w = MP.ws, o = w.onmessage; w.onmessage = function (ev) { if (/"t":"zet"/.test(ev.data)) { w.onmessage = o; return; } o(ev); }; })()');
+    /* bij zwart gaat precies dit ene zetbericht verloren, wit merkt niets; het zegel verbergt de soort, dus valt het na het openen weg */
+    zwart.ev('(function () { var o = mpMsg; mpMsg = function (m) { if (m && m.t === "zet") { mpMsg = o; return; } return o(m); }; })()');
     zet(wit, 'g1f3');
     await wacht(1000);
     check('testopzet: zwart mist de zet', zwart.get('MP.S.hist.length') === 2);
@@ -3275,62 +3275,6 @@ async function orakelTwee() {
       !/nieuwste SchaakHeld/.test(tekstVan(fien, 'eindkaart')));
   });
 
-  await regel('[2.5] lukt de sleutel hier niet, dan zegt de strook dat, en alles is als voor de tik: de knop, of de vraag van de ander', async function (check) {
-    const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
-    await samenSpelen(daan, fien);
-    await geefOp(aanZet(daan, fien));
-    const echt = crypto.subtle.generateKey;
-    const kapot = function () { return Promise.reject(new Error('geen sleutel')); };
-    try {
-      crypto.subtle.generateKey = kapot;
-      tikTekst(daan, 'Vrienden worden');
-      await wacht();
-      check('Daan leest in de strook dat het hier niet lukt', /Dat lukt hier niet/.test(tekstVan(daan, 'bubble')));
-      check('de knop van Daan is weer als eerst, en Fien kreeg geen vraag', kanTikken(daan, 'Vrienden worden') &&
-        !/Gevraagd/.test(tekstVan(daan, 'eindkaart')) && !vraagOpKaart(fien));
-      crypto.subtle.generateKey = echt;
-      tikTekst(fien, 'Vrienden worden');
-      await wacht();
-      check('testopzet: Daan krijgt de vraag van Fien', vraagOpKaart(daan));
-      crypto.subtle.generateKey = kapot;
-      tikTekst(daan, 'Ja, vrienden');
-      await wacht();
-      check('Daan leest het weer, en de vraag van Fien staat er nog', /Dat lukt hier niet/.test(tekstVan(daan, 'bubble')) && vraagOpKaart(daan));
-      check('Fien wacht nog, en niemand heeft een vriend', /Gevraagd/.test(tekstVan(fien, 'ekWacht')) && !geheimen(fien) && !geheimen(daan));
-      crypto.subtle.generateKey = echt;
-      tikTekst(daan, 'Ja, vrienden');
-      await tel(10);
-      check('daarna lukt het: allebei vrienden, één geheim', !!geheimen(fien) && geheimen(fien) === geheimen(daan) && geheimen(fien).split(',').length === 1);
-    } finally { crypto.subtle.generateKey = echt; }
-  });
-
-  await regel('[2.5] een tik telt pas als de sleutel er is: lukt hij niet, dan verandert er niets, ook niet als de ander intussen vraagt', async function (check) {
-    const daan = maakApparaat('Daan'), fien = maakApparaat('Fien');
-    await samenSpelen(daan, fien);
-    await geefOp(aanZet(daan, fien));
-    await wacht();
-    const echt = crypto.subtle.generateKey;
-    let eerste = true;
-    /* alleen de sleutel van Daan lukt niet, en pas na 300 ms; in die tijd vraagt Fien */
-    crypto.subtle.generateKey = function () {
-      if (!eerste) return echt.apply(this, arguments);
-      eerste = false;
-      return new Promise(function (ja, nee) { setTimeout(function () { nee(new Error('geen sleutel')); }, 300); });
-    };
-    try {
-      tikTekst(daan, 'Vrienden worden');
-      await wacht(50);
-      tikTekst(fien, 'Vrienden worden');
-      for (let j = 0; j < 400; j++) await null;
-      await tel(5);
-      check('Daan leest dat het hier niet lukt en heeft de vraag van Fien voor zich; Fien leest Gevraagd',
-        /Dat lukt hier niet/.test(tekstVan(daan, 'bubble')) && vraagOpKaart(daan) && /Gevraagd/.test(tekstVan(fien, 'ekWacht')));
-      tikTekst(daan, 'Nu niet');
-      await tel(3);
-      check('na Nu niet van Daan: Fien heeft haar knop weer, en geen vraag van een Daan die niet vroeg', kanTikken(fien, 'Vrienden worden') && !vraagOpKaart(fien));
-    } finally { crypto.subtle.generateKey = echt; }
-  });
-
   await regel('[2.5] een vraag die openstaat als de revanche begint, en de ander herlaadt tijdens de revanche: aan het einde heeft die de vraag weer, en ja maakt één vriendschap', async function (check) {
     const { fien, daan } = await eindeTussenTwee();
     tikTekst(fien, 'Revanche');
@@ -3724,7 +3668,7 @@ async function orakelTwee() {
     await samenSpelen(fien, sem);
     await speel(fien, sem, 'e2e4');
     const d = opgeslagen(fien, SAMEN);
-    d.games.mnopqrstuvwx = { gameId: 'mnopqrstuvwx', fid: null, room: 'kamer2abc', seat: 'stoel2abc', host: true, myColor: 'w', gameNo: 1,
+    d.games.mnopqrstuvwx = { gameId: 'mnopqrstuvwx', fid: null, room: 'kamer2abc', seat: 'stoel2abc', sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1,
       moves: ['e2e4', 'e2e4'], peerName: 'Lotte', result: null, offer: null, shown: false, updated: 1 };
     fien.opslag.setItem(SAMEN, JSON.stringify(d));
     await wacht(10000);
@@ -4185,9 +4129,9 @@ async function orakelTwee() {
     ['een potje in de kaart zonder stoel', JSON.stringify({ v: 1, games: { abcdefghijkl: { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc',
       host: true, myColor: 'w', gameNo: 1, moves: ['e2e4'], peerName: 'Daan', result: null, updated: 1 } } })]
 ,
-    ['een uitslag die niet kan', JSON.stringify({ v: 1, games: { abcdefghijkl: { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc',
+    ['een uitslag die niet kan', JSON.stringify({ v: 1, games: { abcdefghijkl: { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc', sleutel: 'k'.repeat(43),
       host: true, myColor: 'w', gameNo: 1, moves: ['e2e4'], peerName: 'Daan', result: { kind: 'weg', by: 'w', ply: 1 }, updated: 1 } } })],
-    ['een zet die niet kan', JSON.stringify({ v: 1, games: { abcdefghijkl: { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc',
+    ['een zet die niet kan', JSON.stringify({ v: 1, games: { abcdefghijkl: { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc', sleutel: 'k'.repeat(43),
       host: true, myColor: 'w', gameNo: 1, moves: ['e2e4', 'e2e4'], peerName: 'Daan', result: null, updated: 1 } } })]
   ];
   for (const geval of kapotSamen) {
@@ -4707,7 +4651,7 @@ async function orakelTwee() {
     const { wit, zwart } = await tweeZetten();
     zwart.tik('backBtn');
     await wacht();
-    zwart.ev('(function () { var w = MP.ws, o = w.onmessage; w.onmessage = function (ev) { if (/"t":"zet"/.test(ev.data)) { w.onmessage = o; return; } o(ev); }; })()');
+    zwart.ev('(function () { var o = mpMsg; mpMsg = function (m) { if (m && m.t === "zet") { mpMsg = o; return; } return o(m); }; })()');
     await speel(wit, zwart, 'g1f3');
     check('testopzet: zwart mist de zet', zwart.get('MP.S.hist.length') === 2 && zwart.get('MP.open') === true);
     zwart.tik('verderKaart');
@@ -4718,13 +4662,10 @@ async function orakelTwee() {
   /* een stand van de ander zoals de app hem stuurt, met wat de test erin verandert */
   const standVan = function (x, anders) {
     return x.get('JSON.stringify(Object.assign({ t: "sync", id: MP.gameId, gameNo: MP.gameNo, jij: MP.myColor, result: null, offer: null,' +
-      'moves: MP.S.hist.map(function (u) { return { from: u.m.from, to: u.m.to, promo: u.m.promo || null }; }) }, ' + JSON.stringify(anders || {}) + '))');
+      'z: zettenNaarBus(MP.S.hist.map(function (u) { return moveKey(u.m); })) }, ' + JSON.stringify(anders || {}) + '))');
   };
   /* witte openingszetten zoals een stand ze draagt; twee keer dezelfde is een lijst die niet kan */
-  const zetVan = function (x, sleutels) {
-    return x.get('(function () { return ' + JSON.stringify(sleutels) + '.map(function (k) { var m = legalMoves(newGame()).find(function (z) { return moveKey(z) === k; }); ' +
-      'return { from: m.from, to: m.to, promo: null }; }); })()');
-  };
+  const zetVan = function (x, sleutels) { return x.get('zettenNaarBus(' + JSON.stringify(sleutels) + ')'); };
 
   await regel('[4.1] een stand geeft alleen een einde dat de ander kan geven, in de stand waarin het viel', async function (check) {
     const { wit } = await tweeZetten();
@@ -4735,9 +4676,8 @@ async function orakelTwee() {
     wit.ev('mpMsg(' + standVan(wit, { result: { kind: 'opgave', by: hun, ply: 1 } }) + ')');
     await wacht();
     check('een opgave bij een andere stand telt niet', wit.get('session.over') === false && wit.get('MP.result') === null);
-    const anders = wit.get('(function () { var S = newGame(); ["d2d4", "d7d5"].forEach(function (k) { makeMove(S, legalMoves(S).find(function (m) { return moveKey(m) === k; })); }); ' +
-      'return S.hist.map(function (u) { return { from: u.m.from, to: u.m.to, promo: null }; }); })()');
-    wit.ev('mpMsg(' + standVan(wit, { moves: anders, result: { kind: 'opgave', by: hun, ply: 2 } }) + ')');
+    const anders = wit.get('zettenNaarBus(["d2d4", "d7d5"])');
+    wit.ev('mpMsg(' + standVan(wit, { z: anders, result: { kind: 'opgave', by: hun, ply: 2 } }) + ')');
     await wacht();
     check('een opgave aan het eind van andere zetten telt niet', wit.get('session.over') === false && wit.get('MP.result') === null);
     wit.ev('mpMsg({ t: "opgave", gameNo: MP.gameNo, ply: 99 })');
@@ -4814,9 +4754,9 @@ async function orakelTwee() {
 
   await regel('[4.1] Weghalen haalt alleen het vriendenpotje weg dat niet te lezen is; een einde dat wacht, blijft en telt', async function (check) {
     const o = maakOpslag();
-    const goed = { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc', host: true, myColor: 'w', gameNo: 1, moves: ZETTEN22,
+    const goed = { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc', sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, moves: ZETTEN22,
       peerName: 'Daan', result: { kind: 'opgave', by: 'b', ply: 22 }, offer: null, shown: false, updated: 2 };
-    const kapot = { gameId: 'mnopqrstuvwx', fid: null, room: 'kamer2abc', seat: 'stoel2abc', host: true, myColor: 'w', gameNo: 1, moves: ['e2e4', 'e2e4'],
+    const kapot = { gameId: 'mnopqrstuvwx', fid: null, room: 'kamer2abc', seat: 'stoel2abc', sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, moves: ['e2e4', 'e2e4'],
       peerName: 'Sem', result: null, offer: null, shown: false, updated: 1 };
     o.setItem(SAMEN, JSON.stringify({ v: 1, games: { abcdefghijkl: goed, mnopqrstuvwx: kapot } }));
     const a = maakApparaat('Fien', { opslag: o });
@@ -4836,9 +4776,9 @@ async function orakelTwee() {
 
   await regel('[4.1] een nieuw vriendenpotje haalt een potje weg dat niet te lezen is, zoals het venster zegt; een einde dat wacht, blijft', async function (check) {
     const o = maakOpslag();
-    const goed = { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc', host: true, myColor: 'w', gameNo: 1, moves: ZETTEN22,
+    const goed = { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc', sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, moves: ZETTEN22,
       peerName: 'Lotte', result: { kind: 'opgave', by: 'b', ply: 22 }, offer: null, shown: false, updated: 2 };
-    const kapot = { gameId: 'mnopqrstuvwx', fid: null, room: 'kamer2abc', seat: 'stoel2abc', host: true, myColor: 'w', gameNo: 1, moves: ['e2e4'],
+    const kapot = { gameId: 'mnopqrstuvwx', fid: null, room: 'kamer2abc', seat: 'stoel2abc', sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, moves: ['e2e4'],
       peerName: 'Sem', result: { kind: 'weg', by: 'w', ply: 1 }, offer: null, shown: false, updated: 1 };
     o.setItem(SAMEN, JSON.stringify({ v: 1, games: { abcdefghijkl: goed, mnopqrstuvwx: kapot } }));
     const fien = maakApparaat('Fien', { opslag: o }), daan = maakApparaat('Daan');
@@ -4856,9 +4796,9 @@ async function orakelTwee() {
 
   await regel('[4.1] na het openen gaat de verbinding naar het potje dat loopt, niet naar een afgelopen potje ernaast', async function (check) {
     const o = maakOpslag();
-    const af = { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc', host: true, myColor: 'w', gameNo: 1, moves: ['e2e4'],
+    const af = { gameId: 'abcdefghijkl', fid: null, room: 'kamer1abc', seat: 'stoel1abc', sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, moves: ['e2e4'],
       peerName: 'Daan', result: { kind: 'opgave', by: 'b', ply: 1 }, offer: null, shown: false, updated: 9 };
-    const loopt = { gameId: 'mnopqrstuvwx', fid: null, room: 'kamer2abc', seat: 'stoel2abc', host: true, myColor: 'w', gameNo: 1, moves: ['e2e4', 'e7e5'],
+    const loopt = { gameId: 'mnopqrstuvwx', fid: null, room: 'kamer2abc', seat: 'stoel2abc', sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, moves: ['e2e4', 'e7e5'],
       peerName: 'Sem', result: null, offer: null, shown: false, updated: 1 };
     o.setItem(SAMEN, JSON.stringify({ v: 1, games: { abcdefghijkl: af, mnopqrstuvwx: loopt } }));
     const a = maakApparaat('Fien', { opslag: o });
@@ -4869,9 +4809,8 @@ async function orakelTwee() {
     const { wit, zwart } = await tweeZetten();
     geenNetwerk(wit);
     await wacht(3000);
-    const stand = zwart.get('(function () { var S = newGame(); ["e2e4", "e7e5", "g1f3"].forEach(function (k) { makeMove(S, legalMoves(S).find(function (m) { return moveKey(m) === k; })); });' +
-      'return JSON.stringify({ t: "sync", id: MP.gameId, gameNo: MP.gameNo, jij: MP.myColor, result: { kind: "opgave", by: other(MP.myColor), ply: 3 }, offer: null,' +
-      'moves: S.hist.map(function (u) { return { from: u.m.from, to: u.m.to, promo: null }; }) }); })()');
+    const stand = zwart.get('JSON.stringify({ t: "sync", id: MP.gameId, gameNo: MP.gameNo, jij: MP.myColor, result: { kind: "opgave", by: other(MP.myColor), ply: 3 }, offer: null,' +
+      'z: zettenNaarBus(["e2e4", "e7e5", "g1f3"]) })');
     zwart.ev('mpMsg(' + stand + ')');
     await wacht();
     check('de zet staat erin en het potje is uit', zwart.get('MP.S.hist.length') === 3 && zwart.get('session.over') === true && eindziet(zwart, 'WINT'));
@@ -4902,18 +4841,18 @@ async function orakelTwee() {
     await samenSpelen(a, b);
     await speel(a, b, 'e2e4');
     const host = a.get('MP.host') ? a : b, gast = host === a ? b : a, nr = host.get('MP.gameNo');
-    host.ev('mpMsg(' + JSON.stringify({ t: 'sync', id: 'AAAAAAAAAAAB', gameNo: nr + 1, jij: 'w', moves: [], result: null, offer: null }) + ')');
+    host.ev('mpMsg(' + JSON.stringify({ t: 'sync', id: 'AAAAAAAAAAAB', gameNo: nr + 1, jij: 'w', z: '', result: null, offer: null }) + ')');
     await wacht();
     check('een gast geeft de gastheer geen nieuw potje', host.get('MP.gameNo') === nr && host.get('MP.S.hist.length') === 1);
     telStanden(host);
-    host.ev('mpMsg(' + JSON.stringify({ t: 'sync', id: 'AAAAAAAAAAAB', gameNo: nr - 1, jij: 'w', moves: [], result: null, offer: null }) + ')');
+    host.ev('mpMsg(' + JSON.stringify({ t: 'sync', id: 'AAAAAAAAAAAB', gameNo: nr - 1, jij: 'w', z: '', result: null, offer: null }) + ')');
     await wacht();
     check('een stand van een ouder potje krijgt de stand van nu terug', standen(host) === 1);
     await geefOp(gast);
-    gast.ev('mpMsg(' + JSON.stringify({ t: 'sync', id: 'AAAAAAAAAAAC', gameNo: nr + 1, jij: 'b', moves: zetVan(gast, ['d2d4', 'd2d4']), result: null, offer: null }) + ')');
+    gast.ev('mpMsg(' + JSON.stringify({ t: 'sync', id: 'AAAAAAAAAAAC', gameNo: nr + 1, jij: 'b', z: zetVan(gast, ['d2d4', 'd2d4']), result: null, offer: null }) + ')');
     await wacht();
     check('een stand met een zet die niet kan, begint niets', gast.get('MP.gameNo') === nr && gast.get('MP.gameId') !== 'AAAAAAAAAAAC');
-    gast.ev('mpMsg(' + JSON.stringify({ t: 'sync', id: 'AAAAAAAAAAAD', gameNo: nr + 1, jij: 'b', moves: zetVan(gast, ['d2d4']), result: null, offer: null }) + ')');
+    gast.ev('mpMsg(' + JSON.stringify({ t: 'sync', id: 'AAAAAAAAAAAD', gameNo: nr + 1, jij: 'b', z: zetVan(gast, ['d2d4']), result: null, offer: null }) + ')');
     await wacht();
     check('de gast begint het nieuwe potje vanuit de stand', gast.get('MP.gameNo') === nr + 1 && gast.get('MP.gameId') === 'AAAAAAAAAAAD' &&
       gast.get('MP.myColor') === 'b' && gast.get('MP.S.hist.length') === 1 && gast.get('!!session && session.S === MP.S && !session.over'));

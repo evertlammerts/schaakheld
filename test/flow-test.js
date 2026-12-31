@@ -1320,6 +1320,11 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   var img = toRGBA(QR.qrMatrix(linkUrl), 4, 4);
   var dec = jsQR(img.data, img.width, img.height);
   ok('scan: jsQR leest onze eigen koppel-QR terug', !!dec && dec.data === linkUrl);
+  /* de speel-URL draagt het geheim van de kamer; vanuit de iOS-app staat het lange webadres ervoor */
+  var speelUrl = WEBADRES + 'index.html#' + PLAY_PREFIX + 'zW_Mn7fF3mkK0q-UYDaVbw.G2brQ9_TwApaNNOCYGMTIw.' + 'a1'.repeat(16);
+  var speelBeeld = (function () { try { return toRGBA(QR.qrMatrix(speelUrl), 4, 4); } catch (e) { return null; } })();
+  var speelDec = speelBeeld && jsQR(speelBeeld.data, speelBeeld.width, speelBeeld.height);
+  ok('scan: jsQR leest een speel-QR met het geheim van de kamer terug, ook op het langste adres', !!speelDec && speelDec.data === speelUrl);
 
   /* de payload-verwerkers dispatchen los van het URL-fragment (dat is wat de
      scanner ze voert): geldig -> true (opent de bevestiging via een fetch),
@@ -1329,7 +1334,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   for (var sq = 0; sq < 12; sq++) await null; /* confirmLinkFlow-fetch + modal laten draaien */
   closeModal();
   ok('scan: kapotte payload geweigerd', handleLinkString('geen-punt-hierin') === false);
-  ok('scan: speel-payload opent "Meespelen?"', handlePlayString('zW_Mn7fF3mkK0q-UYDaVbw.G2brQ9_TwApaNNOCYGMTIw') === true &&
+  ok('scan: speel-payload opent "Meespelen?"', handlePlayString('zW_Mn7fF3mkK0q-UYDaVbw.G2brQ9_TwApaNNOCYGMTIw.' + 'a1'.repeat(16)) === true &&
     __els.modalBox.innerHTML.indexOf('Meespelen') >= 0);
   ok('scan: de vraag zegt dat een link ook van een vreemde kan komen',
     __els.modalBox.innerHTML.indexOf('Iemand wil een potje met je schaken. Een link kan ook van een vreemde komen. Speel alleen als je zeker weet wie het is.') >= 0);
@@ -1629,7 +1634,46 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   ok('sync: laatste stand versleuteld op de server', cntSum(opServer.cnt.stars || {}) >= 5);
 
   /* ---------- samen spelen: QR-route, potje, revanche, weg ---------- */
-  var tikje = async function () { drainTimers(); for (var j = 0; j < 30; j++) await null; drainTimers(); };
+  /* na de laatste ronde nog beloftes: wat verzegeld aankwam, gaat dan open */
+  var tikje = async function () { drainTimers(); for (var j = 0; j < 30; j++) await null; drainTimers(); for (j = 0; j < 30; j++) await null; };
+  /* Een maatje zonder app aan de andere kant van de relay. Het doet de uitwisseling en het zegel met de functies van de
+     app zelf: zeg() stuurt verzegeld, inbox houdt wat het opende en wat de relay zelf zei, draad de lengte van elk
+     verzegeld bericht zoals de relay het zag. Een nieuw eerste bericht van de app is een nieuwe uitwisseling. */
+  var ruwMaatje = function (kamer, gastheer, geheim) {
+    var s = new WebSocket('ws://nep'), rij = Promise.resolve(), volg = 0, eigen = null, verstuurd = false, zegels = null;
+    s.inbox = []; s.draad = []; s.isk = null; s.sessie = 1;
+    var stuurEerste = async function () {
+      if (!eigen) eigen = kamerBegin();
+      var e = await eigen;
+      if (!verstuurd) { verstuurd = true; s.send(JSON.stringify(kamerEerste(e))); }
+      return e;
+    };
+    s.onmessage = function (ev) {
+      var m = JSON.parse(ev.data);
+      rij = rij.then(async function () {
+        if ((m.t === 'welkom' && m.peer) || (m.t === 'peer' && m.aan)) await stuurEerste();
+        if (m.t === 'sleutel') {
+          if (s.isk) { eigen = null; verstuurd = false; s.isk = null; zegels = null; }
+          var e = await stuurEerste(), isk = await kamerIsk(e.kp, kamer, gastheer, e, kamerLees(m), geheim || new Uint8Array(0));
+          zegels = await kamerZegels(isk, gastheer);
+          s.isk = isk;
+          s.send(JSON.stringify({ t: 'bevestig', tag: b64url(await kamerTag(isk, gastheer)) }));
+        } else if (m.t === 'dicht') {
+          var t = zegels && await kamerOpen(zegels.in, b64urlBytes(m.d));
+          if (t) { s.inbox.push(JSON.parse(t).m); s.draad.push([ev.data.length, JSON.parse(t).m.t]); }
+        } else if (m.t !== 'bevestig') s.inbox.push(m);
+      });
+    };
+    /* af als het bericht op de relay staat */
+    s.zeg = function (m) {
+      var tekst = JSON.stringify({ s: s.sessie, n: volg++, m: m });
+      rij = rij.then(async function () { s.send(JSON.stringify({ t: 'dicht', d: b64url(await kamerDicht(zegels.uit, tekst)) })); });
+      return rij;
+    };
+    return s;
+  };
+  /* de uitwisseling kost beloftes aan beide kanten: tikken tot allebei de sleutel hebben */
+  var ruilKlaar = async function (s) { for (var j = 0; j < 12 && !(s.isk && MP && MP.isk && MP.zegels); j++) await tikje(); await tikje(); };
   await mpHostQR();
   await tikje();
   ok('mp: kamer gemaakt en QR-wachtscherm', !!MP && MP.host === true &&
@@ -1637,16 +1681,14 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     __els.modalBox.innerHTML.indexOf('Wachten') >= 0);
 
   var gastTok = __server.wsrooms[MP.room].order[1];
-  var maat = new WebSocket('ws://nep');
-  maat.inbox = [];
-  maat.onmessage = function (e) { maat.inbox.push(JSON.parse(e.data)); };
+  var maat = ruwMaatje(MP.room, false, hexBytes(MP.route.geheim));
   await tikje();
   maat.send(JSON.stringify({ room: MP.room, seat: gastTok }));
-  await tikje();
-  maat.send(JSON.stringify({ t: 'hallo', naam: 'Fien' }));
+  await ruilKlaar(maat);
+  await maat.zeg({ t: 'hallo', naam: 'Fien' });
   await tikje();
   ok('mp: verbonden-scherm met emoji-trio', __els.modalBox.innerHTML.indexOf('Fien') >= 0 &&
-    __els.modalBox.innerHTML.indexOf(mpEmojiTrio(MP.room)) >= 0);
+    !!MP.plaatjes && __els.modalBox.innerHTML.indexOf(MP.plaatjes) >= 0);
   ok('mp: maatje kreeg ons hallo', maat.inbox.some(function (m) { return m.t === 'hallo'; }));
 
   fire(__els.mpGo, 'click');
@@ -1656,10 +1698,10 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     MP.gameNo === 1 && !!startMsg && ((MP.myColor === 'w') === (startMsg.jij === 'b')));
   ok('mp: beurt volgt de kleur', (BD.mode === 'move') === (MP.myColor === 'w'));
 
-  var maatZet = function (n) {
+  var maatZet = async function (n) {
     var zm = legalMoves(session.S)[0];
-    maat.send(JSON.stringify({ t: 'zet', from: zm.from, to: zm.to,
-      promo: zm.promo || null, n: n, gameNo: MP.gameNo }));
+    await maat.zeg({ t: 'zet', from: zm.from, to: zm.to,
+      promo: zm.promo || null, n: n, gameNo: MP.gameNo });
   };
   if (MP.myColor === 'w') {
     commitKid(legalMoves(session.S).find(function (x) {
@@ -1668,11 +1710,11 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     await tikje();
     ok('mp: eigen zet verstuurd, beurt voorbij', BD.mode === 'off' &&
       maat.inbox.some(function (m) { return m.t === 'zet' && m.n === 1; }));
-    maatZet(2);
+    await maatZet(2);
     await tikje();
     ok('mp: zet van maatje toegepast', session.S.hist.length === 2 && BD.mode === 'move');
   } else {
-    maatZet(1);
+    await maatZet(1);
     await tikje();
     ok('mp: zet van maatje toegepast', session.S.hist.length === 1 && BD.mode === 'move');
     commitKid(legalMoves(session.S)[0]);
@@ -1684,21 +1726,18 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   /* hersync: het maatje levert de zettenlijst, de client speelt na. Dit
      is de regressie voor de bug waar parseFEN de zetteller op 0 zette. */
   maat.inbox.length = 0;
-  maat.send(JSON.stringify({ t: 'sync?' }));
+  await maat.zeg({ t: 'sync?' });
   await tikje();
   var syncMsg = maat.inbox.filter(function (m) { return m.t === 'sync'; })[0];
-  ok('mp: sync levert de zettenlijst', !!syncMsg && Array.isArray(syncMsg.moves) &&
-    syncMsg.moves.length === session.S.hist.length && syncMsg.jij !== MP.myColor);
+  ok('mp: sync levert de zettenlijst', !!syncMsg && Array.isArray(potjeZetten(syncMsg.z)) &&
+    potjeZetten(syncMsg.z).length === session.S.hist.length && syncMsg.jij !== MP.myColor);
   /* de client vraagt na een gat zelf om sync; simuleer dat en lever een
      lijst met een extra zet van het maatje erin */
   var plyVoor = session.S.hist.length;
-  var lijst = session.S.hist.map(function (u) { return { from: u.m.from, to: u.m.to, promo: u.m.promo || null }; });
-  if (session.S.turn !== MP.myColor) {
-    var extra = legalMoves(session.S)[0];
-    lijst.push({ from: extra.from, to: extra.to, promo: extra.promo || null });
-  }
+  var lijst = session.S.hist.map(function (u) { return moveKey(u.m); });
+  if (session.S.turn !== MP.myColor) lijst.push(moveKey(legalMoves(session.S)[0]));
   MP.syncWanted = true;
-  maat.send(JSON.stringify({ t: 'sync', moves: lijst, jij: MP.myColor === 'w' ? 'b' : 'w', gameNo: 1, over: false }));
+  await maat.zeg({ t: 'sync', z: zettenNaarBus(lijst), jij: MP.myColor === 'w' ? 'b' : 'w', gameNo: 1, over: false });
   await tikje();
   ok('mp: hersync herstelt zetteller (geen reset naar 0)',
     session.S.hist.length === lijst.length && session.S.hist.length >= plyVoor &&
@@ -1717,8 +1756,8 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     : parseFEN('4k1K1/4p3/8/8/8/8/8/8 b - - 0 1');
   BD.mode = 'move';
   var histVals = session.S.hist.length;
-  maat.send(JSON.stringify({ t: 'zet', from: sqFromAlg('e2'), to: sqFromAlg('e4'),
-    promo: null, n: histVals + 1, gameNo: MP.gameNo }));
+  await maat.zeg({ t: 'zet', from: sqFromAlg('e2'), to: sqFromAlg('e4'),
+    promo: null, n: histVals + 1, gameNo: MP.gameNo });
   await tikje();
   ok('mp: maatje mag onze kleur niet zetten', session.S.hist.length === histVals);
 
@@ -1741,7 +1780,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   var kleurVoor = MP.myColor;
   fire(__els.mpRev, 'click');
   await tikje();
-  maat.send(JSON.stringify({ t: 'revanche' }));
+  await maat.zeg({ t: 'revanche' });
   await tikje();
   ok('mp: revanche wisselt kleur en start opnieuw', MP.gameNo === 2 &&
     MP.myColor !== kleurVoor && session.S.hist.length === 0 && session.over === false &&
@@ -1753,13 +1792,13 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   var kleurNu = MP.myColor, gnNu = MP.gameNo;
   commitKid(legalMoves(session.S).find(function (x) { return alg(x.from) === 'e2' && alg(x.to) === 'e4'; }));
   await tikje();
-  maat.send(JSON.stringify({ t: 'start', jij: MP.myColor === 'w' ? 'w' : 'b', n: 99 }));
+  await maat.zeg({ t: 'start', jij: MP.myColor === 'w' ? 'w' : 'b', n: 99 });
   await tikje();
   ok('mp: host negeert een start van de gast', MP.myColor === kleurNu &&
     MP.gameNo === gnNu && session.S.hist.length === 1);
 
   /* het maatje stopt ermee */
-  maat.send(JSON.stringify({ t: 'weg' }));
+  await maat.zeg({ t: 'weg' });
   await tikje();
   ok('mp: afscheid als het maatje stopt', MP === null &&
     __els.modalBox.innerHTML.indexOf('gestopt') >= 0);
@@ -1767,27 +1806,25 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   await tikje();
 
   /* ---------- samen spelen: gast via de speel-QR ---------- */
-  var r2 = await (await fetch(SYNC_URL + '/v1/room', { method: 'POST' })).json();
-  var hostSock = new WebSocket('ws://nep');
-  hostSock.inbox = [];
-  hostSock.onmessage = function (e) { hostSock.inbox.push(JSON.parse(e.data)); };
+  var r2 = await (await fetch(SYNC_URL + '/v1/room', { method: 'POST' })).json(), geheim2 = bytesHex(randBytes(16));
+  var hostSock = ruwMaatje(r2.room, true, hexBytes(geheim2));
   await tikje();
   hostSock.send(JSON.stringify({ room: r2.room, seat: r2.seat }));
   await tikje();
-  location.hash = '#SHPLAY1:' + r2.room + '.' + r2.guest;
+  location.hash = '#' + PLAY_PREFIX + r2.room + '.' + r2.guest + '.' + geheim2;
   ok('mp gast: speelfragment herkend en gewist', checkPlayFragment() === true &&
     location.hash === '');
   fire(__els.mpJa, 'click');
-  await tikje();
-  hostSock.send(JSON.stringify({ t: 'hallo', naam: 'Mo' }));
+  await ruilKlaar(hostSock);
+  await hostSock.zeg({ t: 'hallo', naam: 'Mo' });
   await tikje();
   ok('[4.7] mp gast: wachten tot de host start, en de kaart zegt wie', __els.modalBox.innerHTML.indexOf('Wacht tot Mo op Spelen tikt. Dan loot de app wie met wit begint.') >= 0);
-  hostSock.send(JSON.stringify({ t: 'start', jij: 'b', n: 1 }));
+  await hostSock.zeg({ t: 'start', jij: 'b', n: 1 });
   await tikje();
   ok('mp gast: potje als zwart, wit is aan zet', !!session && session.online === true &&
     MP.myColor === 'b' && BD.mode === 'off');
   var wz = legalMoves(session.S)[0];
-  hostSock.send(JSON.stringify({ t: 'zet', from: wz.from, to: wz.to, promo: null, n: 1, gameNo: 1 }));
+  await hostSock.zeg({ t: 'zet', from: wz.from, to: wz.to, promo: null, n: 1, gameNo: 1 });
   await tikje();
   ok('mp gast: zet van de host toegepast', session.S.hist.length === 1 && BD.mode === 'move');
   ok('mp gast: hallo en hersync-vraag verstuurd', hostSock.inbox.some(function (m) {
@@ -1964,7 +2001,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   mpStop();
 
   /* ← Home midden in een potje gaat naar huis en houdt potje en verbinding */
-  MP = { room: 'kamer-test-1', seat: 'stoel-test-1', host: true, myColor: 'w', gameNo: 1, revMine: false,
+  MP = { room: 'kamer-test-1', seat: 'stoel-test-1', isk: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, revMine: false,
     revTheirs: false, peerName: 'Fien', open: false, weg: false, gameId: 'potje-test-1' };
   mpBeginGame();
   fire(__els.backBtn, 'click');
@@ -1985,7 +2022,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   ok('mp: na afloop gaat ← Home gewoon naar huis, zonder kaart voor dit potje', session === null && !/Verder: je potje met Fien/.test(__els.verder.innerHTML || ''));
   mpStop(true);
   /* een tweede vriendenpotje zou het bewaarde overschrijven: dat kan pas als het eerste klaar is */
-  MP = { room: 'kamer-test-2', seat: 'stoel-test-2', host: true, myColor: 'w', gameNo: 1, revMine: false,
+  MP = { room: 'kamer-test-2', seat: 'stoel-test-2', isk: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1, revMine: false,
     revTheirs: false, peerName: 'Fien', open: false, weg: false, gameId: 'potje-test-2' };
   mpBeginGame();
   fire(__els.backBtn, 'click');
@@ -1997,7 +2034,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   opslag(SAMEN_KEY, null);
   /* terug in de kamer na een herlading: de sessie is een hoger dan bewaard, en dat staat meteen bewaard */
   var hervatMet = function (extra) {
-    var r = Object.assign({ gameId: 'potje-sessie', room: 'kamer-sessie', seat: 'stoel-sessie', host: true, myColor: 'w', gameNo: 1,
+    var r = Object.assign({ gameId: 'potje-sessie', room: 'kamer-sessie', seat: 'stoel-sessie', sleutel: 'k'.repeat(43), host: true, myColor: 'w', gameNo: 1,
       moves: ['e2e4'], peerName: 'Fien', fid: null, result: null, offer: null, shown: false, updated: Date.now() }, extra);
     schrijfSamen({ 'potje-sessie': r });
     samenHervat(leesSamen());
@@ -2062,7 +2099,7 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   closeModal();
   mpStop();
 
-  /* ---------- vrienden: worden (ECDH over de relay), uitnodigen (brievenbus), weghalen ---------- */
+  /* vrienden: worden (uit de sleutel van de kamer), uitnodigen (brievenbus), weghalen */
   goHome();
   DOC.friends = {}; P.friends = DOC.friends;
   /* de nep-crypto moet verschillende uitwisselingen ook echt verschillende
@@ -2070,22 +2107,20 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
      elkaar over */
   var proefGeheim = {};
   for (i = 0; i < 40; i++) {
-    var pA = await ecdhStart(), pB = await ecdhStart();
-    proefGeheim[await ecdhFinish(pA.kp, pB.pub)] = 1;
+    var pA = await kamerBegin(), pB = await kamerBegin();
+    proefGeheim[b64url(await kamerIsk(pA.kp, 'proefkamer', true, pA, pB, new Uint8Array(0)))] = 1;
   }
   ok('nep-crypto: veertig uitwisselingen geven veertig verschillende geheimen',
     Object.keys(proefGeheim).length === 40);
-  var vk = __nieuweKamer();
-  mpStart(vk.id, vk.host, true);
-  var vmaat = new WebSocket('ws://nep');
-  vmaat.inbox = [];
-  vmaat.onmessage = function (e) { vmaat.inbox.push(JSON.parse(e.data)); };
+  var vk = __nieuweKamer(), vGeheim = bytesHex(randBytes(16));
+  mpStart(vk.id, vk.host, true, { soort: 'link', geheim: vGeheim });
+  var vmaat = ruwMaatje(vk.id, false, hexBytes(vGeheim));
   /* wat Mila over vrienden vasthoudt, gaat zoals in de app met een groet mee */
-  var milaGroet = function (vr) { vmaat.send(JSON.stringify({ t: 'hallo', naam: 'Mila', sessie: vr.sessie, vr: vr })); };
+  var milaGroet = function (vr) { return vmaat.zeg({ t: 'hallo', naam: 'Mila', sessie: vr.sessie, vr: vr }); };
   await tikje();
   vmaat.send(JSON.stringify({ room: vk.id, seat: vk.gast }));
-  await tikje();
-  vmaat.send(JSON.stringify({ t: 'hallo', naam: 'Mila', sessie: 1 }));
+  await ruilKlaar(vmaat);
+  await vmaat.zeg({ t: 'hallo', naam: 'Mila', sessie: 1 });
   await tikje();
   closeModal();
   /* een afgelopen online potje biedt "vrienden worden" aan, tenzij je al vrienden bent */
@@ -2098,17 +2133,19 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   fire(__els.mpVriend, 'click');
   for (i = 0; i < 30; i++) await null;
   await tikje();
-  var vraag = vmaat.inbox.filter(function (m) { return m.t === 'hallo' && m.vr && m.vr.wil === 1 && m.vr.pub; }).pop();
-  ok('vriend: wat dit kind wil, gaat als toestand met de publieke sleutel over de relay, K zelf niet',
-    !!vraag && geldigePub(vraag.vr.pub) && !vraag.vr.k && !vraag.k && !P.friends[Object.keys(P.friends)[0]]);
-  /* het maatje zegt ja: eigen sleutelpaar, en het zag ons willen */
-  var mKp = await ecdhStart();
-  var mK = await ecdhFinish(mKp.kp, vraag.vr.pub);
-  milaGroet({ sessie: 1, pub: mKp.pub, wil: 1, nee: 0, zag: 1, voor: vraag.vr.sessie });
+  var vraag = vmaat.inbox.filter(function (m) { return m.t === 'hallo' && m.vr && m.vr.wil === 1; }).pop();
+  ok('vriend: wat dit kind wil, gaat als toestand verzegeld over de relay, zonder sleutel en zonder K',
+    !!vraag && !('pub' in vraag.vr) && !vraag.vr.k && !vraag.k && !P.friends[Object.keys(P.friends)[0]] &&
+    vmaat.draad.some(function (d) { return d[1] === 'hallo'; }));
+  /* het geheim zoals Mila het maakt: uit de sleutel van de kamer en de twee sessies, die van de gastheer eerst */
+  var milaK = async function (onze) { return b64url(await kamerVriend(vmaat.isk, onze, 1)); };
+  /* het maatje zegt ja, en het zag ons willen */
+  var mK = await milaK(vraag.vr.sessie);
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 1, voor: vraag.vr.sessie });
   await tikje();
   var fids = Object.keys(P.friends);
-  ok('vriend: opgeslagen in de CRDT met hetzelfde geheim als het maatje, de rol uit de volgorde van de sleutels', fids.length === 1 &&
-    P.friends[fids[0]].k === mK && P.friends[fids[0]].host === (vraag.vr.pub < mKp.pub) && P.friends[fids[0]].naam === 'Mila' &&
+  ok('vriend: opgeslagen in de CRDT met hetzelfde geheim als het maatje, de rol uit de kamer', fids.length === 1 &&
+    P.friends[fids[0]].k === mK && P.friends[fids[0]].host === true && P.friends[fids[0]].naam === 'Mila' &&
     fids[0] === (await sha256hex(mK)).slice(0, 16) && !!DOC.friends[fids[0]]);
   ok('vriend: bevestiging met dezelfde drie plaatjes', __els.modalBox.innerHTML.indexOf('nu vrienden') >= 0 &&
     __els.modalBox.innerHTML.indexOf(friendTrio(mK)) >= 0 && MP.viaFriend === fids[0]);
@@ -2120,15 +2157,19 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
      vriend een bewijs uit K en het kamernummer, dus herkennen de twee
      elkaar en wordt "vrienden worden" niet nog eens aangeboden - dat zou
      een tweede geheim met dezelfde persoon maken */
-  mpStart(vk.id, vk.host, true);
-  await tikje();
+  mpStart(vk.id, vk.host, true, { soort: 'link', geheim: vGeheim });
+  await ruilKlaar(vmaat);
   var onsHallo = vmaat.inbox.filter(function (m) { return m.t === 'hallo'; }).pop();
-  var bewijsMila = b64url(await hkdfBits(mK, 'hallo-' + vk.id, 12));
+  /* het bewijs hangt aan de rol in de kamer: wat de gastheer stuurt, kan de gast niet terugsturen */
+  var bewijsOns = b64url(await hkdfBits(mK, 'hallo-gastheer-' + vk.id, 12)), bewijsMila = b64url(await hkdfBits(mK, 'hallo-gast-' + vk.id, 12));
   ok('bewijs: ons hallo draagt het bewijs dat alleen Mila kan narekenen, tussen willekeur die niets zegt',
     !!onsHallo && Array.isArray(onsHallo.bewijzen) && onsHallo.bewijzen.length === MAX_FRIENDS &&
-    onsHallo.bewijzen.indexOf(bewijsMila) >= 0 && onsHallo.bewijzen.indexOf(mK) < 0 &&
+    onsHallo.bewijzen.indexOf(bewijsOns) >= 0 && onsHallo.bewijzen.indexOf(bewijsMila) < 0 && onsHallo.bewijzen.indexOf(mK) < 0 &&
     onsHallo.bewijzen.every(function (b) { return /^[A-Za-z0-9_-]{16}$/.test(b); }));
-  vmaat.send(JSON.stringify({ t: 'hallo', naam: 'Mila', bewijzen: [bewijsMila] }));
+  await vmaat.zeg({ t: 'hallo', naam: 'Mila', bewijzen: [bewijsOns] });
+  await tikje();
+  ok('bewijs: ons eigen bewijs, teruggestuurd, herkent niemand', MP.viaFriend == null);
+  await vmaat.zeg({ t: 'hallo', naam: 'Mila', bewijzen: [bewijsMila] });
   await tikje();
   ok('bewijs: wij herkennen Mila aan haar bewijs', MP.viaFriend === fid);
   closeModal();
@@ -2142,14 +2183,14 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   session = null;
   /* een bewijs uit een andere kamer telt niet, en rommel evenmin */
   mpStop();
-  mpStart(vk.id, vk.host, true);
-  await tikje();
-  var bewijsElders = b64url(await hkdfBits(mK, 'hallo-andere-kamer', 12));
-  vmaat.send(JSON.stringify({ t: 'hallo', naam: 'Mila', bewijzen: [bewijsElders] }));
+  mpStart(vk.id, vk.host, true, { soort: 'link', geheim: vGeheim });
+  await ruilKlaar(vmaat);
+  var bewijsElders = b64url(await hkdfBits(mK, 'hallo-gast-anderekamer1', 12));
+  await vmaat.zeg({ t: 'hallo', naam: 'Mila', bewijzen: [bewijsElders] });
   await tikje();
   ok('bewijs: een bewijs uit een andere kamer herkent niets', MP.viaFriend == null);
-  vmaat.send(JSON.stringify({ t: 'hallo', naam: 'Mila', bewijzen: 'geen lijst' }));
-  vmaat.send(JSON.stringify({ t: 'hallo', naam: 'Mila', bewijzen: [1, null, {}, 'kort', 'x'.repeat(400)] }));
+  await vmaat.zeg({ t: 'hallo', naam: 'Mila', bewijzen: 'geen lijst' });
+  await vmaat.zeg({ t: 'hallo', naam: 'Mila', bewijzen: [1, null, {}, 'kort', 'x'.repeat(400)] });
   await tikje();
   ok('bewijs: rommel in het hallo doet niets en breekt niets', MP.viaFriend == null && !!MP && MP.peerOn === true);
   modalQueue.length = 0;
@@ -2162,48 +2203,49 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
     P.friends['vriendje' + i] = { k: 'geheim-nummer-' + i + '-abcdefghij', naam: 'V' + i, host: true, weg: false, since: 1 };
   }
   mpStop();
-  mpStart(vk.id, vk.host, true);
-  await tikje();
-  var volHallo = vmaat.inbox.filter(function (m) { return m.t === 'hallo'; }).pop();
+  mpStart(vk.id, vk.host, true, { soort: 'link', geheim: vGeheim });
+  await ruilKlaar(vmaat);
+  var volHallo = vmaat.inbox.filter(function (m) { return m.t === 'hallo'; }).pop(), volDraad = vmaat.draad.filter(function (d) { return d[1] === 'hallo'; }).pop();
   ok('bewijs: ook met een volle vriendenlijst blijft het hallo even lang en onder de 4 KB van de relay',
-    !!volHallo && volHallo.bewijzen.length === MAX_FRIENDS && JSON.stringify(volHallo).length < 4096 &&
+    !!volHallo && volHallo.bewijzen.length === MAX_FRIENDS && !!volDraad && volDraad[0] < 4096 &&
     volHallo.bewijzen.length === onsHallo.bewijzen.length);
   P.friends = echteVrienden;
-  vmaat.send(JSON.stringify({ t: 'hallo', naam: 'Mila', sessie: 1 })); /* haar naam terug op de verse verbinding */
+  await vmaat.zeg({ t: 'hallo', naam: 'Mila', sessie: 1 }); /* haar naam terug op de verse verbinding */
   await tikje();
   modalQueue.length = 0;
   closeModal();
   /* andersom: het maatje wil, wij zeggen nee en daarna ja; elk deel begint met een verse toestand na een einde */
   var mijnVr = function () { var l = vmaat.inbox.filter(function (m) { return m.t === 'hallo' && m.vr; }); return l.length ? l[l.length - 1].vr : null; };
-  var vers = function () { Object.assign(MP, vrBegin(1)); MP.anderKent = true; MP.S = parseFEN('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1'); MP.over = true; vmaat.inbox.length = 0; };
+  /* elk deel een eigen sessie van dit apparaat, zoals een nieuw verblijf in de kamer: zo heeft elke vriendschap een eigen geheim */
+  var versNr = 10;
+  var vers = function () { Object.assign(MP, vrBegin(++versNr)); MP.anderKent = true; MP.S = parseFEN('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1'); MP.over = true; vmaat.inbox.length = 0; };
   MP.viaFriend = null;
   vers();
-  var mKp2 = await ecdhStart();
-  milaGroet({ sessie: 1, pub: mKp2.pub, wil: 1, nee: 0, zag: 0, voor: null });
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 0, voor: null });
   await tikje();
   ok('vriend: wil van het maatje = venster', __els.modalBox.innerHTML.indexOf('Mila wil vrienden worden') >= 0);
   fire(__els.vrNee, 'click');
   await tikje();
   ok('vriend: het nee gaat terug als toestand', !!mijnVr() && mijnVr().nee === 1 && mijnVr().voor === 1 && mijnVr().wil === 0);
-  milaGroet({ sessie: 1, pub: mKp2.pub, wil: 2, nee: 0, zag: 0, voor: 1 });
+  await milaGroet({ sessie: 1, wil: 2, nee: 0, zag: 0, voor: MP.vr.sessie });
   await tikje();
   fire(__els.vrJa, 'click');
   for (i = 0; i < 30; i++) await null;
   await tikje();
   var antw = mijnVr();
-  var mK2 = await ecdhFinish(mKp2.kp, antw.pub);
+  var mK2 = await milaK(MP.vr.sessie);
   var fid2 = (await sha256hex(mK2)).slice(0, 16);
   ok('vriend: wie ja zei, bewaart pas als de ander zijn willen zag', !P.friends[fid2] && antw.wil === 1 && antw.zag === 2);
-  milaGroet({ sessie: 1, pub: mKp2.pub, wil: 2, nee: 0, zag: 1, voor: 1 });
+  await milaGroet({ sessie: 1, wil: 2, nee: 0, zag: 1, voor: MP.vr.sessie });
   await tikje();
-  ok('vriend: dan opgeslagen, met de rol uit de volgorde van de sleutels', !!P.friends[fid2] && P.friends[fid2].host === (antw.pub < mKp2.pub) && P.friends[fid2].k === mK2);
+  ok('vriend: dan opgeslagen, met de rol uit de kamer', !!P.friends[fid2] && P.friends[fid2].host === true && P.friends[fid2].k === mK2);
   closeModal();
   vers();
   var voorKapot = Object.keys(P.friends).length;
-  milaGroet({ sessie: 1, pub: 'x<script>', wil: 1, nee: 0, zag: 1, voor: 1 });
+  await milaGroet({ sessie: 1, wil: 'x<script>', nee: 0, zag: 'x<script>', voor: MP.vr.sessie });
   await tikje();
   closeModal();
-  ok('vriend: een kapotte sleutel maakt geen vriend en breekt niets', (await vrWil(), true) && Object.keys(P.friends).length === voorKapot);
+  ok('vriend: rommel in de toestand maakt geen vriend en breekt niets', (await vrWil(), true) && Object.keys(P.friends).length === voorKapot);
   closeModal();
   /* zijn willen komt binnen terwijl er een ander venster openstaat: dan wacht zijn vraag in de rij. Tikken wij
      zelf op "vrienden worden", dan is dat dezelfde tik als ja: één vriendschap met één geheim */
@@ -2211,17 +2253,16 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   vers();
   var voorDub = Object.keys(P.friends).length;
   showModal('<div class="m-emoji">🏆</div><h2>JIJ WINT!</h2>', function () {});
-  var dubKp = await ecdhStart();
-  milaGroet({ sessie: 1, pub: dubKp.pub, wil: 1, nee: 0, zag: 0, voor: null });
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 0, voor: null });
   await tikje();
   ok('vriend: zijn vraag wacht achter het andere venster', modalQueue.length === 1 && __els.modalBox.innerHTML.indexOf('JIJ WINT') >= 0);
   await vrWil();
   for (i = 0; i < 30; i++) await null;
   await tikje();
   var dubAntw = mijnVr();
-  milaGroet({ sessie: 1, pub: dubKp.pub, wil: 1, nee: 0, zag: 1, voor: 1 });
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 1, voor: MP.vr.sessie });
   await tikje();
-  var dubK = await ecdhFinish(dubKp.kp, dubAntw.pub);
+  var dubK = await milaK(MP.vr.sessie);
   var dubFid = (await sha256hex(dubK)).slice(0, 16);
   ok('vriend: zelf vragen is dan ja zeggen, één vriendschap met hetzelfde geheim',
     Object.keys(P.friends).length === voorDub + 1 && !!P.friends[dubFid] && P.friends[dubFid].k === dubK);
@@ -2237,19 +2278,17 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   await vrWil();
   for (i = 0; i < 30; i++) await null;
   await tikje();
-  var onzePub = mijnVr().pub;
-  var kruisKp = await ecdhStart();
-  milaGroet({ sessie: 1, pub: kruisKp.pub, wil: 1, nee: 0, zag: 0, voor: 1 });
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 0, voor: MP.vr.sessie });
   await tikje();
   ok('vriend: tegelijk gevraagd: wij zagen het willen van het maatje en zeggen dat, zonder vriend tot het ons willen zag',
     mijnVr().zag === 1 && Object.keys(P.friends).length === voorKruis);
-  milaGroet({ sessie: 1, pub: kruisKp.pub, wil: 1, nee: 0, zag: 1, voor: 1 });
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 1, voor: MP.vr.sessie });
   await tikje();
-  var kKruis = await ecdhFinish(kruisKp.kp, onzePub);
+  var kKruis = await milaK(MP.vr.sessie);
   var fidKruis = (await sha256hex(kKruis)).slice(0, 16);
   ok('vriend: tegelijk levert aan beide kanten hetzelfde geheim, precies één nieuwe vriend',
     !!P.friends[fidKruis] && P.friends[fidKruis].k === kKruis && Object.keys(P.friends).length === voorKruis + 1 &&
-    P.friends[fidKruis].host === (onzePub < kruisKp.pub));
+    P.friends[fidKruis].host === true);
   closeModal();
   setFriend(fidKruis, Object.assign({}, P.friends[fidKruis], { weg: true }));
   /* een toestand van een nieuwe sessie van het maatje komt binnen terwijl wij het geheim maken */
@@ -2259,36 +2298,34 @@ ok('reset: oude profiel terugkoppelen brengt alles terug (epoch bleef 0)',
   await vrWil();
   for (i = 0; i < 30; i++) await null;
   await tikje();
-  var traagKp = await ecdhStart();
   var poortOpen, poort = new Promise(function (r) { poortOpen = r; });
-  var echteFinish = ecdhFinish;
-  ecdhFinish = async function (a, b) { await poort; return echteFinish(a, b); };
-  milaGroet({ sessie: 1, pub: traagKp.pub, wil: 1, nee: 0, zag: 1, voor: 1 });
+  var echteVriend = kamerVriend;
+  kamerVriend = async function (a, b, c) { await poort; return echteVriend(a, b, c); };
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 1, voor: MP.vr.sessie });
   await tikje();
-  milaGroet({ sessie: 2, pub: null, wil: 0, nee: 0, zag: 0, voor: null });
+  await milaGroet({ sessie: 2, wil: 0, nee: 0, zag: 0, voor: null });
   await tikje();
   poortOpen();
   for (i = 0; i < 30; i++) await null;
   await tikje();
-  ecdhFinish = echteFinish;
+  kamerVriend = echteVriend;
   ok('vriend: een nieuwe sessie van het maatje terwijl het geheim gemaakt wordt: geen vriend, en wij wachten weer op een ja',
     Object.keys(P.friends).length === voorTraag && !MP.kamer && vrKaart() === 'gevraagd');
   closeModal();
   /* een vriend van deze kamer, en dan een groet van een nieuwe sessie van het maatje die hem niet bewijst */
   MP.viaFriend = null;
   vers();
-  var terugKp = await ecdhStart();
-  milaGroet({ sessie: 1, pub: terugKp.pub, wil: 1, nee: 0, zag: 0, voor: null });
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 0, voor: null });
   await tikje();
   await vrWil();
   for (i = 0; i < 30; i++) await null;
   await tikje();
-  milaGroet({ sessie: 1, pub: terugKp.pub, wil: 1, nee: 0, zag: 1, voor: 1 });
+  await milaGroet({ sessie: 1, wil: 1, nee: 0, zag: 1, voor: MP.vr.sessie });
   for (i = 0; i < 30; i++) await null;
   await tikje();
   var terugFid = MP.kamer && MP.kamer.fid;
   ok('vriend: testopzet: een vriend van deze kamer, met het venster', !!terugFid && !!P.friends[terugFid] && !P.friends[terugFid].weg && modalKey === 'vriendklaar');
-  vmaat.send(JSON.stringify({ t: 'hallo', naam: 'Mila', sessie: 2, bewijzen: [] }));
+  await vmaat.zeg({ t: 'hallo', naam: 'Mila', sessie: 2, bewijzen: [] });
   for (i = 0; i < 30; i++) await null;
   await tikje();
   ok('vriend: een groet van een nieuwe sessie zonder bewijs neemt de vriend van deze kamer meteen terug, en het venster gaat dicht',
