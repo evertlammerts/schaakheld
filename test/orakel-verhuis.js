@@ -805,7 +805,7 @@ async function orakelVerhuisTwee() {
     check('en dan verhuist het wel', nieuw.get('ACC && ACC.id') === acc && nieuw.get('P.name') === 'Mees' && !(await doosOpServer(nieuw, code)));
   });
 
-  await regel('[8.8] na Alles wissen stuurt de import eerst wat nog in de rij van een paar wacht; lukt dat niet, dan zegt ze het en verandert er niets; daarna verhuist het, van wat Lotte had blijft niets, en de vriend ziet de opgave', async function (check) {
+  await regel('[8.8] na Alles wissen stuurt de import eerst wat nog in de rij van een paar wacht; lukt dat niet, ook door een fout, dan zegt ze het en verandert er niets; daarna verhuist het, van wat Lotte had blijft niets, en de vriend ziet de opgave', async function (check) {
     zetDatum('2026-12-31T10:00:00');
     const oud = await metAccount(opOud('Mees')), acc = oud.get('ACC.id');
     const code = await verhuiscodeVan(oud), inDoos = Object.keys(eigenSleutels(oud)).filter(function (k) { return k !== 'schaakheld-verhuis'; });
@@ -854,6 +854,18 @@ async function orakelVerhuisTwee() {
     dicht = false;
     check('Oké: de welkomstvraag', lotte.ziet('Spelen we voor het eerst op dit apparaat?'));
     check('testopzet: van Lotte staat de uitnodiging die ze zag nog, en die neemt de doos niet mee', !!lotte.opslag.getItem('schaakheld-inv') && inDoos.indexOf('schaakheld-inv') < 0);
+    /* een fout bij het versturen zegt hetzelfde als geen antwoord: de knop blijft niet hangen, en er verandert niets */
+    lotte.tik('wLink');
+    lotte.tik('linkPlak');
+    await wacht();
+    await wacht();
+    const echteBus = lotte.get('paarBus');
+    lotte.ev('paarBus = (function (echt) { return async function () { paarBus = echt; throw new Error("crypto"); }; })(paarBus)');
+    const voorFout = eigenSleutels(lotte);
+    await zegJa(lotte);
+    check('een fout bij het versturen: dezelfde zin, en er verandert niets', lotte.ziet('Je SchaakHeld moet eerst nog iets versturen. Probeer het zo nog eens! 🛜') &&
+      !!(await doosOpServer(oud, code)) && !lotte.get('ACC') && rij() > 0 && J(eigenSleutels(lotte)) === J(voorFout) && lotte.get('paarBus') === echteBus);
+    tikTekst(lotte, 'Oké');
     let bijStart = null;
     const herlaadEcht = lotte.location.reload;
     lotte.location.reload = function () { bijStart = eigenSleutels(lotte); herlaadEcht(); };

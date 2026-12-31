@@ -327,7 +327,7 @@ func TestDoosDieAfbreekt(t *testing.T) {
 	scrape(t, s).wil(t, meetSleutel("schaakheld_boxes_total", "event", "too_big"), 0)
 }
 
-// De grenzen zijn instellingen, met 64 dozen en 3 per adres per dag als
+// De grenzen zijn instellingen, met 64 dozen en 10 per adres per dag als
 // standaard; de metrics melden de grens die geldt.
 func TestDoosGrenzenZijnInstellingen(t *testing.T) {
 	s, err := newServer(config{dataDir: t.TempDir()})

@@ -1843,7 +1843,7 @@ async function verhuisHier(code, geplakt) {
    want een ander kind wacht erop. True als niets meer wacht. */
 async function rijenVerstuurd() {
   const wachtend = () => Object.keys(paren()).filter(fid => paarVriend(fid) && Array.isArray(paren()[fid].rij) && paren()[fid].rij.length > 0);
-  await Promise.all(wachtend().map(leesPaar));
+  await Promise.all(wachtend().map(fid => leesPaar(fid).catch(() => {})));
   return !wachtend().length;
 }
 /* de eerste start na het uitpakken: de doos in verhuisd, zodat de oude kopie zich wist, en een keer de melding */

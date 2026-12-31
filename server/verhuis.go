@@ -130,7 +130,7 @@ func (s *server) doosSleutelOKLocked(id, hash string) bool {
 
 // doosPastLocked weigert een PUT die geen plek heeft: een adres dat zijn
 // dozen van vandaag op heeft krijgt 429, een id met een doos 409 en een volle
-// tabel 503; de app zegt bij elk iets anders.
+// tabel 503.
 func (s *server) doosPastLocked(w http.ResponseWriter, id, adres string) bool {
 	s.veegDozenLocked()
 	if !s.adressen.past(quotaVerhuis, adres, s.cfg.now()) {

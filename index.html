@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-IfXrXvlTDtzCVfy1udHdgXaxZHxbWffMrEMnn8WGKpQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-H8RNzaCxUp1dnd4VKpX3ew/fJT+vyiGvcu60PJmZr6s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -5499,7 +5499,7 @@ async function verhuisHier(code, geplakt) {
    want een ander kind wacht erop. True als niets meer wacht. */
 async function rijenVerstuurd() {
   const wachtend = () => Object.keys(paren()).filter(fid => paarVriend(fid) && Array.isArray(paren()[fid].rij) && paren()[fid].rij.length > 0);
-  await Promise.all(wachtend().map(leesPaar));
+  await Promise.all(wachtend().map(fid => leesPaar(fid).catch(() => {})));
   return !wachtend().length;
 }
 /* de eerste start na het uitpakken: de doos in verhuisd, zodat de oude kopie zich wist, en een keer de melding */
