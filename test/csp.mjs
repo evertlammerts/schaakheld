@@ -37,7 +37,11 @@ if (metas.length === 1 && scripts.length === 1) {
   is('script-src', ["'" + hash + "'"]);
   is('style-src', ["'self'", "'unsafe-inline'"]);
   is('img-src', ["'self'", 'data:', 'blob:']);
-  is('connect-src', ["'self'", 'https://schaak.bottledbits.com', 'wss://schaak.bottledbits.com']);
+  is('connect-src', ["'self'", 'https://api.schaakdraak.app', 'wss://api.schaakdraak.app',
+    'https://schaak.bottledbits.com', 'wss://schaak.bottledbits.com']);
+  const server = /^let SYNC_URL = '(https:\/\/[a-z0-9.-]+)';$/m.exec(scripts[0][2]);
+  eis(!!server && (dir['connect-src'] || []).includes(server[1]) && dir['connect-src'].includes(server[1].replace(/^https/, 'wss')),
+    'connect-src noemt de server van de app niet: ' + (server && server[1]));
   is('manifest-src', ["'self'"]);
   is('worker-src', ["'self'"]);
   is('child-src', ["'self'"]);

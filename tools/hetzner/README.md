@@ -63,20 +63,27 @@ en de vingerafdruk uit de webconsole van Hetzner:
   over.
 - `/metrics` (de server) en `/node-metrics` (node_exporter) alleen met
   `Authorization: Bearer <token>`; zonder token is het een gewone 404.
-- Onder `schaakheld.app` de app zelf, het eigen adres waar apparaten naartoe
-  verhuizen: `/` (de `index.html`), `sw.js`, `manifest.webmanifest` en de
+- De server antwoordt onder `api.schaakdraak.app`, de naam die de app gebruikt.
+  Zijn oudere namen, `schaak.bottledbits.com` en `schaak2.bottledbits.com`,
+  blijven werken: pagina's in een cache en oudere iOS-apps gebruiken ze, en het is
+  een en dezelfde server, met dezelfde kamers en profielen.
+  `schaakheld_host_requests_total` telt per naam de verzoeken aan de API (zie "De
+  metrics lezen"), zodat te zien is wanneer een oudere naam stil is.
+- Onder `schaakdraak.app`, het eigen adres waar apparaten naartoe verhuizen, en
+  onder `schaakheld.app`, het adres van daarvoor, de app zelf: `/` (de `index.html`), `sw.js`, `manifest.webmanifest` en de
   iconen, zoals `build.sh` ze in de uitgerolde commit zette, en
   `/privacy.html`. De pagina en `sw.js` hebben `Cache-Control: no-cache`, zodat
   een uitrol de volgende keer dat de app opent aankomt. Elk antwoord heeft
   `Content-Security-Policy: frame-ancestors 'none'`, zodat geen andere site de
   app in een frame toont; het beleid in de pagina zelf is een meta-tag, en die
   kan dat niet. Elk ander pad is een
-  404, dus de API is onder die naam niet te bereiken. Een wijziging aan de app
-  komt hier alleen met `uitrol.sh`; op het oude adres,
+  404, dus de API is onder die namen niet te bereiken. Een wijziging aan de app
+  komt hier alleen met `uitrol.sh`; op het oudste adres,
   `https://evert.lammerts.online/schaakheld/`, komt ze met de push naar `main`
-  (GitHub Pages). De naam komt in hetzelfde
-  certificaat zodra hij een keer bij de namen van `uitrol.sh` stond. Het
-  A-record staat bij Cloudflare op "DNS only": met de proxy aan zag ook
+  (GitHub Pages). Rol dus eerst uit en push daarna: de app op een ouder adres
+  stuurt kinderen naar `schaakdraak.app` en praat met `api.schaakdraak.app`, en
+  die moeten dan antwoorden. Alle namen staan in een certificaat. Het A-record
+  van elk staat bij Cloudflare op "DNS only": met de proxy aan zag ook
   Cloudflare elke bezoeker, en dat zegt de privacypagina niet.
 - nginx bewaart een verzoek hooguit vijftien dagen, zoals de privacypagina
   belooft: de kit zet `/etc/logrotate.d/nginx` zelf (dagelijks, 14 oude
@@ -196,8 +203,8 @@ de vorige weer zelf. Elke dienst wordt herstart of herladen en moet daarna
 actief zijn. Tot slot controleert de Mac dat de metrics
 de zojuist gebouwde commit melden en dat elke bewaarde naam die naar de machine
 wijst op `https://NAAM/healthz` `ok` zegt, met een gecontroleerd certificaat en
-vastgepind op het adres van de machine. Voor `schaakheld.app` controleert hij
-in plaats daarvan dat `/`, `/privacy.html` en `/sw.js` byte voor byte de
+vastgepind op het adres van de machine. Voor `schaakdraak.app` en
+`schaakheld.app` controleert hij in plaats daarvan dat `/`, `/privacy.html` en `/sw.js` byte voor byte de
 `index.html`, de `privacy.html` en de `sw.js` van de commit zijn, als html of
 JavaScript in utf-8, en dat `/healthz`, `/v1/room` en `/metrics` er 404 zijn.
 
@@ -205,10 +212,22 @@ Breek een uitrol niet af. Gebeurt het toch (Ctrl-C), dan loopt het werk op de
 machine door en zet het bij een nieuwe binary die niet start de vorige terug,
 en ruimt het zijn map zelf op; draai de uitrol dan opnieuw om zeker te zijn.
 
-De namen blijven bewaard in `/etc/schaakheld/namen`. Een certificaat komt er
-alleen als elke bewaarde naam naar de machine wijst; wijst er een niet, dan
-blijft het certificaat zoals het is en noemt de uitrol die naam. Zonder naam
-gebruikt nginx een zelfondertekend certificaat.
+De namen blijven bewaard in `/etc/schaakheld/namen`. Namen die je meegeeft,
+vervangen die lijst: noem ze dus allemaal, want een naam die je vergeet, gaat bij
+de volgende aanvraag uit het certificaat.
+
+    tools/hetzner/uitrol.sh schaak.bottledbits.com schaak2.bottledbits.com schaakheld.app schaakdraak.app api.schaakdraak.app
+
+Een nieuw certificaat komt er alleen als elke bewaarde naam naar de machine
+wijst, met al zijn adressen (een AAAA-record wijst altijd elders heen). Wijst er
+een niet, dan blijft het certificaat zoals het is, en de namen die erin staan
+blijven werken. Heeft een naam daardoor geen certificaat, of geeft de DNS-opvraag
+niets, dan staat de rest van de uitrol er al: `uitrol.sh` controleert de namen
+die wel werken, noemt de andere en faalt. Zet het record goed en rol opnieuw uit.
+Een naam die al in het certificaat staat en even elders heen wijst, wordt alleen
+genoemd. Dit deel staat in `bestanden/certificaat.sh`;
+`test/nginx/certificaat.sh` test het met nagemaakte DNS. Zonder naam gebruikt
+nginx een zelfondertekend certificaat.
 
 Op een machine zonder Hetzner, zoals een Lima-VM, werkt
 `SCHAAK_DOEL=user@host[:poort]` in plaats van `adres`;
@@ -268,15 +287,15 @@ misschien ook om meer `worker_connections` in `bestanden/nginx.conf`.
 
 ## Rooktest
 
-    node tools/hetzner/rook.mjs https://NAAM [--onveilig] [--met-profiel]
+    node tools/hetzner/rook.mjs https://api.schaakdraak.app [--onveilig] [--met-profiel]
 
-Controleert healthz, de CORS-origins (ook `https://schaakheld.app`), dat
-`https://schaakheld.app/` de app serveert en `/privacy.html` de privacypagina,
-met `no-cache` op de pagina en `sw.js`, een verhuisdoos van 1,5 MiB (zetten,
+Controleert healthz, de CORS-origins (ook `https://schaakdraak.app` en
+`https://schaakheld.app`), dat `/` onder die twee namen de app is en
+`/privacy.html` de privacypagina, met `no-cache` op de pagina en `sw.js`, een verhuisdoos van 1,5 MiB (zetten,
 teruglezen, twee claims tegelijk waarvan er een wint, en daarna weg), een
 koppelcode, een kamer met twee websockets (ook na 70 seconden stilte) en dat
-`/metrics` zonder token 404 is. De controle van `https://schaakheld.app` gaat
-naar de machine van `NAAM`, op poort 443 met die naam in SNI en `Host`, zoals
+`/metrics` zonder token 404 is. De controle van die twee namen gaat
+naar de machine van de naam die je meegeeft, op poort 443 met de naam van de app in SNI en `Host`, zoals
 `uitrol.sh` met `curl --resolve`: waar de naam in de DNS naar wijst, doet er
 niet toe. De verhuisdoos telt een dag mee bij de tien per dag van het adres
 waarvandaan de rooktest draait, dus een rooktest van thuis laat thuis die dag
@@ -287,7 +306,7 @@ accountplekken, dus gebruik het zuinig.
 
 ### Een herstart controleren
 
-    node tools/hetzner/rook.mjs https://NAAM --herstart [SECONDEN]
+    node tools/hetzner/rook.mjs https://api.schaakdraak.app --herstart [SECONDEN]
 
 Maakt een kamer met beide stoeltjes verbonden en stuurt dan elke 200 ms
 `GET /healthz`, tot elk stoeltje met 1012 dichtging en weer in dezelfde kamer
@@ -327,8 +346,15 @@ Het token staat alleen op de machine, en je leest het zelf:
 
     tools/hetzner/ssh.sh cat /etc/schaakheld/metrics-token
 
-Daarmee: `curl -H "Authorization: Bearer $TOKEN" https://NAAM/metrics` en
-`.../node-metrics`.
+Daarmee: `curl -H "Authorization: Bearer $TOKEN" https://api.schaakdraak.app/metrics`
+en `.../node-metrics`.
+
+`schaakheld_host_requests_total{host="..."}` telt de verzoeken aan de API per
+naam van de server: `api.schaakdraak.app`, `schaak.bottledbits.com`,
+`schaak2.bottledbits.com` of `anders`. Een oudere naam die weken op dezelfde
+stand blijft, gebruikt niemand meer. `/healthz`, de metrics en paden die de server
+niet kent tellen niet mee: de monitoring en zoekende bots vragen die, en een app
+niet. De teller begint bij een herstart weer op 0.
 
 ## De data van de homelab overzetten
 

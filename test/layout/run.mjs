@@ -1767,7 +1767,7 @@ for (const [W, H] of KLEIN) {
       await page.evaluate(() => closeModal());` });
 }
 
-/* verhuizen naar schaakheld.app: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag of het de doos van
+/* verhuizen naar schaakdraak.app: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag of het de doos van
    dit kind is, het venster in een Safari-tab, de naam na Alles wissen met Ik heb al een profiel, en de wegwijzer. Elk geval
    zet zijn scherm met de functies van de app; past(ids) zegt per id of de tekst in de breedte past, raak(ids) of de
    knop na scrollen te tikken is, en zinTeLezen() of de zin van het venster met scrollen helemaal te lezen is. */
@@ -1832,7 +1832,7 @@ for (const [W, H] of KLEIN) {
       await page.evaluate(c => { closeModal(); eigenProfielNu = () => false;
         haalDoos = async () => ({ doos: { v: 1, j: { schaakheld1: { lww: { name: { v: 'Maximiliaantje' } } } } } }); verhuisHier(c); }, CODE);
       await page.waitForTimeout(300);
-      check(n, 'testopzet: de vraag noemt de naam', await page.evaluate(() => /SchaakHeld van Maximiliaantje/.test(document.getElementById('modalBox').textContent)));
+      check(n, 'testopzet: de vraag noemt de naam', await page.evaluate(() => /Schaakdraak van Maximiliaantje/.test(document.getElementById('modalBox').textContent)));
       await meet(n, 'de vraag', ['verhuisJa', 'verhuisNee'], ['verhuisJa', 'verhuisNee']);
       check(n, 'de vraag: de zin is met scrollen helemaal te lezen', await zinTeLezen());
       await foto('verhuis-vraag-${W}x${H}');
@@ -3227,7 +3227,7 @@ GEVALLEN.push({ regels: ['[V10] dev.sh: het beleid van de pagina noemt het eigen
     for (const d of nu.beleid.split(';').map(x => x.trim()).filter(Boolean)) { const [k, ...w] = d.split(/\\s+/); dir[k] = new Set(w); }
     const heeft = (k, ...w) => !!dir[k] && w.every(x => dir[k].has(x));
     check(n, 'connect-src noemt de lokale server, ook als websocket, en de gepubliceerde server blijft staan', heeft('connect-src', "'self'", lokaal,
-      'ws://127.0.0.1:' + (${POORT} + 1000), 'https://schaak.bottledbits.com', 'wss://schaak.bottledbits.com') && dir['connect-src'].size === 5);
+      'ws://127.0.0.1:' + (${POORT} + 1000), 'https://api.schaakdraak.app', 'wss://api.schaakdraak.app', 'https://schaak.bottledbits.com', 'wss://schaak.bottledbits.com') && dir['connect-src'].size === 7);
     check(n, 'script-src heeft twee hashes: het ingespoten script en de app', !!dir['script-src'] && dir['script-src'].size === 2 &&
       [...dir['script-src']].every(x => /^'sha256-[^']+'$/.test(x)));
     check(n, 'de andere elf directieven staan er nog', Object.keys(dir).length === 12);

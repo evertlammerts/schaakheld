@@ -6,7 +6,8 @@
 #
 #   --vuil          bouwt de werkmap met niet-gecommitte wijzigingen; zonder
 #                   bouwt het uit een verse kloon van HEAD
-#   NAAM...         de namen waarvoor een certificaat komt; ze blijven bewaard
+#   NAAM...         alle namen waarvoor een certificaat komt; ze blijven
+#                   bewaard en vervangen de vorige lijst, dus noem ze allemaal
 #   SCHAAK_DOEL, SCHAAK_SSH_OPTIES  zie verbinding.sh
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -25,7 +26,7 @@ for a in "$@"; do
   esac
 done
 
-# de bestanden die schaakheld.app serveert, zoals build.sh ze in de repo zet
+# de bestanden die schaakdraak.app en schaakheld.app serveren, zoals build.sh ze in de repo zet
 WEB="index.html sw.js manifest.webmanifest icon-180.png icon-192.png icon-512.png icon-512-mask.png privacy.html"
 # $WEB is bedoeld als losse woorden.
 # shellcheck disable=SC2086
@@ -83,9 +84,16 @@ for f in $WEB; do cp "$BRON/$f" "$TMP/stuur/web/"; done
 
 MAP=$(ssh_ 'mktemp -d /tmp/schaak-uitrol.XXXXXX')
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$TMP/stuur" -c . | ssh_ "tar -x -C $MAP"
+UITKOMST=0
 # $NAMEN is bedoeld als losse woorden.
 # shellcheck disable=SC2086
-ssh_ "$SUDO sh $MAP/op-de-machine.sh $NAMEN"
+ssh_ "$SUDO sh $MAP/op-de-machine.sh $NAMEN" || UITKOMST=$?
+# 75: alles staat op de machine, maar een naam heeft geen certificaat; de namen
+# die wel werken worden nog gecontroleerd, en daarna faalt de uitrol.
+case $UITKOMST in
+  0 | 75) ;;
+  *) exit "$UITKOMST" ;;
+esac
 
 if ! ssh_ "curl -fsS http://127.0.0.1:9484/metrics" | grep '^schaakheld_build_info' | grep -q "revision=\"$REVISIE\""; then
   echo "de metrics melden niet de zojuist gebouwde commit $REVISIE" >&2
@@ -93,13 +101,13 @@ if ! ssh_ "curl -fsS http://127.0.0.1:9484/metrics" | grep '^schaakheld_build_in
 fi
 echo "de server draait op commit $REVISIE"
 
-# De machine zegt welke bewaarde namen naar haar wijzen; elk daarvan moet
-# met een gecontroleerd certificaat antwoorden, vastgepind op haar adres, want
-# een naam die nog elders wijst mag niet slagen.
+# De machine zegt welke bewaarde namen naar haar wijzen en in het certificaat
+# staan; elk daarvan moet met een gecontroleerd certificaat antwoorden,
+# vastgepind op haar adres, want een naam die nog elders wijst mag niet slagen.
 HIERNAMEN=$(ssh_ "$SUDO cat /etc/schaakheld/namen-hier")
 for naam in $HIERNAMEN; do
   case $naam in
-    schaakheld.app)
+    schaakdraak.app | schaakheld.app)
       for paar in /:index.html /privacy.html:privacy.html /sw.js:sw.js; do
         pad=${paar%%:*} bestand=${paar#*:}
         soort=$(curl -fsS --resolve "$naam:443:$HOST" -o "$TMP/pagina" -w '%{content_type}' "https://$naam$pad") || { echo "https://$naam$pad antwoordt niet" >&2; exit 1; }
@@ -119,3 +127,7 @@ for naam in $HIERNAMEN; do
       echo "https://$naam/healthz: ok" ;;
   esac
 done
+if [ "$UITKOMST" != 0 ]; then
+  echo "de uitrol staat op de machine, maar niet elke naam werkt: kijk hierboven welke een adres of een certificaat mist, zet het A-record goed (geen AAAA) en rol opnieuw uit" >&2
+  exit 1
+fi

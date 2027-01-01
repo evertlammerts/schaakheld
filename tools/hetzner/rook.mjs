@@ -44,26 +44,27 @@ const post = (pad, body) =>
     body: JSON.stringify(body),
   });
 
-// het eigen adres van de app, met de privacypagina; nginx serveert het op dezelfde machine
-const APP = 'https://schaakheld.app';
-const APP_NAAM = new URL(APP).hostname;
+// het eigen adres van de app en het adres van daarvoor, met de privacypagina; nginx serveert ze op dezelfde machine
+const APPS = ['https://schaakdraak.app', 'https://schaakheld.app'];
 
-// Een verzoek aan schaakheld.app op de machine die NAAM is, zoals uitrol.sh met
-// curl --resolve: waar de naam in de DNS naar wijst, doet er niet toe.
-async function opMachine(pad) {
+// Een verzoek aan een adres van de app op de machine die NAAM is, zoals
+// uitrol.sh met curl --resolve: waar de naam in de DNS naar wijst, doet er niet
+// toe.
+async function opMachine(app, pad) {
+  const naam = new URL(app).hostname;
   const host = new URL(basis).hostname.replace(/^\[|\]$/g, '');
   const machine = await lookup(host).catch((e) => faal(`het adres van ${host}`, 'een adres', e.code || e.message));
   return new Promise((klaar) => {
     const verzoek = https.get(
-      { host: machine.address, port: 443, path: pad, servername: APP_NAAM, agent: false, headers: { Host: APP_NAAM, 'User-Agent': 'schaakheld-rook' } },
+      { host: machine.address, port: 443, path: pad, servername: naam, agent: false, headers: { Host: naam, 'User-Agent': 'schaakheld-rook' } },
       (r) => {
         const delen = [];
         r.on('data', (d) => delen.push(d));
         r.on('end', () => klaar({ status: r.statusCode, kop: (n) => r.headers[n] ?? null, tekst: Buffer.concat(delen).toString('utf8') }));
-        r.on('error', (e) => faal(`GET ${APP}${pad} op ${machine.address}`, 'een antwoord', e.code || e.message));
+        r.on('error', (e) => faal(`GET ${app}${pad} op ${machine.address}`, 'een antwoord', e.code || e.message));
       },
     );
-    verzoek.on('error', (e) => faal(`GET ${APP}${pad} op ${machine.address}`, 'een antwoord', e.code || e.message));
+    verzoek.on('error', (e) => faal(`GET ${app}${pad} op ${machine.address}`, 'een antwoord', e.code || e.message));
     verzoek.setTimeout(30000, () => verzoek.destroy(new Error('geen antwoord in 30 s')));
   });
 }
@@ -261,7 +262,7 @@ const gezond = await fetch(basis + '/healthz');
 eis('GET /healthz', 'ok', (await gezond.text()).trim());
 
 for (const [origin, verwacht] of [
-  [APP, APP],
+  ...APPS.map((app) => [app, app]),
   ['https://evert.lammerts.online', 'https://evert.lammerts.online'],
   ['schaakheld://app', 'schaakheld://app'],
   ['https://example.org', null],
@@ -273,15 +274,17 @@ for (const [origin, verwacht] of [
   eis(`preflight voor ${origin}`, String(verwacht), String(r.headers.get('access-control-allow-origin')));
 }
 
-for (const [pad, soort, merk, bewaar] of [
-  ['/', 'text/html; charset=utf-8', '<link rel="manifest" href="manifest.webmanifest">', 'no-cache'],
-  ['/sw.js', 'application/javascript; charset=utf-8', "const ASSETS = ['./', './index.html'", 'no-cache'],
-  ['/privacy.html', 'text/html; charset=utf-8', '<title>SchaakHeld: privacy en hulp</title>', null],
-]) {
-  const r = await opMachine(pad);
-  eis(`GET ${APP}${pad}`, `200 ${soort}`, `${r.status} ${r.kop('content-type')}`);
-  eis(`${APP}${pad} is wat het moet zijn`, true, r.tekst.includes(merk));
-  eis(`Cache-Control van ${APP}${pad}`, String(bewaar), String(r.kop('cache-control')));
+for (const app of APPS) {
+  for (const [pad, soort, merk, bewaar] of [
+    ['/', 'text/html; charset=utf-8', '<link rel="manifest" href="manifest.webmanifest">', 'no-cache'],
+    ['/sw.js', 'application/javascript; charset=utf-8', "const ASSETS = ['./', './index.html'", 'no-cache'],
+    ['/privacy.html', 'text/html; charset=utf-8', ': privacy en hulp</title>', null],
+  ]) {
+    const r = await opMachine(app, pad);
+    eis(`GET ${app}${pad}`, `200 ${soort}`, `${r.status} ${r.kop('content-type')}`);
+    eis(`${app}${pad} is wat het moet zijn`, true, r.tekst.includes(merk));
+    eis(`Cache-Control van ${app}${pad}`, String(bewaar), String(r.kop('cache-control')));
+  }
 }
 
 // Een doos boven de 128k die nginx elders toelaat, zodat ook de grens van de route op de machine meetelt.

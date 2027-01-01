@@ -1,11 +1,12 @@
-/* Orakel: de app verhuist van het oude adres naar schaakheld.app. De oude kopie maakt een verhuiscode, de nieuwe app neemt
-   daarmee alles over, en de oude kopie wist zich. Elke app heeft een eigen origin (maakLocatie), zoals twee adressen in één
+/* Orakel: de app verhuist van een ouder adres (evert.lammerts.online of schaakheld.app) naar schaakdraak.app. De oude kopie maakt een verhuiscode, de nieuwe app neemt
+   daarmee alles over, en de oude kopie wist zich. Elke app heeft een eigen origin (maakLocatie), zoals adressen in één
    browser. orakelVerhuisFlow draait in de flowsuite, orakelVerhuisTwee in de tweeapparatensuite; die gebruikt ook
    test/orakel-twee.js, test/orakel-twee-6.js en test/orakel-paar.js. orakelVerhuisFlow krijgt toRGBA uit flow-test.js, dat een QR
    als beeld voor jsQR maakt. Elke testnaam begint met zijn regelnummer. */
 
-var VH_OUD = 'https://evert.lammerts.online', VH_NIEUW = 'https://schaakheld.app', VH_UUR = 36e5;
+var VH_OUD = 'https://evert.lammerts.online', VH_TUSSEN = 'https://schaakheld.app', VH_NIEUW = 'https://schaakdraak.app', VH_UUR = 36e5;
 function opOud(naam, o) { return maakApparaat(naam, Object.assign({ locatie: maakLocatie(VH_OUD, '/schaakheld/') }, o || {})); }
+function opTussen(naam, o) { return maakApparaat(naam, Object.assign({ locatie: maakLocatie(VH_TUSSEN, '/') }, o || {})); }
 function opNieuw(naam, o) { return maakApparaat(naam, Object.assign({ locatie: maakLocatie(VH_NIEUW, '/') }, o || {})); }
 /* alles wat de app op dit apparaat bewaart */
 function eigenSleutels(app) {
@@ -63,7 +64,7 @@ function verdwenenVan(app) {
 }
 /* de zin na een Terug die de doos niet meer vond */
 var VH_WEG_TITEL = 'Je code werkt niet meer',
-  VH_WEG_ZIN = 'Alles staat nog hier, dus je kunt hier verder spelen. Staat je SchaakHeld al op schaakheld.app? Dan gaat deze vanzelf weg.';
+  VH_WEG_ZIN = 'Alles staat nog hier, dus je kunt hier verder spelen. Ben je al verhuisd? Dan gaat deze oude app vanzelf weg.';
 /* een browser laadt niet meteen opnieuw: zo blijft de pagina na location.reload() staan, en telt de test de vragen */
 function houdReload(app) {
   const h = { gevraagd: 0 };
@@ -218,7 +219,7 @@ async function orakelVerhuisFlow(toRGBA) {
     check('de code staat er, met de QR, Kopieer en Terug', !!code && oud.ziet('Je verhuiscode') &&
       J(vensterKnoppen(oud)) === J(['📋 Kopieer', 'Terug']));
     const qr = laatsteQR(oud), dec = qr && jsQR.apply(null, (function (im) { return [im.data, im.width, im.height]; })(toRGBA(QR.qrMatrix(qr), 4, 4)));
-    check('de QR is het adres op schaakheld.app met de code', qr === 'https://schaakheld.app/#SHMOVE1:' + code && !!dec && dec.data === qr);
+    check('de QR is het adres op schaakdraak.app met de code', qr === 'https://schaakdraak.app/#SHMOVE1:' + code && !!dec && dec.data === qr);
     check('Tegen Turbo ligt achter het scherm', tikbaar(oud, oud.el('spelTurbo')) === 'ligt achter het open venster');
     potjeDicht = false;
     log.length = 0;
@@ -253,7 +254,7 @@ async function orakelVerhuisFlow(toRGBA) {
     oud.tik('verhuisKlaar');
     check('Terug staat uit terwijl de app wacht', oud.get('$("verhuisNiet").disabled') === true && !kanTikken(oud, 'Terug'));
     fire(oud.el('verhuisNiet'), 'click', { target: oud.el('verhuisNiet') });
-    check('ook een klik erop houdt de stappen open', oud.ziet('SchaakHeld verhuist!'));
+    check('ook een klik erop houdt de stappen open', oud.ziet('SchaakHeld heet nu Schaakdraak!'));
     await wacht();
     await wacht();
     check('de code komt', !!oud.get('VERHUIS') && oud.ziet('Je verhuiscode') && J(vensterKnoppen(oud)) === J(['📋 Kopieer', 'Terug']));
@@ -287,21 +288,67 @@ async function orakelVerhuisFlow(toRGBA) {
     const code = await verhuiscodeVan(oud);
     oud.tik('verhuisKopieer');
     await wacht();
-    check('op het klembord', navigator.clipboard.tekst === 'https://schaakheld.app/#SHMOVE1:' + code);
+    check('op het klembord', navigator.clipboard.tekst === 'https://schaakdraak.app/#SHMOVE1:' + code);
     check('en de zin zegt het', /Gekopieerd!/.test(tekstVan(oud, 'verhuisZin')));
     navigator.clipboard.writeText = function () { return Promise.reject(new Error('NotAllowedError')); };
     oud.tik('verhuisKopieer');
     await wacht();
-    check('het adres staat in een veld', !!oud.el('verhuisAdres') && oud.el('verhuisAdres').value === 'https://schaakheld.app/#SHMOVE1:' + code);
+    check('het adres staat in een veld', !!oud.el('verhuisAdres') && oud.el('verhuisAdres').value === 'https://schaakdraak.app/#SHMOVE1:' + code);
   });
 
-  await regel('[8.13] op Thuis staat de kaart "SchaakHeld verhuist" alleen op het oude adres', async function (check) {
-    const gevallen = [['het oude adres', opOud, true], ['schaakheld.app', opNieuw, false],
+  await regel('[8.13] op Thuis staat de kaart "SchaakHeld heet nu Schaakdraak" alleen op de twee oudere adressen', async function (check) {
+    const gevallen = [['het oudste adres', opOud, true], ['schaakheld.app', opTussen, true], ['schaakdraak.app', opNieuw, false],
       ['de iOS-app', function (n) { return maakApparaat(n, { locatie: maakLocatie('schaakheld://app', '/') }); }, false],
       ['een ander adres', function (n) { return maakApparaat(n); }, false]];
     for (const [wie, maak, kaart] of gevallen) {
       const a = maak('Mees');
       check(wie + ': de kaart ' + (kaart ? 'staat er' : 'staat er niet'), zichtbaar(a, 'verhuisKaart') === kaart);
+    }
+  });
+
+  await regel('[8.14] de schermen van de verhuizing zeggen dat de app een nieuwe naam en een nieuw adres heeft, op allebei de oudere adressen', async function (check) {
+    for (const [wie, maak] of [['het oudste adres', opOud], ['schaakheld.app', opTussen]]) {
+      const a = await metAccount(maak('Mees'));
+      volgQR(a);
+      check(wie + ': de kaart: ' + tekstVan(a, 'verhuisKaart'), /SchaakHeld heet nu Schaakdraak/.test(tekstVan(a, 'verhuisKaart')) && /nieuw adres/.test(tekstVan(a, 'verhuisKaart')));
+      a.tik('verhuisKaart');
+      await wacht();
+      check(wie + ': de stappen noemen de naam, het adres, en wat meegaat', /Schaakdraak/.test(a.scherm()) && /nieuwe naam/.test(a.scherm()) && /nieuw adres: schaakdraak\.app/.test(a.scherm()) &&
+        /Alles gaat mee/.test(a.scherm()) && a.modal().indexOf('href="https://schaakdraak.app/"') > 0);
+      a.tik('verhuisKlaar');
+      await wacht();
+      await wacht();
+      check(wie + ': de code wijst naar Schaakdraak op schaakdraak.app', /Open Schaakdraak op schaakdraak\.app/.test(a.scherm()) &&
+        laatsteQR(a) === 'https://schaakdraak.app/#SHMOVE1:' + a.get('VERHUIS.code'));
+      check(wie + ': en niet meer naar schaakheld.app', !/schaakheld\.app/.test(a.scherm()));
+    }
+  });
+
+  await regel('[8.15] een lege kopie wijst naar het adres waar haar spullen heen gingen: zonder adres schaakheld.app, anders het bewaarde, nooit een onbekend adres en nooit zichzelf; haar knop houdt het fragment, en haar start schrijft en vraagt niets', async function (check) {
+    const HELD = 'https://schaakheld.app/', DRAAK = 'https://schaakdraak.app/';
+    const gevallen = [
+      ['het oudste adres, leeg sinds de vorige versie', VH_OUD, '/schaakheld/', '{"v":1}', HELD],
+      ['het oudste adres, naar schaakheld.app', VH_OUD, '/schaakheld/', J({ v: 1, naar: HELD }), HELD],
+      ['het oudste adres, naar schaakdraak.app', VH_OUD, '/schaakheld/', J({ v: 1, naar: DRAAK }), DRAAK],
+      ['het oudste adres, met iets dat geen JSON is', VH_OUD, '/schaakheld/', 'kapot', HELD],
+      ['het oudste adres, met een vreemd adres', VH_OUD, '/schaakheld/', J({ v: 1, naar: 'https://kwaad.test/' }), HELD],
+      ['het oudste adres, met een script als adres', VH_OUD, '/schaakheld/', J({ v: 1, naar: 'javascript:alert(1)' }), HELD],
+      ['schaakheld.app, naar schaakdraak.app', VH_TUSSEN, '/', J({ v: 1, naar: DRAAK }), DRAAK],
+      ['schaakheld.app, zonder adres', VH_TUSSEN, '/', '{"v":1}', DRAAK],
+      ['schaakheld.app, met haar eigen adres', VH_TUSSEN, '/', J({ v: 1, naar: HELD }), DRAAK]];
+    for (const [wat, origin, pad, bewaard, naar] of gevallen) {
+      for (const hash of ['', '#SHPLAY2:kamerkamer01.stoelstoel01.' + 'a1'.repeat(16), '#SHLINK2:' + 'b2'.repeat(16), '#SHMOVE1:' + 'c3'.repeat(16)]) {
+        const opslag = maakOpslag(), loc = maakLocatie(origin, pad), netwerk = { uit: false }, log = [];
+        opslag.setItem('schaakheld-verhuisd', bewaard);
+        loc.hash = hash;
+        netwerk.haak = function (url, o, f) { log.push(url); return f(url, o); };
+        const a = maakApparaat(null, { opslag: opslag, locatie: loc, netwerk: netwerk, herstart: true });
+        await wacht(30000);
+        const kort = naar.slice(8, -1), h = hash.slice(0, 9);
+        check(wat + ' ' + h + ': de wegwijzer naar ' + kort, a.ziet('Verhuisd naar ' + kort) && /SchaakHeld heet nu Schaakdraak/.test(a.scherm()) && J(vensterKnoppen(a)) === J(['Open ' + kort]));
+        check(wat + ' ' + h + ': de knop houdt het fragment', a.el('wegNaar')._attrs.href === naar + hash);
+        check(wat + ' ' + h + ': niets geschreven en niets gevraagd', J(eigenSleutels(a)) === J({ 'schaakheld-verhuisd': bewaard }) && log.length === 0 && a.leven.sockets.length === 0);
+      }
     }
   });
 }
@@ -430,7 +477,7 @@ async function orakelVerhuisTwee() {
     check('na Terug staat de zet in de staat', !!s && !!s.spel && s.spel.zetten.length === n && bewaard(mees, fid).rij.length === 0);
   });
 
-  await regel('[8.1] een vol apparaat verhuist: de nieuwe app op schaakheld.app heeft elke sleutel van de oude behalve het serveradres, en dezelfde id; de zet in de rij komt bij de vriend, het potje gaat door en het einde telt één keer', async function (check) {
+  await regel('[8.1] een vol apparaat verhuist: de nieuwe app op schaakdraak.app heeft elke sleutel van de oude behalve het serveradres, en dezelfde id; de zet in de rij komt bij de vriend, het potje gaat door en het einde telt één keer', async function (check) {
     const w = await meesEnFien(), mees = w.mees;
     await potjeMeesWit(w, 'potjeeen0001');
     await zetten(w, 'potjeeen0001', MAT_WIT, 0, 4);
@@ -514,13 +561,13 @@ async function orakelVerhuisTwee() {
     }
     nieuw.ev('closeModal()');
     navigator.clipboard.lezen = false;
-    navigator.clipboard.tekst = 'https://schaakheld.app/#SHMOVE1:' + code;
+    navigator.clipboard.tekst = 'https://schaakdraak.app/#SHMOVE1:' + code;
     nieuw.ev('askWelcome()');
     nieuw.tik('wLink');
     nieuw.tik('linkPlak');
     await wacht();
     check('zonder te lezen klembord: het plakveld', nieuw.ziet('Plak je verhuiscode') && zichtbaar(nieuw, 'plakInp'));
-    vulIn(nieuw, nieuw.el('plakInp'), 'https://schaakheld.app/#SHMOVE1:' + code);
+    vulIn(nieuw, nieuw.el('plakInp'), 'https://schaakdraak.app/#SHMOVE1:' + code);
     nieuw.tik('plakGo');
     await wacht();
     await zegJa(nieuw);
@@ -595,7 +642,7 @@ async function orakelVerhuisTwee() {
     const nieuw = opNieuw(null);
     nieuw.ev('handleMoveQR(' + J(code) + ')');
     await wacht();
-    check('een doos zoals de app hem inpakt: de vraag noemt de naam erin', nieuw.ziet('Ben jij dat?') && /SchaakHeld van Vreemde/.test(nieuw.scherm()));
+    check('een doos zoals de app hem inpakt: de vraag noemt de naam erin', nieuw.ziet('Ben jij dat?') && /Schaakdraak van Vreemde/.test(nieuw.scherm()));
   });
 
   await regel('[8.5] Terug en de import willen allebei de doos: wint de import, dan wist de oude kopie zich', async function (check) {
@@ -614,7 +661,7 @@ async function orakelVerhuisTwee() {
     vast.laat();
     await wacht();
     await wacht();
-    check('de oude kopie wiste zich', J(Object.keys(eigenSleutels(oud))) === J(['schaakheld-verhuisd']) && oud.ziet('SchaakHeld woont nu op schaakheld.app'));
+    check('de oude kopie wiste zich', J(Object.keys(eigenSleutels(oud))) === J(['schaakheld-verhuisd']) && oud.ziet('Verhuisd naar schaakdraak.app'));
   });
 
   await regel('[8.5] Terug en de import willen allebei de doos: wint Terug, dan zegt de import de vriendelijke zin en blijft de nieuwe app leeg', async function (check) {
@@ -643,7 +690,7 @@ async function orakelVerhuisTwee() {
     const nieuw = opNieuw(null), leeg = J(eigenSleutels(nieuw));
     const log = luister(nieuw);
     await scanIn(nieuw, qr, { vraag: false });
-    check('de vraag noemt Mees zonder cijfers: ' + nieuw.scherm(), nieuw.ziet('Verhuizing gevonden!') && /SchaakHeld van Mees\s*, met alles/.test(nieuw.scherm()) &&
+    check('de vraag noemt Mees zonder cijfers: ' + nieuw.scherm(), nieuw.ziet('Verhuizing gevonden!') && /Schaakdraak van Mees\s*, met alles/.test(nieuw.scherm()) &&
       !/2015/.test(nieuw.scherm()) && /Ben jij dat\?/.test(nieuw.scherm()));
     check('met Ja en Nee', J(vensterKnoppen(nieuw)) === J(['Ja, verhuis! 📦', 'Nee']));
     check('tot nu toe alleen gelezen: ' + log.join(', '), log.every(function (v) { return v.indexOf('DELETE') < 0; }) && log.some(function (v) { return v.indexOf('GET /v1/verhuis/') === 0; }));
@@ -658,7 +705,7 @@ async function orakelVerhuisTwee() {
 
   await regel('[8.6] een verhuiscode uit het adres in een Safari-tab op iOS vraagt eerst of het kind hier wil verhuizen: Oké verandert niets, Hier verhuizen gaat verder zoals altijd; Plak en 📷 vragen het niet', async function (check) {
     zetDatum('2026-12-31T10:00:00');
-    const standalone = navigator.standalone, SAFARI = 'Staat SchaakHeld op je beginscherm? Open het daar, tik op Ik heb al een profiel en scan de code met 📷.';
+    const standalone = navigator.standalone, SAFARI = 'Staat Schaakdraak op je beginscherm? Open hem daar, tik op Ik heb al een profiel en scan de code met 📷.';
     try {
       navigator.standalone = false;
       const oud = await metAccount(opOud('Mees')), acc = oud.get('ACC.id');
@@ -673,6 +720,9 @@ async function orakelVerhuisTwee() {
       await wacht();
       check('Oké: de welkomstvraag, en er verandert niets', safari.ziet('Spelen we voor het eerst op dit apparaat?') && J(eigenSleutels(safari)) === leeg && !safari.get('ACC') &&
         !!(await doosOpServer(oud, code)) && oud.ziet('Je verhuiscode') && log.every(function (v) { return v.indexOf('/v1/verhuis/') < 0; }));
+      const tussen = opTussen(null);
+      tussen.location.hash = '#SHMOVE1:' + code;
+      check('op schaakheld.app, waar het icoon nog de vorige naam heeft, noemt de zin geen naam', herlaad(tussen).ziet(SAFARI.replace('Schaakdraak', 'deze app')));
       safari.ev('closeModal()');
       safari.location.hash = '#SHMOVE1:' + code;
       const hier = herlaad(safari);
@@ -713,7 +763,8 @@ async function orakelVerhuisTwee() {
     await wacht();
     await wacht();
     check('alleen schaakheld-verhuisd', J(Object.keys(eigenSleutels(weer))) === J(['schaakheld-verhuisd']));
-    check('de wegwijzer', weer.ziet('SchaakHeld woont nu op schaakheld.app') && weer.el('wegNaar')._attrs.href === 'https://schaakheld.app/');
+    check('met het adres waar alles heen ging', weer.opslag.getItem('schaakheld-verhuisd') === J({ v: 1, naar: 'https://schaakdraak.app/' }));
+    check('de wegwijzer', weer.ziet('Verhuisd naar schaakdraak.app') && weer.el('wegNaar')._attrs.href === 'https://schaakdraak.app/');
     check('het profiel op de server blijft', !!__server.profiles[acc]);
     const log = luister(weer), geschreven = schrijfLog(weer);
     weer.location.hash = '#SHPLAY1:kamerkamer01.stoelstoel01';
@@ -724,7 +775,7 @@ async function orakelVerhuisTwee() {
     check('achter de wegwijzer wacht geen ander venster en geen potje', later.get('modalQueue.length') === 0 && !later.get('session'));
     check('niets geschreven: ' + geschreven.join(', '), geschreven.length === 0);
     check('nog steeds alleen schaakheld-verhuisd', J(Object.keys(eigenSleutels(later))) === J(['schaakheld-verhuisd']));
-    check('de knop houdt het fragment', later.el('wegNaar')._attrs.href === 'https://schaakheld.app/#SHPLAY1:kamerkamer01.stoelstoel01');
+    check('de knop houdt het fragment', later.el('wegNaar')._attrs.href === 'https://schaakdraak.app/#SHPLAY1:kamerkamer01.stoelstoel01');
   });
 
   await regel('[8.7] een oude kopie die met de code open blijft staan, wist zich bij haar volgende blik in het profiel', async function (check) {
@@ -736,7 +787,7 @@ async function orakelVerhuisTwee() {
     await scanIn(nieuw, laatsteQR(oud));
     await tijd(40000);
     check('alleen schaakheld-verhuisd', J(Object.keys(eigenSleutels(oud))) === J(['schaakheld-verhuisd']));
-    check('de wegwijzer', oud.ziet('SchaakHeld woont nu op schaakheld.app'));
+    check('de wegwijzer', oud.ziet('Verhuisd naar schaakdraak.app'));
   });
 
   await regel('[8.7] twee gekoppelde apparaten die op dezelfde dag verhuizen, wissen allebei hun oude kopie', async function (check) {
@@ -770,7 +821,7 @@ async function orakelVerhuisTwee() {
     oud.tik('verhuisKopieer');
     await wacht();
     const nieuw = opNieuw('Lotte'), voor = J(eigenSleutels(nieuw));
-    const zin = 'Een verhuiscode werkt alleen in een SchaakHeld zonder profiel, dus hier verandert niets. ' +
+    const zin = 'Een verhuiscode werkt alleen in een Schaakdraak zonder profiel, dus hier verandert niets. ' +
       'Wil je toch verhuizen? Dan gaat alles wat hier staat weg: tik op ⚙️ en dan op Alles wissen. ' +
       'Tik daarna op Ik heb al een profiel, en plak of scan je verhuiscode opnieuw.';
     nieuw.ev('linkEntryFlow()');
@@ -783,7 +834,7 @@ async function orakelVerhuisTwee() {
     await wacht();
     check('het fragment: ook', nieuw.ziet(zin));
     check('er verandert niets, ook het klembord niet', J(eigenSleutels(nieuw)) === voor && nieuw.get('P.name') === 'Lotte' && !nieuw.get('ACC') &&
-      navigator.clipboard.tekst === 'https://schaakheld.app/#SHMOVE1:' + code);
+      navigator.clipboard.tekst === 'https://schaakdraak.app/#SHMOVE1:' + code);
     check('de doos blijft', !!(await doosOpServer(oud, code)));
     check('de oude kopie laat haar code nog zien', oud.ziet('Je verhuiscode') && oud.get('VERHUIS.code') === code);
     tikTekst(nieuw, 'Oké');
@@ -847,7 +898,7 @@ async function orakelVerhuisTwee() {
     await wacht();
     const voor = eigenSleutels(lotte);
     await zegJa(lotte);
-    check('de zin dat er eerst nog iets weg moet', lotte.ziet('Je SchaakHeld moet eerst nog iets versturen. Probeer het zo nog eens! 🛜'));
+    check('de zin dat er eerst nog iets weg moet', lotte.ziet('Je Schaakdraak moet eerst nog iets versturen. Probeer het zo nog eens! 🛜'));
     check('er verandert niets: de doos staat er nog, de oude kopie laat haar code zien, en Lotte heeft dezelfde opslag met de rij',
       !!(await doosOpServer(oud, code)) && oud.ziet('Je verhuiscode') && !lotte.get('ACC') && rij() > 0 && J(eigenSleutels(lotte)) === J(voor));
     tikTekst(lotte, 'Oké');
@@ -863,7 +914,7 @@ async function orakelVerhuisTwee() {
     lotte.ev('paarBus = (function (echt) { return async function () { paarBus = echt; throw new Error("crypto"); }; })(paarBus)');
     const voorFout = eigenSleutels(lotte);
     await zegJa(lotte);
-    check('een fout bij het versturen: dezelfde zin, en er verandert niets', lotte.ziet('Je SchaakHeld moet eerst nog iets versturen. Probeer het zo nog eens! 🛜') &&
+    check('een fout bij het versturen: dezelfde zin, en er verandert niets', lotte.ziet('Je Schaakdraak moet eerst nog iets versturen. Probeer het zo nog eens! 🛜') &&
       !!(await doosOpServer(oud, code)) && !lotte.get('ACC') && rij() > 0 && J(eigenSleutels(lotte)) === J(voorFout) && lotte.get('paarBus') === echteBus);
     tikTekst(lotte, 'Oké');
     let bijStart = null;
@@ -942,7 +993,7 @@ async function orakelVerhuisTwee() {
     check('testopzet: de oude kopie synct pas als ze iets verdient', J(verdwenenVan(oud)) === J([id]));
     oud.ev('bump("xp", 5)');
     await tijd(30000);
-    check('bij haar volgende sync wist de oude kopie zich', J(Object.keys(eigenSleutels(oud))) === J(['schaakheld-verhuisd']) && oud.ziet('SchaakHeld woont nu op schaakheld.app'));
+    check('bij haar volgende sync wist de oude kopie zich', J(Object.keys(eigenSleutels(oud))) === J(['schaakheld-verhuisd']) && oud.ziet('Verhuisd naar schaakdraak.app'));
     check('het profiel op de server blijft, met de nieuwe app erop', !!__server.profiles[acc] && nieuw.get('ACC && ACC.id') === acc);
   });
 
@@ -970,7 +1021,7 @@ async function orakelVerhuisTwee() {
     check('en speelt niet', tikbaar(oud, oud.el('spelTurbo')) === 'ligt achter het open venster' && verdwenenVan(oud) === null);
     profielDicht = false;
     await tijd(30000);
-    check('zodra haar netwerk terug is, wist ze zich', J(Object.keys(eigenSleutels(oud))) === J(['schaakheld-verhuisd']) && oud.ziet('SchaakHeld woont nu op schaakheld.app'));
+    check('zodra haar netwerk terug is, wist ze zich', J(Object.keys(eigenSleutels(oud))) === J(['schaakheld-verhuisd']) && oud.ziet('Verhuisd naar schaakdraak.app'));
   });
 
   await regel('[8.1] tussen het uitpakken en het laden schrijft de nieuwe app niets: de opslag is de doos', async function (check) {
@@ -1004,7 +1055,7 @@ async function orakelVerhuisTwee() {
     const a = herlaad(metCode);
     await wacht();
     await wacht();
-    check('met een code: alleen schaakheld-verhuisd, en de wegwijzer', J(Object.keys(eigenSleutels(a))) === J(['schaakheld-verhuisd']) && a.ziet('SchaakHeld woont nu op schaakheld.app'));
+    check('met een code: alleen schaakheld-verhuisd, en de wegwijzer', J(Object.keys(eigenSleutels(a))) === J(['schaakheld-verhuisd']) && a.ziet('Verhuisd naar schaakdraak.app'));
     const terug = await metAccount(opOud('Mees'));
     const code2 = await verhuiscodeVan(terug), id2 = await doosId(terug, code2);
     schuifKlok(25 * VH_UUR);
@@ -1020,7 +1071,7 @@ async function orakelVerhuisTwee() {
     const b = herlaad(terug);
     await wacht();
     await wacht();
-    check('na een Terug: alleen schaakheld-verhuisd, en de wegwijzer', J(Object.keys(eigenSleutels(b))) === J(['schaakheld-verhuisd']) && b.ziet('SchaakHeld woont nu op schaakheld.app'));
+    check('na een Terug: alleen schaakheld-verhuisd, en de wegwijzer', J(Object.keys(eigenSleutels(b))) === J(['schaakheld-verhuisd']) && b.ziet('Verhuisd naar schaakdraak.app'));
   });
 
   await regel('[8.7] tussen het wissen en het laden schrijft de oude kopie niets en stuurt ze niets, ook met vrienden: met een code, en na een Terug die de doos niet meer vond, midden in een potje met een vriend in de kamer, ook als het kind dan nog een zet doet en de vriend opgeeft', async function (check) {
@@ -1073,6 +1124,263 @@ async function orakelVerhuisTwee() {
     fire(terug.doc, 'visibilitychange');
     await tijd(120000);
     check('na een Terug: niets geschreven (' + geschreven.join(', ') + ') en niets gestuurd (' + log.join(', ') + ')', geschreven.length === 0 && log.length === 0);
+  });
+
+  /* wat de vorige versie bij een code bewaarde: zonder het adres waar de code naar wijst */
+  const codeVanVorigeVersie = function (app) {
+    const v = JSON.parse(app.opslag.getItem('schaakheld-verhuis'));
+    delete v.naar;
+    app.opslag.setItem('schaakheld-verhuis', J(v));
+  };
+  /* het adres waar een lege kopie naar wijst; '' als ze niet leeg is */
+  const wijstNaar = function (app) {
+    return J(Object.keys(eigenSleutels(app))) === J(['schaakheld-verhuisd']) && app.open() && app.el('wegNaar') ? app.el('wegNaar')._attrs.href : '';
+  };
+
+  await regel('[8.16] van evert.lammerts.online naar schaakheld.app en dan naar schaakdraak.app: daar zijn de XP, het potje, de vriend, de zet die nog wacht, dezelfde id en het gekoppelde account; de zet komt één keer aan, en elke oude kopie wijst naar waar haar spullen heen gingen', async function (check) {
+    const w = await meesEnFien(), mees = w.mees;
+    await potjeMeesWit(w, 'potjeeen0001');
+    await zetten(w, 'potjeeen0001', MAT_WIT, 0, 4);
+    await leesP(mees, w.fm);
+    mees.ev('bump("xp", 120); addBadge("schaakmat")');
+    await metAccount(mees);
+    /* hetzelfde kind in de iOS-app, gekoppeld aan hetzelfde account */
+    const telefoon = maakApparaat(null, { locatie: maakLocatie('schaakheld://app', '/') });
+    telefoon.ev('finishLink(' + mees.get('JSON.stringify(ACC)') + ', null)');
+    await wacht();
+    telefoon.ev('bump("xp", 30)');
+    await metAccount(telefoon);
+    await metAccount(mees);
+    const xp = mees.get('P.xp'), dev = mees.get('DEV'), acc = mees.get('ACC.id');
+    check('testopzet: de XP van allebei de apparaten (' + xp + ')', xp >= 150);
+    const games = {};
+    games[mees.get('sterkteSleutel(5)')] = potjeOp(mees, 5);
+    mees.opslag.setItem('schaakheld-potje', J({ v: 2, games: games }));
+    const geenStaat = function (url) { return /\/v1\/potje/.test(url); };
+    luister(mees, geenStaat);
+    await doe(mees, w.fm, { soort: 'zet', id: 'potjeeen0001', ply: 4, zet: MAT_WIT[4] });
+    const rij = function (app) { return J((bewaard(app, w.fm) || { rij: [] }).rij); };
+    const wacht1 = rij(mees);
+    check('testopzet: de zet wacht in de rij', bewaard(mees, w.fm).rij.length === 1);
+    vensterDicht(mees);
+    const code1 = await verhuiscodeVan(mees), id1 = await doosId(mees, code1);
+    mees.tik('verhuisKopieer');
+    await wacht();
+    stopApparaat(mees);
+    const tussen = opTussen(null);
+    luister(tussen, geenStaat);
+    await plakIn(tussen);
+    await tijd(30000);
+    check('op schaakheld.app: hetzelfde apparaat, met de zet nog in de rij en de kaart op Thuis', tussen.get('ACC && ACC.id') === acc && tussen.get('DEV') === dev &&
+      rij(tussen) === wacht1 && zichtbaar(tussen, 'verhuisKaart'));
+    vensterDicht(tussen);
+    const code2 = await verhuiscodeVan(tussen), id2 = await doosId(tussen, code2);
+    check('testopzet: een eigen code', !!code2 && code2 !== code1);
+    tussen.tik('verhuisKopieer');
+    await wacht();
+    stopApparaat(tussen);
+    const nieuw = opNieuw(null);
+    await plakIn(nieuw);
+    await tijd(40000);
+    check('op schaakdraak.app: dezelfde id en hetzelfde account', nieuw.get('ACC && ACC.id') === acc && nieuw.get('DEV') === dev && nieuw.get('P.name') === 'Mees');
+    check('de XP en de trofee', nieuw.get('P.xp') === xp && nieuw.get('P.badges.schaakmat') === true);
+    check('het bewaarde potje', nieuw.opslag.getItem('schaakheld-potje') === J({ v: 2, games: games }) && !nieuw.get('leesPotje(5).kapot'));
+    check('de vriend', nieuw.get('P.friends[' + J(w.fm) + '].naam') === 'Fien');
+    check('en geen kaart meer', !zichtbaar(nieuw, 'verhuisKaart'));
+    const s = await serverStaat(w.fien, w.ff);
+    check('de zet uit de rij is bij de vriend, één keer', !!s && s.spel.zetten.length === 5 && bewaard(nieuw, w.fm).rij.length === 0);
+    check('het profiel noemt allebei de dozen', J(await verhuisdOpServer(nieuw)) === J([id1, id2].sort()));
+    telefoon.ev('bump("xp", 10)');
+    await metAccount(telefoon);
+    await metAccount(nieuw);
+    check('de telefoon hoort nog bij hetzelfde profiel', nieuw.get('P.xp') === xp + 10 && telefoon.get('P.xp') === xp + 10);
+    const a = herlaad(mees), b = herlaad(tussen);
+    await tijd(30000);
+    check('evert.lammerts.online wijst naar schaakheld.app (' + wijstNaar(a) + ')', wijstNaar(a) === 'https://schaakheld.app/');
+    check('schaakheld.app wijst naar schaakdraak.app (' + wijstNaar(b) + ')', wijstNaar(b) === 'https://schaakdraak.app/');
+    await leesP(nieuw, w.fm);
+    check('geen kopie stuurde de zet nog eens', (await serverStaat(w.fien, w.ff)).spel.zetten.length === 5 && nieuw.get('P.xp') === xp + 10);
+  });
+
+  await regel('[8.17] een code die de vorige versie op evert.lammerts.online maakte en die naar schaakheld.app wijst: op allebei de adressen geopend heeft het kind alles, en de oude kopie wijst naar het adres waar het aankwam', async function (check) {
+    for (const [wat, maak, naar, kaart] of [['schaakheld.app', opTussen, 'https://schaakheld.app/', true], ['schaakdraak.app', opNieuw, 'https://schaakdraak.app/', false]]) {
+      zetDatum('2026-12-31T10:00:00');
+      const oud = await metAccount(opOud('Mees'));
+      oud.ev('bump("xp", 75)');
+      await metAccount(oud);
+      const acc = oud.get('ACC.id'), xp = oud.get('P.xp'), code = await verhuiscodeVan(oud);
+      stopApparaat(oud);
+      codeVanVorigeVersie(oud);
+      const na = herlaad(oud);
+      await wacht();
+      check(wat + ': na de update laat de oude kopie dezelfde code zien', na.get('VERHUIS && VERHUIS.code') === code && na.ziet('Je verhuiscode'));
+      stopApparaat(na);
+      const leeg = maak(null);
+      leeg.location.hash = '#SHMOVE1:' + code;
+      const nieuw = herlaad(leeg);
+      await wacht();
+      await zegJa(nieuw);
+      await tijd(30000);
+      check(wat + ': het kind heeft alles', nieuw.get('ACC && ACC.id') === acc && nieuw.get('P.xp') === xp && nieuw.get('P.name') === 'Mees');
+      check(wat + ': de kaart ' + (kaart ? 'biedt de tweede verhuizing aan' : 'is er niet'), zichtbaar(nieuw, 'verhuisKaart') === kaart);
+      const weer = herlaad(na);
+      await tijd(30000);
+      check(wat + ': de oude kopie wijst erheen (' + wijstNaar(weer) + ')', wijstNaar(weer) === naar);
+      check(wat + ': en bewaart dat', weer.opslag.getItem('schaakheld-verhuisd') === J({ v: 1, naar: naar }));
+    }
+  });
+
+  await regel('[8.18] zegt het profiel niet waar de doos aankwam (een oudere app nam hem, of schreef het profiel opnieuw), dan wijst de oude kopie naar het adres van haar code: schaakheld.app voor een code van de vorige versie, anders schaakdraak.app', async function (check) {
+    for (const [wat, maak, vorige, verdween, naar] of [
+      ['een code van de vorige versie', opOud, true, false, 'https://schaakheld.app/'],
+      ['een code van nu', opOud, false, false, 'https://schaakdraak.app/'],
+      ['een code van de vorige versie die verdween', opOud, true, true, 'https://schaakheld.app/'],
+      ['een code van nu die verdween', opOud, false, true, 'https://schaakdraak.app/'],
+      ['een code van nu op schaakheld.app', opTussen, false, false, 'https://schaakdraak.app/'],
+      ['een code op schaakheld.app die een oudere pagina overnam', opTussen, true, false, 'https://schaakdraak.app/']]) {
+      zetDatum('2026-12-31T10:00:00');
+      const oud = await metAccount(maak('Mees'));
+      const code = await verhuiscodeVan(oud), id = await doosId(oud, code);
+      stopApparaat(oud);
+      if (vorige) codeVanVorigeVersie(oud);
+      let kopie = oud;
+      if (verdween) {
+        schuifKlok(25 * VH_UUR);
+        kopie = herlaad(oud);
+        await wacht();
+        tikTekst(kopie, 'Terug');
+        await wacht();
+        await wacht();
+        check(wat + ': testopzet: de kopie kwam terug met het id', !kopie.get('VERHUIS') && J(verdwenenVan(kopie)) === J([id]));
+        stopApparaat(kopie);
+      }
+      bewaardeVerhuisd(kopie, id);
+      const weer = herlaad(kopie);
+      await wacht();
+      await wacht();
+      check(wat + ': ' + wijstNaar(weer), wijstNaar(weer) === naar);
+    }
+  });
+
+  await regel('[8.19] de app op schaakheld.app die gisteren zelf het eigen adres was: Thuis met de kaart en alles wat er stond, een link die ze deelt gaat naar schaakdraak.app, en zonder verhuizen speelt ze gewoon verder', async function (check) {
+    zetDatum('2026-12-31T10:00:00');
+    const oud = await metAccount(opOud('Mees'));
+    oud.ev('bump("xp", 60)');
+    const code = await verhuiscodeVan(oud);
+    const held = opTussen(null);
+    volgQR(oud);
+    await scanIn(held, 'https://schaakheld.app/#SHMOVE1:' + code);
+    await tijd(30000);
+    const xp = held.get('P.xp');
+    const weer = herlaad(held);
+    await wacht();
+    vensterDicht(weer);
+    check('Thuis met de kaart, en de XP', opThuis(weer) && zichtbaar(weer, 'verhuisKaart') && weer.get('P.xp') === xp && xp >= 60);
+    check('Tegen Turbo is te tikken', tikbaar(weer, weer.el('spelTurbo')) === '');
+    volgQR(weer);
+    await weer.ev('mpHostQR()');
+    await wacht();
+    check('de speellink gaat naar schaakdraak.app: ' + laatsteQR(weer), /^https:\/\/schaakdraak\.app\/#SHPLAY2:/.test(laatsteQR(weer)));
+    weer.ev('mpVerlaat(); closeModal()');
+    weer.ev('bump("xp", 5)');
+    await tijd(30000);
+    check('verder spelen synct nog', weer.get('P.xp') === xp + 5 && !weer.opslag.getItem('schaakheld-verhuisd'));
+  });
+
+  await regel('[8.20] een speellink en een koppellink op een ouder adres: een kopie die nog niet verhuisde doet ermee wat ze altijd deed', async function (check) {
+    for (const [wat, maak] of [['evert.lammerts.online', opOud], ['schaakheld.app', opTussen]]) {
+      const gastheer = opNieuw('Fien');
+      volgQR(gastheer);
+      await gastheer.ev('mpHostQR()');
+      await wacht();
+      const link = laatsteQR(gastheer);
+      check(wat + ': testopzet: de link wijst naar schaakdraak.app', link.indexOf('https://schaakdraak.app/#SHPLAY2:') === 0);
+      const speler = maak('Mees');
+      speler.location.hash = link.slice(link.indexOf('#'));
+      const gast = herlaad(speler);
+      await wacht();
+      check(wat + ': de speellink vraagt Meespelen', gast.ziet('Meespelen?'));
+      tikTekst(gast, 'Ja, spelen! 🤝');
+      await wacht();
+      await wacht();
+      check(wat + ': ze zitten samen in de kamer', gast.get('!!MP && MP.room') === gastheer.get('!!MP && MP.room') && !!gastheer.get('MP && MP.peerName'));
+      const bron = await metAccount(opNieuw('Lotte'));
+      await bron.ev('linkShareFlow()');
+      await wacht();
+      const koppel = bron.get('koppelZender.qr');
+      const leeg = maak(null);
+      leeg.location.hash = koppel.slice(koppel.indexOf('#'));
+      const tweede = herlaad(leeg);
+      await wacht();
+      await wacht();
+      check(wat + ': de koppellink vindt het profiel', tweede.ziet('Profiel gevonden!') && /Lotte/.test(tweede.scherm()));
+      tweede.tik('linkYes');
+      await wacht();
+      check(wat + ': en koppelt', tweede.get('ACC && ACC.id') === bron.get('ACC.id') && zichtbaar(tweede, 'verhuisKaart'));
+    }
+  });
+
+  await regel('[8.21] een nieuwe link op een apparaat waar schaakdraak.app nog leeg is: het kind kan meespelen zonder profiel, en wat er op schaakheld.app staat blijft', async function (check) {
+    const held = opTussen('Mees'), voor = J(eigenSleutels(held)), fien = opNieuw('Fien');
+    volgQR(fien);
+    await fien.ev('mpHostQR()');
+    await wacht();
+    const link = laatsteQR(fien), leeg = opNieuw(null);
+    leeg.location.hash = link.slice(link.indexOf('#'));
+    const draak = herlaad(leeg);
+    await wacht();
+    check('Meespelen, zonder eerst een naam te vragen', draak.ziet('Meespelen?') && !draak.get('P.name'));
+    tikTekst(draak, 'Ja, spelen! 🤝');
+    await wacht();
+    await wacht();
+    check('samen in de kamer', !!draak.get('MP && MP.room') && draak.get('MP.room') === fien.get('MP.room'));
+    check('schaakheld.app verandert niet', J(eigenSleutels(held)) === voor);
+  });
+
+  await regel('[8.22] een apparaat met de vorige naam van de server en een met de nieuwe delen één server: een kamer, een koppelcode, het profiel en een verhuisdoos', async function (check) {
+    const VORIG = 'https://schaak.bottledbits.com', NU = 'https://api.schaakdraak.app';
+    const metVorige = function (maak, naam) {
+      const o = maakOpslag();
+      o.setItem('schaakheld-server', VORIG);
+      return maak(naam, { opslag: o });
+    };
+    /* de namen waar dit apparaat om vroeg, met fetch en met een lijn naar de relay */
+    const namen = function (app) {
+      const log = [];
+      app.netwerk.haak = function (url, o, f) { log.push(String(url).replace(/^(https?:\/\/[^/]+).*$/, '$1')); return f(url, o); };
+      return function () {
+        const uit = log.concat(app.leven.sockets.map(function (s) { return String(s.url).replace(/^ws/, 'http').replace(/^(https?:\/\/[^/]+).*$/, '$1'); }));
+        return Object.keys(uit.reduce(function (m, n) { m[n] = 1; return m; }, {})).join(', ');
+      };
+    };
+    const mees = metVorige(opTussen, 'Mees'), fien = opNieuw('Fien'), nm = namen(mees), nf = namen(fien);
+    check('de app kiest zelf ' + NU, fien.get('SYNC_URL') === NU && mees.get('SYNC_URL') === VORIG);
+    await samenSpelen(mees, fien);
+    for (const key of ['e2e4', 'e7e5', 'g1f3']) await speel(mees, fien, key);
+    check('samen in een kamer, met dezelfde stand', mees.fen() === fien.fen() && mees.get('session.S.hist.length') === 3);
+    check('Mees gebruikte alleen de vorige naam (' + nm() + '), Fien alleen de nieuwe (' + nf() + ')', nm() === VORIG && nf() === NU);
+    for (const x of [mees, fien]) { x.ev('if (MP) mpVerlaat()'); vensterDicht(x); }
+    await metAccount(mees);
+    await mees.ev('linkShareFlow()');
+    await wacht();
+    const qr = mees.get('koppelZender.qr'), tweede = opNieuw(null);
+    tweede.location.hash = qr.slice(qr.indexOf('#'));
+    const gekoppeld = herlaad(tweede);
+    await wacht();
+    await wacht();
+    gekoppeld.tik('linkYes');
+    await wacht();
+    gekoppeld.ev('bump("xp", 40)');
+    await metAccount(gekoppeld);
+    vensterDicht(mees);
+    await metAccount(mees);
+    check('gekoppeld over de twee namen, met hetzelfde profiel', gekoppeld.get('SYNC_URL') === NU && gekoppeld.get('ACC && ACC.id') === mees.get('ACC.id') && mees.get('P.xp') === gekoppeld.get('P.xp') && mees.get('P.xp') >= 40);
+    vensterDicht(mees);
+    const code = await verhuiscodeVan(mees), xp = mees.get('P.xp');
+    const nieuw = opNieuw(null);
+    await scanIn(nieuw, 'https://schaakdraak.app/#SHMOVE1:' + code);
+    await tijd(30000);
+    check('een doos onder de vorige naam gaat open onder de nieuwe', nieuw.get('P.name') === 'Mees' && nieuw.get('P.xp') === xp && nieuw.get('SYNC_URL') === NU);
   });
 
   await regel('[8.3] het grootste apparaat dat de app maakt, past in één doos en verhuist: de nieuwe app krijgt elke sleutel', async function (check) {

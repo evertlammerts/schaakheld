@@ -744,9 +744,9 @@ func TestCORS(t *testing.T) {
 	}
 }
 
-// [8.9] zonder -origin laat de server het oude adres, het eigen adres schaakheld.app en de iOS-app toe, voor een
-// verzoek en voor de relay
-func TestStandaardOriginsKennenBeideAdressen(t *testing.T) {
+// [8.9] zonder -origin laat de server het eigen adres schaakdraak.app, de twee adressen van daarvoor en de iOS-app toe,
+// voor een verzoek en voor de relay
+func TestStandaardOriginsKennenElkAdres(t *testing.T) {
 	origins, err := leesOrigins(standaardOrigins)
 	if err != nil {
 		t.Fatal(err)
@@ -756,7 +756,7 @@ func TestStandaardOriginsKennenBeideAdressen(t *testing.T) {
 	defer ts.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for _, o := range []string{"https://schaakheld.app", "https://evert.lammerts.online", "schaakheld://app"} {
+	for _, o := range []string{"https://schaakdraak.app", "https://schaakheld.app", "https://evert.lammerts.online", "schaakheld://app"} {
 		req := httptest.NewRequest("OPTIONS", "/v1/profile/abcdefgh12345678", nil)
 		req.Header.Set("Origin", o)
 		w := httptest.NewRecorder()
@@ -779,7 +779,7 @@ func TestOriginLijst(t *testing.T) {
 		in  string
 		uit []string
 	}{
-		{standaardOrigins, []string{"https://schaakheld.app", "https://evert.lammerts.online", "schaakheld://app"}},
+		{standaardOrigins, []string{"https://schaakdraak.app", "https://schaakheld.app", "https://evert.lammerts.online", "schaakheld://app"}},
 		{"https://evert.lammerts.online", []string{"https://evert.lammerts.online"}},
 		{"http://127.0.0.1:8719", []string{"http://127.0.0.1:8719"}},
 		{" https://a.example ,  schaakheld://app ", []string{"https://a.example", "schaakheld://app"}},

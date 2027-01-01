@@ -146,6 +146,10 @@ sh test/nginx/oudelogs.sh || { echo "FAIL oude logs"; exit 1; }
 # Het override-bestand van de bouncer: de sleutel van het pakket blijft.
 sh test/nginx/samenvoegen.sh || { echo "FAIL samenvoegen"; exit 1; }
 
+# Het certificaat van de uitrol: een naam zonder DNS-record breekt de namen die
+# werken niet, en de uitrol noemt hem.
+sh test/nginx/certificaat.sh || { echo "FAIL certificaat"; exit 1; }
+
 # De nginx-config van de kit in een wegwerp-nginx: draait alleen met nginx
 # en openssl op het pad (op de laptop ontbreekt nginx).
 if command -v nginx >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then

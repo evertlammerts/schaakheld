@@ -167,15 +167,17 @@ Op een iPad of telefoon: "Zet op beginscherm", dan opent hij als echte app
 met het draken-icoon. De service worker haalt online altijd de nieuwste
 versie op en valt offline terug op de cache.
 
-De site staat op een eigen adres, `https://schaakheld.app/` (de machine van
-`tools/hetzner/`), want op het oude adres, `https://evert.lammerts.online/schaakheld/`
-(GitHub Pages), kunnen andere pagina's de opslag lezen. Daar blijft de app
-werken, met op Thuis de kaart "Schaakdraak verhuist". Die maakt een
-verhuiscode: de app op schaakheld.app neemt daarmee alles van dit apparaat
-over, ook het account, door plakken op hetzelfde apparaat of scannen op een
-ander, en daarna wist de oude kopie zich. Een link die de app op het oude
-adres of in de iOS-app deelt, wijst naar schaakheld.app; op elk ander
-webadres, zoals een ontwikkelserver van `tools/dev.sh`, naar dat adres zelf.
+De site staat op een eigen adres, `https://schaakdraak.app/` (de machine van
+`tools/hetzner/`), en praat met de server op `https://api.schaakdraak.app`. Er
+zijn twee adressen van daarvoor: `https://schaakheld.app/`, op dezelfde machine,
+met de vorige naam, en `https://evert.lammerts.online/schaakheld/` (GitHub Pages),
+waar andere pagina's de opslag kunnen lezen. Op allebei blijft de app werken, met
+op Thuis de kaart "SchaakHeld heet nu Schaakdraak". Die maakt een verhuiscode: de
+app op schaakdraak.app neemt daarmee alles van dit apparaat over, ook het account,
+door plakken op hetzelfde apparaat of scannen op een ander, en daarna wist de oude
+kopie zich en wijst ze naar het adres waar alles aankwam. Een link die de app op
+een van die twee adressen of in de iOS-app deelt, wijst naar schaakdraak.app; op
+elk ander webadres, zoals een ontwikkelserver van `tools/dev.sh`, naar dat adres zelf.
 
 ## Bouwen en testen
 

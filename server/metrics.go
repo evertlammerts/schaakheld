@@ -7,9 +7,11 @@ package main
 
 import (
 	"bufio"
+	"net"
 	"net/http"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,6 +40,23 @@ func (t teller) plus(sleutel string) {
 	}
 }
 
+// de namen waaronder de server bereikbaar is, de nieuwste eerst; elke andere naam telt als anders
+var serverNamen = []string{"api.schaakdraak.app", "schaak.bottledbits.com", "schaak2.bottledbits.com"}
+
+const andereNaam = "anders"
+
+// serverNaam maakt van de Host-header een van serverNamen of andereNaam, zonder poort, hoofdletters of punt aan het eind.
+func serverNaam(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if slices.Contains(serverNamen, host) {
+		return host
+	}
+	return andereNaam
+}
+
 type metrics struct {
 	start                    time.Time
 	rev, aangepast, goversie string
@@ -47,6 +66,7 @@ type metrics struct {
 	druk                     teller
 	opslag                   teller
 	dozen                    teller
+	namen                    teller
 	origin                   atomic.Int64
 	onbevestigdVerlopen      atomic.Int64
 	mu                       sync.Mutex
@@ -67,6 +87,7 @@ func newMetrics() *metrics {
 		druk:      nieuweTeller("box", "bus", "buscheck", "claim", "link", "pair", "potje", "put", "redeem", "room"),
 		opslag:    nieuweTeller("read", "write", "handover-read"),
 		dozen:     nieuweTeller("stored", "claimed", "expired", "too_big"),
+		namen:     nieuweTeller(append([]string{andereNaam}, serverNamen...)...),
 		verzoeken: map[[2]string]int64{},
 	}
 }
@@ -252,6 +273,7 @@ func (s *server) verzamel() []familie {
 	}
 	m.mu.Unlock()
 	voeg("schaakheld_requests_total", "Afgemaakte verzoeken.", "counter", vz...)
+	voeg("schaakheld_host_requests_total", "Verzoeken aan de API per naam van de server, zonder healthz.", "counter", uitTeller(m.namen, "host")...)
 	voeg("schaakheld_origin_refused_total", "Verzoeken met een Origin die niet op de lijst staat.", "counter",
 		monster{"", getal(m.origin.Load())})
 	voeg("schaakheld_storage_errors_total", "Mislukte leesacties en schrijfacties van bestanden.", "counter", uitTeller(m.opslag, "op")...)

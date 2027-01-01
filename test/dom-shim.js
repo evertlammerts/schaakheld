@@ -379,7 +379,7 @@ function maakOpslag() {
     removeItem(k) { delete this._m[k]; }
   };
 }
-/* Zonder origin de pagina van de testwereld; met een origin (https://schaakheld.app) een pagina op dat adres, zodat
+/* Zonder origin de pagina van de testwereld; met een origin (https://schaakdraak.app) een pagina op dat adres, zodat
    apps op twee adressen naast elkaar draaien. reload() telt alleen; maakApparaat maakt er een echte herstart van. */
 function maakLocatie(origin, pad) {
   const loc = { protocol: 'file:', origin: 'https://test.local', pathname: '/schaakheld/', search: '', hash: '' };
@@ -561,7 +561,7 @@ var __server = { links: {}, profiles: {}, wsrooms: {}, pending: {}, buses: {}, p
 /* zoals -origin in server.go: de standaardOrigins en het adres van de testwereld. Een verzoek of een lijn met een andere
    Origin krijgt 403 en geen handler; zonder Origin (de app in de globale scope van de flowsuite) gaat alles door. Een
    test die meer toestaat, zet het in __server.origins; aan het eind van elke test staat de lijst weer zo. */
-var __ORIGINS = ['https://evert.lammerts.online', 'https://schaakheld.app', 'schaakheld://app', 'https://test.local'];
+var __ORIGINS = ['https://evert.lammerts.online', 'https://schaakheld.app', 'https://schaakdraak.app', 'schaakheld://app', 'https://test.local'];
 __server.origins = __ORIGINS.slice();
 function __originMag(o) { return !o || __server.origins.indexOf(o) >= 0; }
 /* grenzen en TTL uit bus.go, room.go en server.go. De nep-server meet tijd op
@@ -912,6 +912,7 @@ __server.lever = __lever;
    via de timerwachtrij, dus drainTimers() drijft alles aan. */
 function WebSocket(url) {
   const self = this;
+  this.url = url;
   this.readyState = 0;
   this._room = null;
   this._seat = null;

@@ -34,6 +34,8 @@ CS_BESTANDEN="/etc/crowdsec/config.yaml.local /etc/crowdsec/bouncers/crowdsec-fi
 . "$B/token-conf.sh"
 # shellcheck source=/dev/null
 . "$B/samenvoegen.sh"
+# shellcheck source=bestanden/certificaat.sh
+. "$B/certificaat.sh"
 
 # Een bestand dat niet te installeren is, stopt de uitrol: niets mag lijken te
 # zijn gelukt dat niet gelukt is.
@@ -403,60 +405,11 @@ if [ -n "$FOUTEN" ]; then
   exit 1
 fi
 
-# Een naam wijst naar de machine als al zijn adressen, A en AAAA, van de
-# machine zijn: ze heeft geen IPv6, dus een AAAA-record stuurt klanten elders
-# heen. De machine kent haar adressen zelf, dus er hoeft niets buiten de deur
-# gevraagd te worden.
-eigen=$(ip -o addr show scope global | awk '{print $4}' | sed 's|/.*||')
-wijst_hierheen() {
-  gevonden=$(getent ahosts "$1" | awk '{print $1}' | sort -u)
-  [ -n "$gevonden" ] || return 2
-  for a in $gevonden; do
-    echo "$eigen" | grep -qxF "$a" || return 1
-  done
-}
-
-: > /etc/schaakheld/namen-hier
-alle=1
-goed=""
-if [ -s "$NAMEN" ]; then
-  while read -r naam; do
-    [ -n "$naam" ] || continue
-    uitkomst=0
-    wijst_hierheen "$naam" || uitkomst=$?
-    case $uitkomst in
-      0)
-        goed="$goed $naam"
-        echo "$naam" >> /etc/schaakheld/namen-hier ;;
-      1)
-        alle=0
-        echo "naam $naam wijst niet naar deze machine; het certificaat blijft zoals het is" >&2 ;;
-      *)
-        echo "naam $naam heeft geen adres: de DNS-opvraag gaf niets" >&2
-        exit 1 ;;
-    esac
-  done < "$NAMEN"
-else
-  echo "geen namen: nginx gebruikt het zelfondertekende certificaat" >&2
-  alle=0
-fi
-
-# certbot alleen als elke naam hier wijst: een DNS-storing van een uur mag een
-# naam niet uit het certificaat halen.
-if [ $alle = 1 ]; then
-  # shellcheck disable=SC2086
-  nu=$(printf '%s\n' $goed | sort | tr '\n' ' ')
-  eerder=$(cat /etc/schaakheld/cert-namen 2>/dev/null || true)
-  if [ "$nu" != "$eerder" ] || [ ! -f /etc/letsencrypt/live/schaak/fullchain.pem ]; then
-    set --
-    for n in $goed; do set -- "$@" -d "$n"; done
-    certbot certonly --webroot -w /var/www/acme --cert-name schaak \
-      --register-unsafely-without-email --agree-tos -n --expand "$@"
-    printf '%s\n' "$nu" > /etc/schaakheld/cert-namen
-    schrijf_cert
-    nginx -t
-    systemctl reload nginx
-  fi
+# De code 75 zegt uitrol.sh dat alles op de machine staat en dat alleen een
+# naam nog niet werkt: dan controleert hij de andere namen nog.
+if ! certificaat_voor_namen /etc/schaakheld /etc/letsencrypt/live/schaak/fullchain.pem; then
+  echo "uitgerold, maar niet elke naam heeft een certificaat; zie hierboven" >&2
+  exit 75
 fi
 
 echo "uitgerold"

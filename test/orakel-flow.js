@@ -8810,7 +8810,7 @@ async function orakelFlow() {
     check('een nieuwe code, weer 10 minuten', /Werkt nog 10 minuten/.test(a.scherm()) && a.scherm() !== oud);
   });
 
-  await regel('[4.15] [8.10] een gedeelde link gaat op een andere telefoon open: de koppel-QR en de speel-QR dragen het adres van de pagina als dat een webadres is, behalve op het oude adres; daar en anders dragen ze dat van de website, schaakheld.app', async function (check) {
+  await regel('[4.15] [8.10] een gedeelde link gaat op een andere telefoon open: de koppel-QR en de speel-QR dragen het adres van de pagina als dat een webadres is, behalve op de twee oudere adressen; daar en anders dragen ze dat van de website, schaakdraak.app', async function (check) {
     const opAdres = function (protocol, host, pad) {
       const loc = maakLocatie();
       loc.protocol = protocol;
@@ -8825,12 +8825,13 @@ async function orakelFlow() {
     /* een ontwikkelserver laat zijn eigen origin toe; een bestand komt hier alleen om zijn link */
     __server.origins.push('http://127.0.0.1:8711', 'null');
     const gevallen = [
-      ['het oude adres', opAdres('https:', 'evert.lammerts.online', '/schaakheld/'), 'https://schaakheld.app/'],
-      ['schaakheld.app', opAdres('https:', 'schaakheld.app', '/'), 'https://schaakheld.app/'],
+      ['het oudste adres', opAdres('https:', 'evert.lammerts.online', '/schaakheld/'), 'https://schaakdraak.app/'],
+      ['schaakheld.app', opAdres('https:', 'schaakheld.app', '/'), 'https://schaakdraak.app/'],
+      ['schaakdraak.app', opAdres('https:', 'schaakdraak.app', '/'), 'https://schaakdraak.app/'],
       ['een andere website', opAdres('https:', 'test.local', '/schaakheld/'), 'https://test.local/schaakheld/'],
       ['een ontwikkelserver', opAdres('http:', '127.0.0.1:8711', '/'), 'http://127.0.0.1:8711/'],
-      ['de iOS-app', opAdres('schaakheld:', 'app', '/'), 'https://schaakheld.app/'],
-      ['een bestand op de computer', vanSchijf, 'https://schaakheld.app/'],
+      ['de iOS-app', opAdres('schaakheld:', 'app', '/'), 'https://schaakdraak.app/'],
+      ['een bestand op de computer', vanSchijf, 'https://schaakdraak.app/'],
     ];
     for (const [wie, loc, adres] of gevallen) {
       const a = nieuwKind({ locatie: loc });

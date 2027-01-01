@@ -6,14 +6,14 @@
 |---|---|---|
 | engine | `test-engine.js` (perft-counts zijn heilig), `orakel-engine.js` | jsc |
 | flow | `flow-test.js`, `orakel-flow.js`, `orakel-flow-5.js`, `orakel-flow-6.js`, `orakel-versies.js`, `orakel-draak.js` | jsc, DOM-shim |
-| twee apparaten | `twee-apparaten.js`, `orakel-twee.js`, `orakel-twee-6.js`, `orakel-paar.js`, `orakel-kamer.js` | jsc, DOM-shim, gedeelde nep-server |
+| twee apparaten | `twee-apparaten.js`, `orakel-twee.js`, `orakel-twee-6.js`, `orakel-paar.js`, `orakel-kamer.js`, `orakel-verhuis.js` | jsc, DOM-shim, gedeelde nep-server |
 | sleutel van een kamer | `kamersleutel.mjs` | node, met de echte Web Crypto |
 | server | `server/*_test.go`, ook `orakel_test.go` en `potje_test.go` | go |
 | beleid en cache | `csp.mjs`, `sw-test.mjs` | node |
 | tekening van Turbo | `draak.mjs`, `tools/make-icons.py toets` | node, uv |
 | kleuren | `kleuren.mjs` | node |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
-| nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh` | nginx en openssl, sh |
+| nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh`, `nginx/certificaat.sh` | nginx en openssl, sh |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
 | koppelen | `koppel-cpace.mjs` | node, met de echte Web Crypto |
 | ios | `ios/Tests/`, via `ios/test.sh` | Xcode, iOS-simulator |
@@ -64,9 +64,11 @@ geladen is.
 - `orakel-twee.js`: samen spelen in een kamer, vrienden worden, uitnodigen
   en koppelen, met de helpers `wordenVrienden`, `nodigUit` en `zegt` (wat
   een kind nu leest).
-- `orakel-verhuis.js`: verhuizen van het oude adres naar schaakheld.app.
+- `orakel-verhuis.js`: verhuizen van de twee oudere adressen
+  (evert.lammerts.online en schaakheld.app) naar schaakdraak.app.
   `orakelVerhuisFlow` (in de flowsuite) legt de route van de doos op de
-  nep-server vast, toont de kaart, maakt de code en bevriest de oude kopie;
+  nep-server vast, toont de kaart, maakt de code en bevriest de oude
+  kopie, en legt vast waar een lege kopie naar wijst;
   `orakelVerhuisTwee` (in de tweeapparatensuite) verhuist een apparaat naar
   een app op een andere origin: de doos, een doos van een vreemde, de vraag
   met de naam, de vraag in een Safari-tab, de wedloop om de doos, een doos
@@ -74,7 +76,10 @@ geladen is.
   Terug weer speelt, met `schaakheld-verdwenen`), een bevroren kopie met
   vrienden en een kamer, de rij van een paar voor de import, een app met een
   eigen profiel, en het grootste apparaat, waarvan de suite de doos meet en
-  afdrukt.
+  afdrukt. Ook de keten over alle drie de adressen, een code en een lege kopie
+  van de vorige versie, een link die op een ouder adres opengaat, en een kamer,
+  een koppeling en een doos tussen twee apparaten die de server onder een andere
+  naam bereiken.
 - `orakel-twee-6.js`: potjes met vrienden die dagen duren, zoals de
   kinderen het zien. Helpers: `tijd(ms)` en `tijdFijn(ms)` laten de wereld
   in stapjes van 2,5 s of 50 ms lopen, `schuifKlok(ms)` verzet de datum,
@@ -180,7 +185,7 @@ gedeeld.
   zodat een zet meteen staat), `klokAf` (de klok van dit apparaat loopt
   zoveel ms voor of achter) en `locatie` (de adresbalk, standaard met de
   origin `https://test.local`; `maakLocatie(origin, pad)` maakt er een
-  op een andere origin, zoals `maakLocatie('https://schaakheld.app', '/')`).
+  op een andere origin, zoals `maakLocatie('https://schaakdraak.app', '/')`).
   Twee apparaten op twee origins zijn twee adressen in één browser: elk een
   eigen opslag, en elk verzoek draagt de `Origin` van zijn adresbalk.
   `app.netwerk.haak = (url, o, fetch) => ...` stuurt de verzoeken van
@@ -295,8 +300,8 @@ speelt een verloren map met staten na. Hou de nep-server gelijk met de
 Go-code.
 
 Zoals de server laat de nep-server alleen de origins van zijn lijst toe
-(`__server.origins`: het oude adres, schaakheld.app, de iOS-app en
-`https://test.local`): een verzoek met een andere `Origin` krijgt 403, en
+(`__server.origins`: het oudste adres, schaakheld.app, schaakdraak.app, de
+iOS-app en `https://test.local`): een verzoek met een andere `Origin` krijgt 403, en
 een lijn naar de relay gaat niet open. Een test die een ander adres nodig
 heeft, zet het erbij; na elke test staat de lijst terug.
 
@@ -336,11 +341,14 @@ geweigerde verzoekregel, dat een vloed
 verzoeken op `/v1/profile/` 429 geeft en geen regel in `error.log` zet, en
 dat dezelfde vloed op `/v1/room` de limiet nog wel logt. De vloed gaat
 tegelijk (`xargs -P`), zodat de 429's niet van de snelheid van de machine
-afhangen. Onder de naam `schaakheld.app` (via `curl --resolve`) serveert
-nginx de gebouwde app uit de repo: elk bestand byte voor byte met zijn
+afhangen. Onder de namen `schaakdraak.app` en
+`schaakheld.app` (via `curl --resolve`) serveert nginx de gebouwde app uit de repo: elk bestand byte voor byte met zijn
 soort, `no-cache` op `/`, `/index.html` en `/sw.js`, ook daar
 `Strict-Transport-Security`, op elk antwoord `frame-ancestors 'none'`, en elk
-ander pad een 404 dat de backend nooit ziet. Bouw dus eerst met `./build.sh`. Een verhuisdoos van precies 4 MiB
+ander pad een 404 dat de backend nooit ziet. Bouw dus eerst met `./build.sh`.
+Onder `api.schaakdraak.app`, `schaak.bottledbits.com` en
+`schaak2.bottledbits.com` komt elke route bij de backend, met die naam in kleine
+letters en zonder poort in `Host`; daarop rust de telling per naam in de metrics. Een verhuisdoos van precies 4 MiB
 komt door naar de backend en een byte meer is 413, terwijl de andere routes
 al 200 KB weigeren; het toegangslog schrijft het pad van een doos als
 `/v1/verhuis/-`, en geen log bevat het nummer van de doos. Tot slot draait
@@ -360,6 +368,12 @@ houdt de `api_key` en zijn modus 0600, de regels van de kit staan er eenmaal
 in, een tweede keer verandert niets een bestand met een ingesprongen regel
 blijft ongemoeid, lege regels en commentaar blijven staan, en een falende
 `awk` of een map zonder schrijfrecht laat het oude bestand zoals het was. Ook dat draait overal.
+
+`nginx/certificaat.sh` controleert `certificaat_voor_namen` uit
+`tools/hetzner/bestanden/certificaat.sh` met nagemaakte DNS en certbot: wanneer
+er een certificaat komt, dat een naam zonder adres of zonder certificaat de
+uitrol laat falen, en dat het certificaat van de namen die werken dan blijft. Ook
+dat draait overal, met openssl.
 
 `./test.sh` draait `nginx/run.sh` alleen met `nginx` en `openssl` op het
 pad, anders geeft het een WAARSCHUWING. nginx staat niet op de laptop; op de

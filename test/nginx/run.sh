@@ -3,7 +3,7 @@
 # nginx op eigen poorten en kijkt wat er in access.log en error.log komt:
 # een profielnummer en het nummer van een verhuisdoos mogen in geen van beide
 # staan, en de limiet blijft loggen. Alleen een verhuisdoos mag 4 MiB zijn.
-# Onder schaakheld.app serveert hij de gebouwde app uit de repo.
+# Onder schaakdraak.app en schaakheld.app serveert hij de gebouwde app uit de repo.
 # nginx staat niet op de laptop; op de devbox:
 #   nix shell nixpkgs#nginx nixpkgs#openssl -c bash test/nginx/run.sh
 set -u
@@ -64,7 +64,7 @@ sed \
   "$KIT/nginx-schaak.conf" > "$T/conf.d/schaak.conf"
 # shellcheck disable=SC2016
 # De nepbackend zegt 200 en schrijft op wat de server van nginx te lezen krijgt.
-printf 'log_format achter "$http_x_real_ip $uri";\nserver { listen 127.0.0.1:%s; access_log %s/log/achter.log achter; return 200; }\n' "$ACHTER" "$T" > "$T/conf.d/achter.conf"
+printf 'log_format achter "$http_x_real_ip $uri";\nlog_format namen "$http_host $uri";\nserver { listen 127.0.0.1:%s; access_log %s/log/achter.log achter; access_log %s/log/namen.log namen; return 200; }\n' "$ACHTER" "$T" "$T" > "$T/conf.d/achter.conf"
 
 nginx -p "$T" -c "$T/nginx.conf" -e "$T/log/error.log" -t >"$T/t.log" 2>&1 || { cat "$T/t.log"; echo "FAIL nginx: de config van de kit start niet"; exit 1; }
 nginx -p "$T" -c "$T/nginx.conf" -e "$T/log/error.log" || { echo "FAIL nginx: start"; exit 1; }
@@ -131,44 +131,66 @@ sleep 1
 na=$(grep -c 'limiting requests' "$T/log/error.log")
 [ "$na" -gt "$voor" ] || faal "de limiet logt niet meer op /v1/room"
 
-# (e) schaakheld.app serveert de app van schijf: de pagina en de service
-# worker zonder dat een browser ze bewaart, de rest zoals hij is, elk ander pad
-# een 404, geen antwoord in een frame van een andere site, en niets onder die
-# naam bereikt de server
+# (e) schaakdraak.app en schaakheld.app serveren allebei de app van schijf: de
+# pagina en de service worker zonder dat een browser ze bewaart, de rest zoals
+# hij is, elk ander pad een 404, geen antwoord in een frame van een andere site,
+# en niets onder die namen bereikt de server
 achter_voor=$(wc -l < "$T/log/achter.log")
 app() {
-  curl -ks --resolve "schaakheld.app:$HTTPS:127.0.0.1" -D "$T/kop" -o "$T/lijf" -w '%{http_code} %{content_type}' "https://schaakheld.app:$HTTPS$1"
+  curl -ks --resolve "$naam:$HTTPS:127.0.0.1" -D "$T/kop" -o "$T/lijf" -w '%{http_code} %{content_type}' "https://$naam:$HTTPS$1"
 }
 cache() { tr -d '\r' < "$T/kop" | sed -n 's/^[Cc]ache-[Cc]ontrol: //p'; }
 geen_frame() { tr -d '\r' < "$T/kop" | grep -qx "[Cc]ontent-[Ss]ecurity-[Pp]olicy: frame-ancestors 'none'"; }
-for paar in /:index.html /index.html:index.html /sw.js:sw.js /manifest.webmanifest:manifest.webmanifest \
-  /icon-180.png:icon-180.png /icon-192.png:icon-192.png /icon-512.png:icon-512.png /icon-512-mask.png:icon-512-mask.png \
-  /privacy.html:privacy.html; do
-  pad=${paar%%:*} bestand=${paar#*:}
-  case $bestand in
-    *.html) soort='text/html; charset=utf-8' ;;
-    *.js) soort='application/javascript; charset=utf-8' ;;
-    *.webmanifest) soort='application/manifest+json; charset=utf-8' ;;
-    *.png) soort='image/png' ;;
-  esac
-  case $pad in
-    / | /index.html | /sw.js) bewaar='no-cache' ;;
-    *) bewaar='' ;;
-  esac
-  kreeg=$(app "$pad")
-  [ "$kreeg" = "200 $soort" ] || faal "schaakheld.app$pad gaf $kreeg, niet 200 $soort"
-  cmp -s "$T/lijf" "$T/www/$bestand" || faal "schaakheld.app$pad is niet $bestand"
-  [ "$(cache)" = "$bewaar" ] || faal "schaakheld.app$pad heeft Cache-Control '$(cache)', niet '$bewaar'"
-  tr -d '\r' < "$T/kop" | grep -q '^[Ss]trict-[Tt]ransport-[Ss]ecurity: max-age=31536000$' || faal "schaakheld.app$pad mist Strict-Transport-Security"
-  geen_frame || faal "schaakheld.app$pad mist frame-ancestors 'none'"
-done
-for pad in /healthz /v1/room /v1/profile/abc /metrics /schaakheld/ /icon-999.png /index.html.nieuw /.well-known/x; do
-  kreeg=$(app "$pad")
-  [ "${kreeg%% *}" = 404 ] || faal "schaakheld.app$pad gaf $kreeg, geen 404"
-  geen_frame || faal "de 404 van schaakheld.app$pad mist frame-ancestors 'none'"
+for naam in schaakdraak.app schaakheld.app; do
+  for paar in /:index.html /index.html:index.html /sw.js:sw.js /manifest.webmanifest:manifest.webmanifest \
+    /icon-180.png:icon-180.png /icon-192.png:icon-192.png /icon-512.png:icon-512.png /icon-512-mask.png:icon-512-mask.png \
+    /privacy.html:privacy.html; do
+    pad=${paar%%:*} bestand=${paar#*:}
+    case $bestand in
+      *.html) soort='text/html; charset=utf-8' ;;
+      *.js) soort='application/javascript; charset=utf-8' ;;
+      *.webmanifest) soort='application/manifest+json; charset=utf-8' ;;
+      *.png) soort='image/png' ;;
+    esac
+    case $pad in
+      / | /index.html | /sw.js) bewaar='no-cache' ;;
+      *) bewaar='' ;;
+    esac
+    kreeg=$(app "$pad")
+    [ "$kreeg" = "200 $soort" ] || faal "$naam$pad gaf $kreeg, niet 200 $soort"
+    cmp -s "$T/lijf" "$T/www/$bestand" || faal "$naam$pad is niet $bestand"
+    [ "$(cache)" = "$bewaar" ] || faal "$naam$pad heeft Cache-Control '$(cache)', niet '$bewaar'"
+    tr -d '\r' < "$T/kop" | grep -q '^[Ss]trict-[Tt]ransport-[Ss]ecurity: max-age=31536000$' || faal "$naam$pad mist Strict-Transport-Security"
+    geen_frame || faal "$naam$pad mist frame-ancestors 'none'"
+  done
+  for pad in /healthz /v1/room /v1/profile/abc /metrics /schaakheld/ /icon-999.png /index.html.nieuw /.well-known/x; do
+    kreeg=$(app "$pad")
+    [ "${kreeg%% *}" = 404 ] || faal "$naam$pad gaf $kreeg, geen 404"
+    geen_frame || faal "de 404 van $naam$pad mist frame-ancestors 'none'"
+  done
+  # de limiet telt per adres, over de namen heen
+  sleep 2
 done
 sleep 1
-[ "$(wc -l < "$T/log/achter.log")" = "$achter_voor" ] || faal "een verzoek aan schaakheld.app kwam bij de server"
+[ "$(wc -l < "$T/log/achter.log")" = "$achter_voor" ] || faal "een verzoek aan de app kwam bij de server"
+
+# (h) de server antwoordt onder zijn naam en onder zijn twee oudere namen
+# hetzelfde, op elke locatie, en leest daar welke naam het was: in kleine
+# letters en zonder poort, zoals de metrics hem tellen
+sleep 2
+for naam in api.schaakdraak.app schaak.bottledbits.com schaak2.bottledbits.com; do
+  for pad in /healthz /v1/room /v1/room/ws /v1/profile/naamproef /v1/verhuis/naamproef; do
+    kreeg=$(app "$pad")
+    [ "${kreeg%% *}" = 200 ] || faal "$naam$pad gaf $kreeg, geen 200 van de server"
+  done
+  sleep 1
+  for pad in /healthz /v1/room /v1/room/ws /v1/profile/naamproef /v1/verhuis/naamproef; do
+    grep -qx "$naam $pad" "$T/log/namen.log" || faal "de server las voor $naam$pad niet de naam $naam"
+  done
+done
+curl -ks --resolve "api.schaakdraak.app:$HTTPS:127.0.0.1" -H "Host: API.Schaakdraak.App:$HTTPS" -o /dev/null "https://api.schaakdraak.app:$HTTPS/v1/hoofdletters"
+sleep 1
+grep -qx 'api.schaakdraak.app /v1/hoofdletters' "$T/log/namen.log" || faal "de server las een naam in hoofdletters anders: $(grep hoofdletters "$T/log/namen.log")"
 
 # (f) een verhuisdoos van 4 MiB komt door, alleen onder /v1/verhuis/; elk ander
 # pad houdt 128k, en het nummer van de doos staat in geen van beide logs

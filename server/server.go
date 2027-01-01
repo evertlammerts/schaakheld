@@ -102,9 +102,10 @@ var (
 	originRe = regexp.MustCompile(`^[a-z][a-z0-9+.-]*://[a-z0-9.-]+(:[0-9]+)?$`)
 )
 
-// schaakheld.app is het eigen adres van de app, evert.lammerts.online het oude, waar apparaten die nog niet verhuisd
-// zijn blijven spelen; schaakheld://app is de iOS-app: die toont de pagina onder dat adres.
-const standaardOrigins = "https://schaakheld.app,https://evert.lammerts.online,schaakheld://app"
+// schaakdraak.app is het eigen adres van de app; schaakheld.app en evert.lammerts.online zijn de adressen van daarvoor,
+// waar apparaten die nog niet verhuisd zijn blijven spelen; schaakheld://app is de iOS-app: die toont de pagina onder dat
+// adres.
+const standaardOrigins = "https://schaakdraak.app,https://schaakheld.app,https://evert.lammerts.online,schaakheld://app"
 
 // CORS en de relay vergelijken de Origin-header precies met de lijst, en een
 // browser stuurt schema en host in kleine letters; daarom staan ze zo in de
@@ -300,18 +301,25 @@ func newServer(cfg config) (*server, error) {
 	mux.HandleFunc("PUT /v1/verhuis/{id}", s.handleDoosPut)
 	mux.HandleFunc("GET /v1/verhuis/{id}", s.handleDoosGet)
 	mux.HandleFunc("DELETE /v1/verhuis/{id}", s.handleDoosDelete)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(routeGezond, func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "ok\n")
 	})
 	s.mux = mux
 	return s, nil
 }
 
+const routeGezond = "GET /healthz"
+
 func (s *server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	w := &statusWriter{ResponseWriter: rw}
+	_, route := s.mux.Handler(r)
+	// Een onbekend pad telt niet: bots vragen die onder elke naam, en dan lijkt een naam die geen app meer gebruikt nooit
+	// stil. De teller loopt voor het antwoord, want een verbinding van de relay blijft uren open.
+	if route != "" && route != routeGezond {
+		s.m.namen.plus(serverNaam(r.Host))
+	}
 	if !s.cors(w, r) {
 		http.Error(w, "origin niet toegestaan", http.StatusForbidden)
-		_, route := s.mux.Handler(r)
 		if route == "" {
 			route = "other"
 		}
@@ -324,7 +332,7 @@ func (s *server) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mux.ServeHTTP(w, r)
-	route := r.Pattern
+	route = r.Pattern
 	if route == "" {
 		route = "other"
 	}

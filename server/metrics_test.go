@@ -634,6 +634,85 @@ func TestMetricsVerzoeken(t *testing.T) {
 	wachtOp(t, s, ws, 2)
 }
 
+/* de naam waaronder een client de server vond */
+
+func TestMetricsServerNaam(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	const familie = "schaakheld_host_requests_total"
+	vraag := func(methode, pad, host, origin string) {
+		req := httptest.NewRequest(methode, pad, nil)
+		req.Host = host
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		s.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	const profiel = "/v1/profile/a1b2c3d4e5f6a7b8"
+	wil := map[string]float64{"api.schaakdraak.app": 0, "schaak.bottledbits.com": 0, "schaak2.bottledbits.com": 0, "anders": 0}
+	kijk := func(wat string) {
+		t.Helper()
+		m := scrape(t, s)
+		for naam, n := range wil {
+			if kreeg := m.waarden[meetSleutel(familie, "host", naam)]; kreeg != n {
+				t.Errorf("%s: %s telt %v, wil %v", wat, naam, kreeg, n)
+			}
+		}
+		if n := len(m.familie(familie)); n != len(wil) {
+			t.Errorf("%s: %d labelsets, wil %d: %v", wat, n, len(wil), m.familie(familie))
+		}
+	}
+	kijk("een verse server")
+
+	for _, g := range []struct{ host, naam string }{
+		{"api.schaakdraak.app", "api.schaakdraak.app"},
+		{"API.Schaakdraak.App", "api.schaakdraak.app"},
+		{"api.schaakdraak.app:443", "api.schaakdraak.app"},
+		{"api.schaakdraak.app.", "api.schaakdraak.app"},
+		{"schaak.bottledbits.com", "schaak.bottledbits.com"},
+		{"SCHAAK.BOTTLEDBITS.COM:8443", "schaak.bottledbits.com"},
+		{"schaak2.bottledbits.com", "schaak2.bottledbits.com"},
+		{"schaakdraak.app", "anders"},
+		{"api.schaakdraak.app.kwaadaardig.example", "anders"},
+		{"x.api.schaakdraak.app", "anders"},
+		{"127.0.0.1:8484", "anders"},
+		{"[::1]:8484", "anders"},
+		{"anders\"} 99\nvals{x=\"", "anders"},
+		{"", "anders"},
+	} {
+		vraag("GET", profiel, g.host, "")
+		wil[g.naam]++
+		kijk(fmt.Sprintf("host %q", g.host))
+	}
+
+	// een geweigerde origin is ook een client die deze naam gebruikt
+	vraag("GET", profiel, "schaak.bottledbits.com", "https://kwaadaardig.example")
+	wil["schaak.bottledbits.com"]++
+	kijk("een vreemde origin")
+
+	for _, g := range [][3]string{
+		{"GET", "/healthz", ""}, {"GET", "/healthz", "https://schaakheld.app"}, {"GET", "/metrics", ""}, {"GET", "/v1/niets", ""},
+		{"GET", "/wp-login.php", ""}, {"DELETE", "/healthz", ""}, {"OPTIONS", profiel, "https://schaakheld.app"},
+	} {
+		vraag(g[0], g[1], "schaak.bottledbits.com", g[2])
+		kijk(g[0] + " " + g[1])
+	}
+}
+
+// een relayverbinding telt zodra ze opengaat: onder een oude naam blijft ze anders uren onzichtbaar
+func TestMetricsServerNaamVanDeRelay(t *testing.T) {
+	s, _ := newTestServer(t, nil)
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.URL, "http")+"/v1/room/ws", &websocket.DialOptions{Host: "schaak.bottledbits.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	scrape(t, s).wil(t, meetSleutel("schaakheld_host_requests_total", "host", "schaak.bottledbits.com"), 1)
+}
+
 /* herkomst */
 
 func TestMetricsOriginGeweigerd(t *testing.T) {
@@ -891,7 +970,7 @@ func TestMetricsFamiliesPreciesEnGetypeerd(t *testing.T) {
 		"schaakheld_full_total": "counter", "schaakheld_evictions_total": "counter", "schaakheld_busy_total": "counter",
 		"schaakheld_quota_refused_total": "counter", "schaakheld_requests_total": "counter", "schaakheld_origin_refused_total": "counter",
 		"schaakheld_storage_errors_total": "counter", "schaakheld_profiles_expired_unconfirmed_total": "counter",
-		"schaakheld_boxes_total": "counter",
+		"schaakheld_boxes_total": "counter", "schaakheld_host_requests_total": "counter",
 	}
 	if len(m.typen) != len(soorten) {
 		t.Errorf("%d families, wil er %d: %v", len(m.typen), len(soorten), m.volgorde)

@@ -911,6 +911,29 @@ ok('modal zonder cancel: eigen knop sluit', modalOpen === false &&
   var rommel = JSON.parse(JSON.stringify(oud));
   rommel.set.verhuisd = { Zm9vYmFyZGVlbG51bDAwMQ: true, kort: true, QmFyYmF6ZGVlbG51bDAwMg: false, 'Zm9vYmFyZGVlbG51bDAw/w': true };
   ok('[8.12] verhuisd houdt alleen ids van een doos die er staan', ids(lees(rommel)) === '["Zm9vYmFyZGVlbG51bDAwMQ"]');
+  /* verhuisdNaar, per doos het adres waar ze aankwam: de vorige release kent het niet en laat het weg */
+  var HELD = 'https://schaakheld.app/', DRAAK = 'https://schaakdraak.app/';
+  var naar = function (d) { return JSON.stringify(d.set.verhuisdNaar || null); };
+  var metNaar = JSON.parse(JSON.stringify(ipad)), ander = JSON.parse(JSON.stringify(telefoon));
+  metNaar.set.verhuisdNaar = { Zm9vYmFyZGVlbG51bDAwMQ: HELD };
+  ander.set.verhuisdNaar = { QmFyYmF6ZGVlbG51bDAwMg: DRAAK };
+  ok('[8.12] compat: een doc zonder verhuisdNaar krijgt het niet', naar(lees(oud)) === 'null' && naar(lees(ipad)) === 'null' && naar(mergeDoc(lees(oud), lees(ipad))) === 'null');
+  ok('[8.12] verhuisdNaar blijft bij bewaren en laden, en na samenvoegen met een doc van de vorige release, in beide richtingen',
+    naar(lees(metNaar)) === JSON.stringify(metNaar.set.verhuisdNaar) && naar(mergeDoc(lees(metNaar), lees(ipad))) === naar(lees(metNaar)) &&
+    naar(mergeDoc(lees(oud), lees(metNaar))) === naar(lees(metNaar)));
+  var beide = mergeDoc(lees(metNaar), lees(ander)).set.verhuisdNaar, terug = mergeDoc(lees(ander), lees(metNaar)).set.verhuisdNaar;
+  ok('[8.12] verhuisdNaar: twee dozen worden de vereniging, in beide richtingen', [beide, terug].every(function (x) {
+    return Object.keys(x).length === 2 && x.Zm9vYmFyZGVlbG51bDAwMQ === HELD && x.QmFyYmF6ZGVlbG51bDAwMg === DRAAK; }));
+  [['een vreemd adres', 'https://kwaad.test/'], ['een script', 'javascript:alert(1)'], ['geen tekst', { a: 1 }], ['een adres zonder slash', 'https://schaakdraak.app']].forEach(function (g) {
+    var x = JSON.parse(JSON.stringify(ipad));
+    x.set.verhuisdNaar = { Zm9vYmFyZGVlbG51bDAwMQ: g[1], QmFyYmF6ZGVlbG51bDAwMg: DRAAK };
+    ok('[8.12] verhuisdNaar houdt geen adres dat de app niet kent, en geen doos die niet in verhuisd staat: ' + g[0], naar(lees(x)) === 'null' && ids(lees(x)) === '["Zm9vYmFyZGVlbG51bDAwMQ"]');
+  });
+  ['tekst', null, 7].forEach(function (g) {
+    var x = JSON.parse(JSON.stringify(ipad));
+    x.set.verhuisdNaar = g;
+    ok('[8.12] een verhuisdNaar dat geen verzameling is, telt als leeg: ' + g, naar(lees(x)) === 'null' && viewFromDoc(lees(x)).xp === 50);
+  });
   rommel.set.verhuisd = 'Zm9vYmFyZGVlbG51bDAwMQ';
   ok('[8.12] een verhuisd dat geen verzameling is, telt als leeg', ids(lees(rommel)) === '[]' && viewFromDoc(lees(rommel)).xp === 50);
 })();
