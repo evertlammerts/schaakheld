@@ -18,7 +18,7 @@ function zichtbaar(naam, tekst) {
   const rest = tekst.replace(VERHUIS_KAART, '').replace(VERHUIS_CODE, '')
     .replace(SLEUTEL_LABEL, '').replace(/\/\*[\s\S]*?\*\//g, '');
   rest.split('\n').forEach((regel, i) => {
-    if (/SchaakHeld/.test(regel)) fouten.push(naam + ': "SchaakHeld" zichtbaar: ' + regel.trim().slice(0, 100));
+    if (/Schaak ?held|SCHAAKHELD/i.test(regel.replace(/schaakheld(?!en)/g, ""))) fouten.push(naam + ': "SchaakHeld" zichtbaar: ' + regel.trim().slice(0, 100));
   });
 }
 
