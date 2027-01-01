@@ -132,7 +132,8 @@ geladen is.
   staat met zijn getal in `AL_LAGER` en mag niet verder zakken. Ook: tekst op een groene knop
   haalt 4,5 op 1, dat groen is een ander groen dan dat van "goed", en XP,
   sterren en de gele pijl zijn goud. Een bord of een kleur erbij: hier faalt
-  het als hij niet te zien is.
+  het als die niet afsteekt. De test rekent alleen met kleuren: of een rand
+  breed genoeg is of verborgen wordt, ziet hij niet.
 - `layout/run.mjs`: alles wat op schermmaten hangt. Elke melding van de
   browser over het beleid van de pagina laat het geval falen.
 - `koppel-cpace.mjs`: de wiskunde van koppelen met vier woorden (CPace op

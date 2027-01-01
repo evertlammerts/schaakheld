@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* De kleuren van de gebouwde index.html, uitgerekend: alles wat op het bord getekend wordt is op elk vak van elk bord te
-   zien, tekst op groen is te lezen, en groen en goud houden hun eigen betekenis. Draait op de index.html in de repo-root,
+/* De kleuren van de gebouwde index.html, uitgerekend: de kleuren van alles wat op het bord getekend wordt steken af tegen elk vak van
+   elk bord (of een rand breed genoeg is en niet verborgen wordt, ziet deze test niet), tekst op groen is te lezen, en groen en goud houden hun eigen betekenis. Draait op de index.html in de repo-root,
    of in de map die als argument komt. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,7 +71,7 @@ eis(BORDEN[0] && hele(vars['--board-light']) === BORDEN[0].light && hele(vars['-
 const MINSTENS = 20.8;
 /* Wat op een ouder bord al onder de maat zat, met wat het daar haalde: lager mag het nooit worden. */
 const AL_LAGER = { 'ster Goud': 15.8, 'gele pijl Goud': 18.9, 'rode pijl Lava': 16.6, 'pijl B Lava': 16.6,
-  'fout Lava': 18.3, 'schaak Lava': 14.6 };
+  'rand fout Lava': 12.8, 'bolletje fout Lava': 18.3, 'schaak Lava': 14.6 };
 const laagste = {};
 function meet(wat, bord, verschil) {
   const r = Math.round(verschil * 10) / 10, sleutel = wat + ' ' + bord.naam;
@@ -81,12 +81,14 @@ function meet(wat, bord, verschil) {
 /* een teken is te zien als een van zijn kleuren afsteekt tegen het vak: een rand in inkt en wit doet dat op elk vak */
 const TEKENS = {
   'gekozen stuk': ['.cell.sel'], 'hint': ['.cell.hero-pc'], 'stip': ['.cell.dot::after'], 'ring': ['.cell.ring::after'],
-  'ster': ['.cell.mark'], 'goed': ['.cell.good', '.cell.good::before'], 'fout': ['.cell.bad', '.cell.bad::before'],
+  'ster': ['.cell.mark'], 'rand goed': ['.cell.good'], 'bolletje goed': ['.cell.good::before'], 'rand fout': ['.cell.bad'], 'bolletje fout': ['.cell.bad::before'],
   'gemist': ['.cell.missed::after'], 'truc': ['.cell.spy'], 'schaak': ['.cell.check']
 };
 const PIJLEN = { 'gele pijl': '.a-sun', 'groene pijl': '.a-leaf', 'rode pijl': '.a-coral', 'pijl A': '.a-opt-a', 'pijl B': '.a-opt-b', 'pijl C': '.a-opt-c' };
 const dekking = +waarde('#arrows line', 'opacity');
 eis(dekking > .5 && dekking <= 1, 'testopzet: de dekking van een pijl, nu ' + dekking);
+eis(+waarde('#arrows polygon', 'opacity') === dekking, 'de punt van een pijl dekt even goed als zijn lijn');
+for (const sel of Object.values(PIJLEN)) eis(kleur(sel, 'fill') === kleur(sel, 'stroke'), 'de punt van ' + sel + ' heeft de kleur van zijn lijn');
 for (const bord of BORDEN) {
   const vakken = [bord.light, bord.dark].map(rgb);
   /* de laatste zet is alleen een achtergrond: elk van zijn twee kleuren moet afsteken tegen elk vak */
