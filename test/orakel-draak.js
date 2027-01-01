@@ -102,7 +102,7 @@ async function orakelDraak() {
     await wacht();
     check('het venster leest de naam voor zoals hij is (' + a.scherm() + ')', a.scherm().indexOf('<b id=vals>X</b> weet nog niet') >= 0);
     check('geen element uit de naam', a.el('modalBox')._html.indexOf('<b id=vals>') < 0);
-    check('Turbo ernaast heet Turbo', heetTurbo(tekeningen(a, a.el('modalBox'))[0]));
+    check('Turbo is er de versiering en zwijgt: het venster gaat over de vriend', stil(tekeningen(a, a.el('modalBox'))[0]));
     a.ev('setActions([{ plaat: turboPlaat(), label: "<i id=vals2>X</i>", fn: function () {} }])');
     check('een knop met een plaat ontsnapt zijn tekst', a.el('actionRow').children[0].innerHTML.indexOf('<i id=vals2>') < 0);
   });

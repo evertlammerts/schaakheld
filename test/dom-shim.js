@@ -292,7 +292,8 @@ function maakDocument(vast) {
         vorig = re.lastIndex;
         if (m[1] || __LEEG.test(tag) || m[4]) continue;
         const attrs = __attrs(m[3]), live = (attrs.id && els[attrs.id]) || levend(el, m.index);
-        if (!live && tag === 'svg' && /(^|\s)turbo(\s|$)/.test(attrs.class || '') && !verborgenAttrs(attrs)) delen.push(' 🐲 ');
+        if (!live && tag === 'svg' && /(^|\s)turbo(\s|$)/.test(attrs.class || '') && !verborgenAttrs(attrs) &&
+          /^<use href="#draak(-klein)?"\/>/.test(schoon.slice(vorig))) delen.push(' 🐲 ');
         if (live && !verborgenZelf(live) && !live._los) delen.push(' ' + zichtbareTekst(live) + ' ');
         if (live || verborgenAttrs(attrs) || tag === 'svg') overslaan = { tag, diepte: 1 };
       }

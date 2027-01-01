@@ -32,5 +32,17 @@ eis(!/<svg[^>]*(display:\s*none|hidden(?!="))[^>]*>\s*<symbol/.test(html), 'de s
 const gebruik = [...html.matchAll(/<use href="#([^"']+)"\/>/g)].map(m => m[1]);
 eis(gebruik.length >= 6 && gebruik.every(g => symbolen.includes(g)), 'een tekening wijst naar een onbekend symbool: ' + gebruik);
 
+/* in het script plakt turboPlaat de naam van het symbool aan elkaar: draai de echte functie, groot en klein */
+const maker = html.match(/function turboPlaat\(groot, alleen\) \{[\s\S]*?\n\}/);
+eis(!!maker, 'testopzet: turboPlaat staat in de pagina');
+if (maker) {
+  const plaat = new Function(maker[0] + '; return turboPlaat;')();
+  for (const [groot, hoort] of [[true, 'draak'], [false, 'draak-klein']]) {
+    const m = plaat(groot).match(/<use href="#([^"]+)"\/>/);
+    eis(m && m[1] === hoort, 'turboPlaat(' + groot + ') wijst naar ' + (m && m[1]) + ', niet naar ' + hoort);
+  }
+}
+eis((html.match(/<use /g) || []).length === gebruik.length + 1, 'een tekening in het script die niet uit turboPlaat komt');
+
 if (fouten.length) { console.error('FAIL draak:\n' + fouten.join('\n')); process.exit(1); }
 console.log('draak ok');

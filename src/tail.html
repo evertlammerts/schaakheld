@@ -2757,7 +2757,7 @@ function mpWachtOpMaatje(naam) {
   mp.wachtTimer = setTimeout(() => {
     if (MP !== mp || mp.peerOn) return;
     if (mp.S) mpStop(); else zonderPotjeStoppen();
-    naarHuisMelding(turboPlaat(true, true), escHtml(naam) + ' is er nu even niet',
+    naarHuisMelding(turboPlaat(true), escHtml(naam) + ' is er nu even niet',
       'Misschien staat de app bij ' + escHtml(naam) + ' niet open. Zeg het even, en probeer het dan opnieuw!');
   }, MAATJE_WACHT);
 }
@@ -4894,7 +4894,7 @@ function inviteVerlopen() {
   inviteClear();
   zonderPotjeStoppen();
   /* de uitnodiging verliep; een uitdaging voor later kiest het kind zelf */
-  meldInPlaats('<div class="m-emoji">' + turboPlaat(true, true) + '</div><h2>' + naam + ' is er nu niet</h2><p>De uitnodiging is verlopen. Daag ' + naam + ' uit voor later: dan ziet ' + naam +
+  meldInPlaats('<div class="m-emoji">' + turboPlaat(true) + '</div><h2>' + naam + ' is er nu niet</h2><p>De uitnodiging is verlopen. Daag ' + naam + ' uit voor later: dan ziet ' + naam +
     ' het bij het openen van de app.</p><div class="m-btns"><button class="btn sun" id="invLater2">Daag ' + naam +
     ' uit voor later</button><button class="btn plain" id="meldOk">🏠 Naar huis</button></div>', () => {
       $('invLater2').addEventListener('click', () => maakUitdaging(fid));
@@ -4927,7 +4927,7 @@ const GEEN_NET_ZIN = 'Er is nu geen verbinding. Probeer het straks nog eens.';
 function toonBezet(fid, r) {
   const f = P.friends[fid], naam = escHtml(f.naam);
   closeModal();
-  showModal('<div class="m-emoji">' + turboPlaat(true, true) + '</div><p>' + naam + (r.nee ? ' weet nog niet wat je op de uitdaging zei.' : ' weet nog niet hoe jullie potje afliep.') +
+  showModal('<div class="m-emoji">' + turboPlaat(true) + '</div><p>' + naam + (r.nee ? ' weet nog niet wat je op de uitdaging zei.' : ' weet nog niet hoe jullie potje afliep.') +
     ' Opent ' + naam + ' de app, dan kun je weer uitnodigen.</p><div class="m-btns"><button class="btn sun" id="bezetOk">Oké</button></div>',
     () => $('bezetOk').addEventListener('click', closeModal));
 }
@@ -4946,7 +4946,7 @@ function maakUitdaging(fid) {
   const s = zichtVan(fid), rol = myRole(f);
   pasToe(fid, { soort: 'uitdaging', id: b64url(randBytes(9)), wit: randBytes(1)[0] < 128 ? rol : andereRol(rol), op: s && s.spel ? s.spel.id : null });
   const naam = escHtml(f.naam);
-  showModal('<div class="m-emoji">' + turboPlaat(true, true) + '</div><h2>Uitdaging verstuurd!</h2><p>' + naam + ' is er nu niet. ' + naam +
+  showModal('<div class="m-emoji">' + turboPlaat(true) + '</div><h2>Uitdaging verstuurd!</h2><p>' + naam + ' is er nu niet. ' + naam +
     ' ziet je uitdaging bij het openen van de app. Je kunt intussen iets anders doen.</p>' +
     '<div class="m-btns"><button class="btn sun" id="uitdOk">🏠 Naar huis</button></div>', () => {
       $('uitdOk').addEventListener('click', () => { closeModal(); goHome(); });
@@ -5026,7 +5026,7 @@ function wachtScherm() {
   if (!f || modalOpen) return;
   clearTimeout(inviteTimer);
   inviteTimer = setTimeout(inviteVerlopen, Math.max(0, (INV.tot || 0) - Date.now()));
-  showModal('<div class="m-emoji">' + turboPlaat(true, true) + '</div><h2>Wachten op ' + escHtml(f.naam) + '…</h2>' + samenKapotZin() +
+  showModal('<div class="m-emoji">' + turboPlaat(true) + '</div><h2>Wachten op ' + escHtml(f.naam) + '…</h2>' + samenKapotZin() +
     '<p>Je uitnodiging staat klaar voor ' + escHtml(f.naam) + '. Het kan een paar tellen duren. Zeg het gerust even!</p>' +
     '<div class="m-btns"><button class="btn plain" id="invStop">Stop met wachten</button>' +
     (vriendOpStaat(INV.fid) ? '<button class="btn plain' + (INV.laterKan ? '' : ' hidden') + '" id="invLater">Daag ' + escHtml(f.naam) + ' uit voor later</button>' : '') +
@@ -9793,7 +9793,7 @@ function endGameOnline(st, drawTxt, nieuw, xp, telRegel) {
   session.eindZin = regel ? regel :
     xp === TIRED_XP ? 'Jullie speelden vandaag al veel samen! Nu krijg je voor potjes met ' + escHtml(naam) + ' nog ' + TIRED_XP + ' XP per potje.' : h;
   say(session.eindZin);
-  toonEindkaart('<div class="ek-turbo">' + turboPlaat(true, true) + '</div><h2 id="ekKop">' + h + '</h2><p id="ekZin">' + p + '</p>' + vervallen + week + '<!--trofeeen-->' +
+  toonEindkaart('<div class="ek-turbo">' + turboPlaat(true) + '</div><h2 id="ekKop">' + h + '</h2><p id="ekZin">' + p + '</p>' + vervallen + week + '<!--trofeeen-->' +
     '<div id="ekVraag"></div><p id="ekWacht"></p>' + (staat ? '<p id="ekBezet"></p>' : '') +
     '<div class="ek-btns">' + (oud ? '' : '<button class="btn sun" id="mpRev">🔁 Revanche!</button>') +
     (staat ? '<button class="btn sun" id="ekNieuw" data-fid="' + vriendId + '">Nieuw potje met ' + escHtml(naam) + '</button>' : '') + vriendKnop +
