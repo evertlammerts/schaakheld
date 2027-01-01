@@ -1124,11 +1124,11 @@ let koppelKlok = 0;
 async function koppelKijken(tot, inVenster, gelukt) {
   clearTimeout(koppelKlok);
   await leesProfiel();
-  const eerder = andereApparaten();
+  const eerder = new Set([...andereApparaten()].map(eersteNaam));
   const kijk = async () => {
     if (Date.now() > tot && !inVenster()) return;
     await leesProfiel();
-    if ([...andereApparaten()].some(d => !eerder.has(d))) { if (inVenster()) gelukt(); return; }
+    if ([...andereApparaten()].some(d => !eerder.has(eersteNaam(d)))) { if (inVenster()) gelukt(); return; }
     koppelKlok = setTimeout(kijk, 5000);
   };
   koppelKlok = setTimeout(kijk, 5000);
@@ -1735,6 +1735,8 @@ async function verhuisTerug() {
   knop.disabled = true;
   knop.textContent = '⏳ Even wachten';
   let c = await claimDoos(v.code);
+  /* zonder antwoord kan de doos toch gewist zijn: is ze straks weg, dan nam misschien niemand haar */
+  if (c === 'net' && !v.onzeker) { v.onzeker = true; opslag(VERHUIS_KEY, JSON.stringify(v)); }
   if (c === 'weg' && !(await syncHelemaal()).ok) c = 'net';
   if (opslagWeg) return;
   verhuisBezig = false;
@@ -1748,7 +1750,7 @@ async function verhuisTerug() {
   if (c === 'weg') {
     onthoudVerdwenen((await doosVan(v.code)).id);
     /* binnen een dag verloopt een doos niet: dan heeft een app hem, met het potje in de kamer erin */
-    if (Date.now() - v.sinds < DOOS_MS) opslag(SAMEN_KEY, null);
+    if (!v.onzeker && Date.now() - v.sinds < DOOS_MS) opslag(SAMEN_KEY, null);
   }
   ontdooi();
   closeModal();
@@ -11069,6 +11071,7 @@ function confirmReset() {
         opslag(VERDWENEN_KEY, null);
         opslag(AANKOMST_KEY, null);
         AANKOMST = null;
+        wachtMetWissen = false;
         trucPlekNu = null;
         if (samenLoopt() && !(ander && vriendZonderKamer())) {
           MP.result = { kind: 'opgave', by: MP.myColor, ply: MP.S.hist.length };
