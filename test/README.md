@@ -5,11 +5,12 @@
 | Suite | Bestanden | Draait op |
 |---|---|---|
 | engine | `test-engine.js` (perft-counts zijn heilig), `orakel-engine.js` | jsc |
-| flow | `flow-test.js`, `orakel-flow.js`, `orakel-flow-5.js`, `orakel-flow-6.js`, `orakel-versies.js` | jsc, DOM-shim |
+| flow | `flow-test.js`, `orakel-flow.js`, `orakel-flow-5.js`, `orakel-flow-6.js`, `orakel-versies.js`, `orakel-draak.js` | jsc, DOM-shim |
 | twee apparaten | `twee-apparaten.js`, `orakel-twee.js`, `orakel-twee-6.js`, `orakel-paar.js`, `orakel-kamer.js` | jsc, DOM-shim, gedeelde nep-server |
 | sleutel van een kamer | `kamersleutel.mjs` | node, met de echte Web Crypto |
 | server | `server/*_test.go`, ook `orakel_test.go` en `potje_test.go` | go |
 | beleid en cache | `csp.mjs`, `sw-test.mjs` | node |
+| tekening van Turbo | `draak.mjs`, `tools/make-icons.py toets` | node, uv |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
 | nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh` | nginx en openssl, sh |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
@@ -54,6 +55,9 @@ geladen is.
   voor elke fase elke handeling van beide rollen, wat mag en wat er dan
   staat. Ook het verzegelen (één lengte, heen en terug, onleesbaar is
   `null`) en de versie.
+- `orakel-draak.js`: Turbo als tekening. Waar een kind hem ziet, wat een
+  schermlezer zegt, de schildpad die een plaatje van een vriend blijft, en
+  een naam met HTML erin die een naam blijft.
 - `twee-apparaten.js`: samen spelen, koppelen en sync, met de helpers
   `samenSpelen`, `speel`, `typ` en `scanQR`.
 - `orakel-twee.js`: samen spelen in een kamer, vrienden worden, uitnodigen
@@ -112,6 +116,10 @@ geladen is.
   kommentaarregels die het blok openen en sluiten, en nooit uit een kopie.
 - `server/orakel_test.go` en `server/potje_test.go`: de server, met het
   schrijven met een versie, twee schrijvers tegelijk en de schijf.
+- `draak.mjs`: geen schildpad meer in wat iemand leest, behalve als plaatje
+  van een kind, en elke tekening in de pagina wijst naar een symbool dat er
+  is. Dat `src/draak.html` is wat `tools/make-icons.py` schrijft, toetst
+  `test.sh` met `make-icons.py toets`.
 - `csp.mjs`: het Content-Security-Policy in `index.html`: de hash van het ene
   script, geen ander script, geen handler, en de lijst directieven.
   `sw-test.mjs`: `sw.js` met een nep-cache: een foutantwoord komt in de cache
@@ -240,6 +248,12 @@ van `src/head.html` (ids, klassen, tekst), zoekt met `querySelectorAll` in
 de HTML die de app schrijft (enkelvoudige selectors), en onthoudt
 `scrollTo` en `scrollIntoView`. Waar het op maten aankomt, is de shim
 blind: dat hoort in de layoutcontroles.
+
+De tekening van Turbo (een `svg` met de klasse `turbo`) is in `tekstVan`,
+`knopTekst` en `app.scherm()` het teken 🐲, zodat een test "🐲 Turbo won" van
+"🏆 Gewonnen" kan onderscheiden. `textContent` geeft hem niet, zoals in een
+browser. 🐢 in een test is dus altijd het plaatje van een kind. Wat een
+schermlezer hoort, staat in de attributen van de `svg`.
 
 Zoals een browser maakt elke `innerHTML` nieuwe elementen: met de klassen,
 data en inhoud uit de opmaak, zonder de luisteraars van de oude. Een

@@ -62,8 +62,12 @@
     background: var(--sky-hi);
   }
   html { scroll-padding-top: calc(64px + env(safe-area-inset-top, 0px)); scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  /* een tik op de tekening telt als een tik op de knop eromheen: de keuzes van het weekdoel lezen het doel van de tik */
+  .turbo { display: inline-block; flex: none; width: 1.14em; height: 1em; vertical-align: -.14em; pointer-events: none; }
+  /* in een regel zo groot als een emoji, die buiten zijn letterhoogte steekt; de marge houdt de regel even hoog */
+  .turbo.klein { width: 1.26em; height: 1.18em; margin: -.09em 0; }
   .logo { display: flex; align-items: center; gap: 10px; }
-  .logo-turtle {
+  .logo-draak {
     display: grid; place-items: center; width: 32px; height: 32px; font-size: 20px;
     background: var(--sun); border-radius: 50%;
     box-shadow: 0 3px 0 var(--sun-deep);
@@ -93,7 +97,7 @@
   .groet { display: flex; align-items: center; gap: 8px; min-height: 40px; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); }
   #groet { min-width: 0; line-height: 1.2; overflow-wrap: break-word; }
   @media (max-width: 399px) { #groet { font-size: var(--fs-md); } }
-  .groet-turtle { width: 28px; height: 28px; display: grid; place-items: center; font-size: 18px; background: var(--leaf-soft); border-radius: 50%; }
+  .groet-draak { width: 28px; height: 28px; display: grid; place-items: center; font-size: 18px; background: var(--leaf-soft); border-radius: 50%; }
   @keyframes bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-7px) } }
   .bubble {
     position: relative; background: var(--cream); border-radius: 16px;
@@ -112,6 +116,7 @@
   .mode-grid.games .mode-card { flex-direction: row; align-items: center; gap: 8px; min-height: 64px; padding: 8px 12px;
     border: 1.5px solid rgba(23, 69, 111, .25); box-shadow: var(--elev-1); }
   .mode-grid.games .mode-card .mc-emoji { font-size: 28px; }
+  .mode-grid.games .mode-card .turbo { width: 32px; height: 30px; margin: -1px 0; }
   .mode-grid.games .mode-card .mc-title { font-size: var(--fs-md); }
   .mode-grid.drills { grid-template-columns: 1fr; gap: 0; background: var(--surface); border: var(--border); border-radius: 16px; overflow: hidden; }
   .mode-grid.drills .mode-card { border-radius: 0; box-shadow: none; background: var(--surface); min-height: 56px; }
@@ -667,7 +672,7 @@
     display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px 14px; border-radius: 16px;
     background: var(--surface); border: var(--border); overflow: hidden;
   }
-  .play-strip .mascot { flex: none; width: 28px; height: 28px; font-size: 18px; display: grid; place-items: center; }
+  .play-strip .mascot { flex: none; width: 28px; height: 28px; font-size: 21px; display: grid; place-items: center; }
   /* een hoogte in procenten houdt WebKit hier niet vast; de strook heeft een vaste hoogte, dus die telt */
   /* de strook scrolt nooit: wat niet past, wordt korter */
   .play-strip .s-txt { flex: 1; min-width: 0; max-height: calc(var(--strip-h) - 22px); overflow: hidden; font-size: var(--fs-md); line-height: 1.35; }
@@ -695,7 +700,9 @@
   .pat-track { position: relative; height: 6px; background: var(--track); border-radius: 999px; }
   .pat-track i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--leaf); border-radius: 999px; }
   .pat-track.full i { background: var(--sun); }
-  .pat-turtle { position: absolute; top: -3px; left: 0; font-size: 12px; line-height: 1; transition: left .3s linear; }
+  .pat-draak { position: absolute; top: -3px; left: 0; display: grid; transition: left .3s linear; }
+  /* tussen de drie regels van de strook en zijn rand is twaalf px */
+  .pat-draak .turbo { width: 12px; height: 11px; margin: 0; }
   .play-board {
     grid-area: board; display: grid; justify-content: center;
     grid-template-columns: var(--coord) var(--board); grid-template-rows: var(--board) var(--coord);
@@ -1003,7 +1010,7 @@
   }
   .spin.hidden { display: none; }
   .spin-inner { text-align: center; }
-  .spin-inner .s-turtle { font-size: 54px; animation: spin-walk 1s ease-in-out infinite; display: inline-block; }
+  .spin-inner .s-draak { font-size: 54px; animation: spin-walk 1s ease-in-out infinite; display: inline-block; }
   @keyframes spin-walk { 0%,100% { transform: translateX(-16px) rotate(-6deg) } 50% { transform: translateX(16px) rotate(6deg) } }
   .spin-inner p { font-size: 16px; color: var(--ink); font-weight: bold; }
 
@@ -1025,7 +1032,7 @@
 
 <header class="top">
   <div class="logo">
-    <span class="logo-turtle">🐢</span>
+    <span class="logo-draak"><svg class="turbo klein" aria-hidden="true"><use href="#draak-klein"/></svg></span>
     <span class="logo-txt">Schaak<em>draak</em></span>
   </div>
   <div class="hud">
@@ -1042,13 +1049,13 @@
   <section id="scr-home" class="screen">
     <!-- Tab 1: Spelen — alleen kiezen wat je gaat doen -->
     <div id="view-spelen" class="home-view">
-      <div class="groet"><span class="groet-turtle">🐢</span><span id="groet">Hoi! 👋</span></div>
+      <div class="groet"><span class="groet-draak"><svg class="turbo klein" role="img" aria-label="Turbo"><use href="#draak-klein"/></svg></span><span id="groet">Hoi! 👋</span></div>
       <button id="verhuisKaart" class="verhuis-kaart hidden"><span class="vh-titel">🏠 SchaakHeld verhuist</span>
         <span class="vh-zin">Naar een eigen adres. Alles gaat mee!</span><span class="vo-pijl">›</span></button>
       <div id="verder" class="verder hidden"></div>
       <button id="weekStrip" class="weekstrip" title="Jouw week"></button>
       <div class="mode-grid games">
-        <button id="spelTurbo" class="mode-card mc-game" data-mode="game"><span class="mc-emoji">🐢</span><span class="mc-title">Tegen Turbo</span></button>
+        <button id="spelTurbo" class="mode-card mc-game" data-mode="game"><span class="mc-emoji"><svg class="turbo klein" aria-hidden="true"><use href="#draak-klein"/></svg></span><span class="mc-title">Tegen Turbo</span></button>
         <button id="spelVriend" class="mode-card mc-online" data-mode="online"><span class="mc-emoji">🤝</span><span class="mc-title">Met een vriend</span></button>
       </div>
       <div class="grid-label">Oefenen</div>
@@ -1163,11 +1170,11 @@
         <button id="meerBtn" class="meer-btn" aria-label="Meer: remise, opgeven, puntenwijzer">⋯</button>
       </div>
       <div id="strook" class="play-strip">
-        <span class="mascot" id="mascotFace">🐢</span>
+        <span class="mascot" id="mascotFace"><svg class="turbo klein" role="img" aria-label="Turbo"><use href="#draak-klein"/></svg></span>
         <div class="s-txt"><div id="bubble">…</div><div id="cloudBar" class="hidden">☁️ <b>DENKWOLK</b> <span id="cloudDepth"></span><br>Hier mag alles: schuif ook Turbo's stukken. Niks telt echt!</div></div>
         <div id="predictBar" class="hidden"><button id="predictSkip" class="btn plain small">▶ Speel maar</button></div>
         <div id="kijkBar" class="hidden"><button id="kijkKnop" class="btn plain small" type="button"></button></div>
-        <div id="patience" class="hidden"><div class="pat-track" id="patTrack"><i id="patFill"></i><span class="pat-turtle" id="patTurtle">🐢</span></div></div>
+        <div id="patience" class="hidden"><div class="pat-track" id="patTrack"><i id="patFill"></i><span class="pat-draak" id="patDraak"><svg class="turbo klein" aria-hidden="true"><use href="#draak-klein"/></svg></span></div></div>
       </div>
       <div class="play-board">
         <div class="coords-r" id="coordsR"></div>
@@ -1191,6 +1198,6 @@
 
 <div id="overlay" class="overlay hidden"><div class="modal" id="modalBox"></div></div>
 <div id="toast" class="toast hidden"></div>
-<div id="spin" class="spin hidden"><div class="spin-inner"><span class="s-turtle">🐢</span><p id="spinTxt">Turbo zet de stukken klaar…</p></div></div>
+<div id="spin" class="spin hidden"><div class="spin-inner"><span class="s-draak"><svg class="turbo" aria-hidden="true"><use href="#draak"/></svg></span><p id="spinTxt">Turbo zet de stukken klaar…</p></div></div>
 
 <script>

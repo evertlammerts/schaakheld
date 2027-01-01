@@ -1087,9 +1087,10 @@ async function orakelFlow5() {
     ['schaak', '1r5k/8/8/8/8/8/P7/4K3 b - - 0 10', 'b8b1', false, 'Je staat schaak! Red je koning! 👑', true, 'toren'],
     ['een slag die schaak geeft', '1r5k/8/8/8/8/8/P7/1N2K3 b - - 0 10', 'b8b1', false, 'Je staat schaak! Red je koning! 👑', true, 'toren'],
     ['een nieuwe dreiging', '6k1/r7/8/8/4N3/8/8/6K1 b - - 0 10', 'a7a4', true, 'Mijn toren op a4 valt je paard op e4 aan.', true, 'toren'],
-    ['een truc die met de lof net te lang is', '7k/8/8/8/6n1/8/8/3Q1RK1 b - - 0 10', 'g4e3', true, 'Kijk uit, een VORK! 🍴 Eén zet valt dame en toren tegelijk aan. Wat doe je hiertegen? 🐢', false, 'paard'],
+    ['een truc die met de lof net past', '7k/8/8/8/6n1/8/8/3Q1RK1 b - - 0 10', 'g4e3', true, 'Kijk uit, een VORK! 🍴 Eén zet valt dame en toren tegelijk aan. Wat doe je hiertegen?', true, 'paard'],
+    ['een truc die met de lof net te lang is', '7k/8/8/3R4/6n1/8/7K/5B2 b - - 0 10', 'g4e3', true, 'Kijk uit, een VORK! 🍴 Eén zet valt loper en toren tegelijk aan. Wat doe je hiertegen?', false, 'paard'],
     ['een truc die met de lof te lang is', '7k/8/8/3R4/6n1/8/2Q4K/3R1B2 b - - 0 10', 'g4e3', true,
-      'Kijk uit, een VORK! 🍴 Eén zet valt toren, loper, dame en toren tegelijk aan. Wat doe je hiertegen? 🐢', false, 'paard']];
+      'Kijk uit, een VORK! 🍴 Eén zet valt toren, loper, dame en toren tegelijk aan. Wat doe je hiertegen?', false, 'paard']];
   for (const [wat, fen, zet, hulp, zin, past, stuk] of NA_VRAAG5) {
     await regel('[5.11] na de voorspelvraag bij ' + wat + ': goed voorspeld zegt ' + (past ? '"Goed voorspeld!" en' : 'alleen') + ' Turbo\'s zin, verkeerd voorspeld "Het was mijn ' + stuk + '." ervoor als het past', async function (check) {
       check('testopzet: de lof en de zin samen ' + (past ? 'passen' : 'passen niet'), (Array.from('Goed voorspeld! ' + zin).length <= 100) === past);
@@ -3230,7 +3231,7 @@ async function orakelFlow5() {
     try {
       const a = await potjeVanaf5('4k3/4b3/8/8/8/2N5/3Q4/6K1 b - - 0 1');
       const t = strook5(a);
-      check('de waarschuwing (' + t + ')', t === 'Kijk uit, een PENNING! 📌 Achter het paard staat de dame. Wat doe je hiertegen? 🐢');
+      check('de waarschuwing (' + t + ')', t === 'Kijk uit, een PENNING! 📌 Achter het paard staat de dame. Wat doe je hiertegen?');
     } finally { pickMove = echt; }
   });
 

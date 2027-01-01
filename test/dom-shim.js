@@ -273,8 +273,9 @@ function maakDocument(vast) {
   }
   /* de tekst die een kind ziet: zonder tags, zonder verborgen delen, en met de
      huidige inhoud van elk element met een id (de app kan die later hebben
-     veranderd) */
+     veranderd). De tekening van Turbo staat er als 🐲: een kind ziet hem, al is hij geen tekst. */
   function zichtbareTekst(el) {
+    if (el._tag === 'svg' && el._cls.has('turbo')) return '🐲';
     const delen = [];
     const html = el._html || el._text || '';
     if (el._html || !el._text) {
@@ -291,8 +292,9 @@ function maakDocument(vast) {
         vorig = re.lastIndex;
         if (m[1] || __LEEG.test(tag) || m[4]) continue;
         const attrs = __attrs(m[3]), live = (attrs.id && els[attrs.id]) || levend(el, m.index);
+        if (!live && tag === 'svg' && /(^|\s)turbo(\s|$)/.test(attrs.class || '') && !verborgenAttrs(attrs)) delen.push(' 🐲 ');
         if (live && !verborgenZelf(live) && !live._los) delen.push(' ' + zichtbareTekst(live) + ' ');
-        if (live || verborgenAttrs(attrs)) overslaan = { tag, diepte: 1 };
+        if (live || verborgenAttrs(attrs) || tag === 'svg') overslaan = { tag, diepte: 1 };
       }
       if (!overslaan) delen.push(schoon.slice(vorig));
     } else delen.push(el._text);

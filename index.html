@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vY72ApeBR4/i/rGJO3AWoHML/+YsNUplXVAUw0Yep24='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-uxRoBcfy9cYJmVDLTfoJ7iVQs7GrnW6oz5fV//H4TDc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -76,8 +76,12 @@
     background: var(--sky-hi);
   }
   html { scroll-padding-top: calc(64px + env(safe-area-inset-top, 0px)); scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  /* een tik op de tekening telt als een tik op de knop eromheen: de keuzes van het weekdoel lezen het doel van de tik */
+  .turbo { display: inline-block; flex: none; width: 1.14em; height: 1em; vertical-align: -.14em; pointer-events: none; }
+  /* in een regel zo groot als een emoji, die buiten zijn letterhoogte steekt; de marge houdt de regel even hoog */
+  .turbo.klein { width: 1.26em; height: 1.18em; margin: -.09em 0; }
   .logo { display: flex; align-items: center; gap: 10px; }
-  .logo-turtle {
+  .logo-draak {
     display: grid; place-items: center; width: 32px; height: 32px; font-size: 20px;
     background: var(--sun); border-radius: 50%;
     box-shadow: 0 3px 0 var(--sun-deep);
@@ -107,7 +111,7 @@
   .groet { display: flex; align-items: center; gap: 8px; min-height: 40px; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); }
   #groet { min-width: 0; line-height: 1.2; overflow-wrap: break-word; }
   @media (max-width: 399px) { #groet { font-size: var(--fs-md); } }
-  .groet-turtle { width: 28px; height: 28px; display: grid; place-items: center; font-size: 18px; background: var(--leaf-soft); border-radius: 50%; }
+  .groet-draak { width: 28px; height: 28px; display: grid; place-items: center; font-size: 18px; background: var(--leaf-soft); border-radius: 50%; }
   @keyframes bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-7px) } }
   .bubble {
     position: relative; background: var(--cream); border-radius: 16px;
@@ -126,6 +130,7 @@
   .mode-grid.games .mode-card { flex-direction: row; align-items: center; gap: 8px; min-height: 64px; padding: 8px 12px;
     border: 1.5px solid rgba(23, 69, 111, .25); box-shadow: var(--elev-1); }
   .mode-grid.games .mode-card .mc-emoji { font-size: 28px; }
+  .mode-grid.games .mode-card .turbo { width: 32px; height: 30px; margin: -1px 0; }
   .mode-grid.games .mode-card .mc-title { font-size: var(--fs-md); }
   .mode-grid.drills { grid-template-columns: 1fr; gap: 0; background: var(--surface); border: var(--border); border-radius: 16px; overflow: hidden; }
   .mode-grid.drills .mode-card { border-radius: 0; box-shadow: none; background: var(--surface); min-height: 56px; }
@@ -681,7 +686,7 @@
     display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px 14px; border-radius: 16px;
     background: var(--surface); border: var(--border); overflow: hidden;
   }
-  .play-strip .mascot { flex: none; width: 28px; height: 28px; font-size: 18px; display: grid; place-items: center; }
+  .play-strip .mascot { flex: none; width: 28px; height: 28px; font-size: 21px; display: grid; place-items: center; }
   /* een hoogte in procenten houdt WebKit hier niet vast; de strook heeft een vaste hoogte, dus die telt */
   /* de strook scrolt nooit: wat niet past, wordt korter */
   .play-strip .s-txt { flex: 1; min-width: 0; max-height: calc(var(--strip-h) - 22px); overflow: hidden; font-size: var(--fs-md); line-height: 1.35; }
@@ -709,7 +714,9 @@
   .pat-track { position: relative; height: 6px; background: var(--track); border-radius: 999px; }
   .pat-track i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--leaf); border-radius: 999px; }
   .pat-track.full i { background: var(--sun); }
-  .pat-turtle { position: absolute; top: -3px; left: 0; font-size: 12px; line-height: 1; transition: left .3s linear; }
+  .pat-draak { position: absolute; top: -3px; left: 0; display: grid; transition: left .3s linear; }
+  /* tussen de drie regels van de strook en zijn rand is twaalf px */
+  .pat-draak .turbo { width: 12px; height: 11px; margin: 0; }
   .play-board {
     grid-area: board; display: grid; justify-content: center;
     grid-template-columns: var(--coord) var(--board); grid-template-rows: var(--board) var(--coord);
@@ -1017,7 +1024,7 @@
   }
   .spin.hidden { display: none; }
   .spin-inner { text-align: center; }
-  .spin-inner .s-turtle { font-size: 54px; animation: spin-walk 1s ease-in-out infinite; display: inline-block; }
+  .spin-inner .s-draak { font-size: 54px; animation: spin-walk 1s ease-in-out infinite; display: inline-block; }
   @keyframes spin-walk { 0%,100% { transform: translateX(-16px) rotate(-6deg) } 50% { transform: translateX(16px) rotate(6deg) } }
   .spin-inner p { font-size: 16px; color: var(--ink); font-weight: bold; }
 
@@ -1031,6 +1038,10 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="draak" viewBox="20 32 984 868" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="draak-v0" gradientUnits="userSpaceOnUse" x1="0" y1="260" x2="0" y2="640"><stop stop-color="#6ccb86"/><stop offset="1" stop-color="#46b466"/></linearGradient><clipPath id="draak-k1"><path d="M367 168C365 157 370 155 378 161L434 208C439 211 444 211 447 206L502 119C508 110 516 110 522 119L577 206C580 211 585 211 590 208L646 161C654 155 659 157 657 168L636 292C590 330 434 330 388 292Z"/></clipPath></defs><path d="M420 640C340 590 290 640 236 712 226 632 190 596 106 612 128 530 106 480 48 448 104 388 112 310 88 206 210 226 330 340 400 490ZM604 640C684 590 734 640 788 712 798 632 834 596 918 612 896 530 918 480 976 448 920 388 912 310 936 206 814 226 694 340 624 490Z" paint-order="stroke" stroke="#1b5a33" stroke-width="44" fill="#f0894a"/><path d="M400 560C300 480 200 448 48 448" fill="none" stroke="#1b5a33" stroke-width="16"/><path d="M624 560C724 480 824 448 976 448" fill="none" stroke="#1b5a33" stroke-width="16"/><path d="M400 610C300 580 200 590 110 610" fill="none" stroke="#1b5a33" stroke-width="16"/><path d="M624 610C724 580 824 590 914 610" fill="none" stroke="#1b5a33" stroke-width="16"/><path d="M330 420C226 372 172 268 196 140 236 226 310 276 420 310ZM694 420C798 372 852 268 828 140 788 226 714 276 604 310Z" paint-order="stroke" stroke="#1b5a33" stroke-width="44" fill="#fff8e8"/><path d="M512 270C664 270 780 350 788 470 792 560 752 600 742 680 730 800 660 870 512 870 364 870 294 800 282 680 272 600 232 560 236 470 244 350 360 270 512 270Z" paint-order="stroke" stroke="#1b5a33" stroke-width="44" fill="url(#draak-v0) #46b466"/><path d="M718 716A206 140 0 0 1 306 716 206 140 0 0 1 718 716Z" opacity="0.75" fill="#7fd597"/><path d="M455 653A20 27 20 0 1 417 639 20 27 20 0 1 455 653ZM569 653A20 27 -20 0 0 607 639 20 27 -20 0 0 569 653Z" fill="#1b5a33"/><path d="M424 754L442 792C444 797 448 797 452 793L474 766ZM600 754L582 792C580 797 576 797 572 793L550 766Z" fill="#ffffff"/><path d="M388 716C432 780 592 780 636 716" fill="none" stroke="#1b5a33" stroke-width="22"/><path d="M488 486A102 116 0 0 1 284 486 102 116 0 0 1 488 486ZM536 486A102 116 0 0 0 740 486 102 116 0 0 0 536 486Z" fill="#1b5a33"/><path d="M474 486A88 102 0 0 1 298 486 88 102 0 0 1 474 486ZM550 486A88 102 0 0 0 726 486 88 102 0 0 0 550 486Z" fill="#ffffff"/><path d="M454 510A56 69 0 0 1 342 510 56 69 0 0 1 454 510ZM570 510A56 69 0 0 0 682 510 56 69 0 0 0 570 510Z" fill="#17456f"/><path d="M403 482A23 23 0 0 1 358 482 23 23 0 0 1 403 482ZM428 541A11 11 0 0 1 407 541 11 11 0 0 1 428 541ZM631 482A23 23 0 0 1 586 482 23 23 0 0 1 631 482ZM656 541A11 11 0 0 1 635 541 11 11 0 0 1 656 541Z" fill="#ffffff"/><path d="M367 168C365 157 370 155 378 161L434 208C439 211 444 211 447 206L502 119C508 110 516 110 522 119L577 206C580 211 585 211 590 208L646 161C654 155 659 157 657 168L636 292C590 330 434 330 388 292ZM390 142A26 26 0 0 1 338 142 26 26 0 0 1 390 142ZM538 92A26 26 0 0 1 486 92 26 26 0 0 1 538 92ZM686 142A26 26 0 0 1 634 142 26 26 0 0 1 686 142Z" paint-order="stroke" stroke="#1b5a33" stroke-width="44" fill="#ffc53d"/><path d="M370 270C430 312 594 312 654 270" clip-path="url(#draak-k1)" fill="none" stroke="#e59e1f" stroke-width="40"/></symbol>
+<symbol id="draak-klein" viewBox="-26 -24 1076 1000" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="draak-klein-v0" gradientUnits="userSpaceOnUse" x1="0" y1="300" x2="0" y2="760"><stop stop-color="#6ccb86"/><stop offset="1" stop-color="#46b466"/></linearGradient></defs><path d="M400 660C290 660 210 700 160 800 140 690 90 650 10 640 70 540 70 470 30 360 190 370 320 440 400 540ZM624 660C734 660 814 700 864 800 884 690 934 650 1014 640 954 540 954 470 994 360 834 370 704 440 624 540Z" paint-order="stroke" stroke="#1b5a33" stroke-width="68" fill="#f0894a"/><path d="M290 440C180 390 120 280 140 130 210 220 290 270 400 310ZM734 440C844 390 904 280 884 130 814 220 734 270 624 310Z" paint-order="stroke" stroke="#1b5a33" stroke-width="68" fill="#fff8e8"/><path d="M512 290C720 290 860 380 860 540 860 640 830 690 810 770 785 880 670 940 512 940 354 940 239 880 214 770 194 690 164 640 164 540 164 380 304 290 512 290Z" paint-order="stroke" stroke="#1b5a33" stroke-width="68" fill="url(#draak-klein-v0) #46b466"/><path d="M742 808A230 104 0 0 1 282 808 230 104 0 0 1 742 808Z" fill="#7fd597"/><path d="M474 766A22 24 0 0 1 430 766 22 24 0 0 1 474 766ZM550 766A22 24 0 0 0 594 766 22 24 0 0 0 550 766ZM498 560A148 160 0 0 1 202 560 148 160 0 0 1 498 560ZM526 560A148 160 0 0 0 822 560 148 160 0 0 0 526 560Z" fill="#1b5a33"/><path d="M472 560A122 134 0 0 1 228 560 122 134 0 0 1 472 560ZM552 560A122 134 0 0 0 796 560 122 134 0 0 0 552 560Z" fill="#ffffff"/><path d="M450 574A84 97 0 0 1 282 574 84 97 0 0 1 450 574ZM574 574A84 97 0 0 0 742 574 84 97 0 0 0 574 574Z" fill="#17456f"/><path d="M373 539A32 32 0 0 1 309 539 32 32 0 0 1 373 539ZM665 539A32 32 0 0 1 601 539 32 32 0 0 1 665 539Z" fill="#ffffff"/><path d="M330 296L303 74C301 60 308 56 319 64L409 132C416 137 423 135 428 129L498 30C506 18 518 18 526 30L596 129C601 135 608 137 615 132L705 64C716 56 723 60 721 74L694 296C650 330 374 330 330 296Z" paint-order="stroke" stroke="#1b5a33" stroke-width="68" fill="#ffc53d"/><path d="M392 838C450 890 574 890 632 838" fill="none" stroke="#1b5a33" stroke-width="36"/></symbol>
+</svg>
 
 <span class="float-pc" style="top:8%;left:3%;transform:rotate(-14deg)">♞︎</span>
 <span class="float-pc" style="top:60%;left:-2%;transform:rotate(10deg)">♝︎</span>
@@ -1041,7 +1052,7 @@
 
 <header class="top">
   <div class="logo">
-    <span class="logo-turtle">🐢</span>
+    <span class="logo-draak"><svg class="turbo klein" aria-hidden="true"><use href="#draak-klein"/></svg></span>
     <span class="logo-txt">Schaak<em>draak</em></span>
   </div>
   <div class="hud">
@@ -1058,13 +1069,13 @@
   <section id="scr-home" class="screen">
     <!-- Tab 1: Spelen — alleen kiezen wat je gaat doen -->
     <div id="view-spelen" class="home-view">
-      <div class="groet"><span class="groet-turtle">🐢</span><span id="groet">Hoi! 👋</span></div>
+      <div class="groet"><span class="groet-draak"><svg class="turbo klein" role="img" aria-label="Turbo"><use href="#draak-klein"/></svg></span><span id="groet">Hoi! 👋</span></div>
       <button id="verhuisKaart" class="verhuis-kaart hidden"><span class="vh-titel">🏠 SchaakHeld verhuist</span>
         <span class="vh-zin">Naar een eigen adres. Alles gaat mee!</span><span class="vo-pijl">›</span></button>
       <div id="verder" class="verder hidden"></div>
       <button id="weekStrip" class="weekstrip" title="Jouw week"></button>
       <div class="mode-grid games">
-        <button id="spelTurbo" class="mode-card mc-game" data-mode="game"><span class="mc-emoji">🐢</span><span class="mc-title">Tegen Turbo</span></button>
+        <button id="spelTurbo" class="mode-card mc-game" data-mode="game"><span class="mc-emoji"><svg class="turbo klein" aria-hidden="true"><use href="#draak-klein"/></svg></span><span class="mc-title">Tegen Turbo</span></button>
         <button id="spelVriend" class="mode-card mc-online" data-mode="online"><span class="mc-emoji">🤝</span><span class="mc-title">Met een vriend</span></button>
       </div>
       <div class="grid-label">Oefenen</div>
@@ -1179,11 +1190,11 @@
         <button id="meerBtn" class="meer-btn" aria-label="Meer: remise, opgeven, puntenwijzer">⋯</button>
       </div>
       <div id="strook" class="play-strip">
-        <span class="mascot" id="mascotFace">🐢</span>
+        <span class="mascot" id="mascotFace"><svg class="turbo klein" role="img" aria-label="Turbo"><use href="#draak-klein"/></svg></span>
         <div class="s-txt"><div id="bubble">…</div><div id="cloudBar" class="hidden">☁️ <b>DENKWOLK</b> <span id="cloudDepth"></span><br>Hier mag alles: schuif ook Turbo's stukken. Niks telt echt!</div></div>
         <div id="predictBar" class="hidden"><button id="predictSkip" class="btn plain small">▶ Speel maar</button></div>
         <div id="kijkBar" class="hidden"><button id="kijkKnop" class="btn plain small" type="button"></button></div>
-        <div id="patience" class="hidden"><div class="pat-track" id="patTrack"><i id="patFill"></i><span class="pat-turtle" id="patTurtle">🐢</span></div></div>
+        <div id="patience" class="hidden"><div class="pat-track" id="patTrack"><i id="patFill"></i><span class="pat-draak" id="patDraak"><svg class="turbo klein" aria-hidden="true"><use href="#draak-klein"/></svg></span></div></div>
       </div>
       <div class="play-board">
         <div class="coords-r" id="coordsR"></div>
@@ -1207,7 +1218,7 @@
 
 <div id="overlay" class="overlay hidden"><div class="modal" id="modalBox"></div></div>
 <div id="toast" class="toast hidden"></div>
-<div id="spin" class="spin hidden"><div class="spin-inner"><span class="s-turtle">🐢</span><p id="spinTxt">Turbo zet de stukken klaar…</p></div></div>
+<div id="spin" class="spin hidden"><div class="spin-inner"><span class="s-draak"><svg class="turbo" aria-hidden="true"><use href="#draak"/></svg></span><p id="spinTxt">Turbo zet de stukken klaar…</p></div></div>
 
 <script>
 'use strict';
@@ -3719,9 +3730,9 @@ const GOAL_KINDS = {
   opdr: { e: '🎯', naam: 'Opdrachten', ns: [10, 20, 40], key: () => 'opdr',
     txt: g => g.n + ' opdrachten' },
   potjes: { e: '🏆', naam: 'Potjes uitspelen tegen Turbo', ns: [2, 3, 5], lvl: true,
-    key: g => 'potjes' + g.lvl, txt: g => g.n + ' potjes tegen ' + TURBO_NAMES[g.lvl] + (g.lvl < 3 ? ' of sterker' : '') },
+    key: g => 'potjes' + g.lvl, txt: g => g.n + ' potjes tegen ' + turboMetGezicht(g.lvl) + (g.lvl < 3 ? ' of sterker' : '') },
   wins: { e: '🥇', naam: 'Winnen van Turbo', ns: [1, 2, 3], lvl: true,
-    key: g => 'wins' + g.lvl, txt: g => g.n + ' keer winnen van ' + TURBO_NAMES[g.lvl] + (g.lvl < 3 ? ' of sterker' : '') },
+    key: g => 'wins' + g.lvl, txt: g => g.n + ' keer winnen van ' + turboMetGezicht(g.lvl) + (g.lvl < 3 ? ' of sterker' : '') },
   vriend: { e: '🤝', naam: 'Potjes met een vriend', ns: [1, 2, 3], key: () => 'online',
     txt: g => g.n + (g.n === 1 ? ' potje' : ' potjes') + ' met een vriend' },
   top: { e: '🌟', naam: 'Toprondes' + TOP_UITLEG, ns: [1, 2, 3], game: true, key: g => 'top.' + g.game,
@@ -4230,6 +4241,12 @@ function b64urlBytes(s) {
     if (bits >= 8) { bits -= 8; out.push(buf >> bits & 255); }
   }
   return new Uint8Array(out);
+}
+/* Turbo als tekening: de symbolen staan in src/draak.html, de kleine kop is voor plekken tot een regel of twee hoog. Staat
+   er geen tekst bij die Turbo noemt, dan zegt `alleen` tegen een schermlezer wie het is. */
+function turboPlaat(groot, alleen) {
+  return '<svg class="turbo' + (groot ? '' : ' klein') + '" ' + (alleen ? 'role="img" aria-label="Turbo"' : 'aria-hidden="true"') +
+    '><use href="#draak' + (groot ? '' : '-klein') + '"/></svg>';
 }
 function escHtml(s) {
   return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -5582,7 +5599,7 @@ function linkEntryFlow(uitInstellingen) {
 }
 
 function askWelcome() {
-  showModal('<div class="m-emoji">🐢</div><h2>Hoi! Ik ben Turbo!</h2>' +
+  showModal('<div class="m-emoji">' + turboPlaat(true) + '</div><h2>Hoi! Ik ben Turbo!</h2>' +
     '<p>Spelen we voor het eerst op dit apparaat?</p>' +
     '<div class="m-btns"><button class="btn sun" id="wNew">Ik ben nieuw hier 🚀</button>' +
     '<button class="btn plain" id="wLink">Ik heb al een profiel 🔑</button></div>', () => {
@@ -6406,7 +6423,7 @@ function mpWachtOpMaatje(naam) {
   mp.wachtTimer = setTimeout(() => {
     if (MP !== mp || mp.peerOn) return;
     if (mp.S) mpStop(); else zonderPotjeStoppen();
-    naarHuisMelding('🐢', escHtml(naam) + ' is er nu even niet',
+    naarHuisMelding(turboPlaat(true, true), escHtml(naam) + ' is er nu even niet',
       'Misschien staat de app bij ' + escHtml(naam) + ' niet open. Zeg het even, en probeer het dan opnieuw!');
   }, MAATJE_WACHT);
 }
@@ -8493,7 +8510,7 @@ async function inviteFriend(fid) {
      geen vriend is, houdt een nieuwe uitnodiging tegen */
   const bezet = () => !!(INV || session || (MP && !MP.S) || (samenLoopt() && !vriendZonderKamer()));
   if (samenBezet()) return;
-  if (bezet()) { showToast('Je bent al met een potje bezig 🐢'); return; }
+  if (bezet()) { showToast('Je bent al met een potje bezig.'); return; }
   let resp = null;
   if (netAvailable()) {
     try {
@@ -8543,7 +8560,7 @@ function inviteVerlopen() {
   inviteClear();
   zonderPotjeStoppen();
   /* de uitnodiging verliep; een uitdaging voor later kiest het kind zelf */
-  meldInPlaats('<div class="m-emoji">🐢</div><h2>' + naam + ' is er nu niet</h2><p>De uitnodiging is verlopen. Daag ' + naam + ' uit voor later: dan ziet ' + naam +
+  meldInPlaats('<div class="m-emoji">' + turboPlaat(true, true) + '</div><h2>' + naam + ' is er nu niet</h2><p>De uitnodiging is verlopen. Daag ' + naam + ' uit voor later: dan ziet ' + naam +
     ' het bij het openen van de app.</p><div class="m-btns"><button class="btn sun" id="invLater2">Daag ' + naam +
     ' uit voor later</button><button class="btn plain" id="meldOk">🏠 Naar huis</button></div>', () => {
       $('invLater2').addEventListener('click', () => maakUitdaging(fid));
@@ -8576,7 +8593,7 @@ const GEEN_NET_ZIN = 'Er is nu geen verbinding. Probeer het straks nog eens.';
 function toonBezet(fid, r) {
   const f = P.friends[fid], naam = escHtml(f.naam);
   closeModal();
-  showModal('<div class="m-emoji">🐢</div><p>' + naam + (r.nee ? ' weet nog niet wat je op de uitdaging zei.' : ' weet nog niet hoe jullie potje afliep.') +
+  showModal('<div class="m-emoji">' + turboPlaat(true, true) + '</div><p>' + naam + (r.nee ? ' weet nog niet wat je op de uitdaging zei.' : ' weet nog niet hoe jullie potje afliep.') +
     ' Opent ' + naam + ' de app, dan kun je weer uitnodigen.</p><div class="m-btns"><button class="btn sun" id="bezetOk">Oké</button></div>',
     () => $('bezetOk').addEventListener('click', closeModal));
 }
@@ -8595,7 +8612,7 @@ function maakUitdaging(fid) {
   const s = zichtVan(fid), rol = myRole(f);
   pasToe(fid, { soort: 'uitdaging', id: b64url(randBytes(9)), wit: randBytes(1)[0] < 128 ? rol : andereRol(rol), op: s && s.spel ? s.spel.id : null });
   const naam = escHtml(f.naam);
-  showModal('<div class="m-emoji">🐢</div><h2>Uitdaging verstuurd!</h2><p>' + naam + ' is er nu niet. ' + naam +
+  showModal('<div class="m-emoji">' + turboPlaat(true, true) + '</div><h2>Uitdaging verstuurd!</h2><p>' + naam + ' is er nu niet. ' + naam +
     ' ziet je uitdaging bij het openen van de app. Je kunt intussen iets anders doen.</p>' +
     '<div class="m-btns"><button class="btn sun" id="uitdOk">🏠 Naar huis</button></div>', () => {
       $('uitdOk').addEventListener('click', () => { closeModal(); goHome(); });
@@ -8675,7 +8692,7 @@ function wachtScherm() {
   if (!f || modalOpen) return;
   clearTimeout(inviteTimer);
   inviteTimer = setTimeout(inviteVerlopen, Math.max(0, (INV.tot || 0) - Date.now()));
-  showModal('<div class="m-emoji">🐢</div><h2>Wachten op ' + escHtml(f.naam) + '…</h2>' + samenKapotZin() +
+  showModal('<div class="m-emoji">' + turboPlaat(true, true) + '</div><h2>Wachten op ' + escHtml(f.naam) + '…</h2>' + samenKapotZin() +
     '<p>Je uitnodiging staat klaar voor ' + escHtml(f.naam) + '. Het kan een paar tellen duren. Zeg het gerust even!</p>' +
     '<div class="m-btns"><button class="btn plain" id="invStop">Stop met wachten</button>' +
     (vriendOpStaat(INV.fid) ? '<button class="btn plain' + (INV.laterKan ? '' : ' hidden') + '" id="invLater">Daag ' + escHtml(f.naam) + ' uit voor later</button>' : '') +
@@ -9163,10 +9180,10 @@ const LEVELS = [
     gate: { oef: 'scan', txt: '5 perfecte speurrondes', done: p => p.c.perfectScans >= 5,
       prog: p => Math.min(p.c.perfectScans, 5) + ' van 5' } },
   { n: 'Toren', g: '♜︎', xp: 900,
-    gate: { lvl: 2, txt: 'versla Turbo 🐢', done: p => p.c.winsL2 >= 1,
+    gate: { lvl: 2, txt: 'versla Turbo', done: p => p.c.winsL2 >= 1,
       prog: p => Math.min(p.c.winsL2, 1) + ' van 1' } },
   { n: 'Dame', g: '♛︎', xp: 1800,
-    gate: { lvl: 2, txt: 'versla Turbo 🐢 3 keer', done: p => p.c.winsL2 >= 3,
+    gate: { lvl: 2, txt: 'versla Turbo 3 keer', done: p => p.c.winsL2 >= 3,
       prog: p => Math.min(p.c.winsL2, 3) + ' van 3' } },
   { n: 'Koning', g: '♚︎', xp: 3200,
     gate: { lvl: 3, txt: 'versla Super Turbo 🚀', done: p => p.c.winsL3 >= 1,
@@ -9539,7 +9556,7 @@ function setActions(list) {
   for (const a of list) {
     const b = document.createElement('button');
     b.className = 'btn ' + (a.cls || 'sun');
-    b.textContent = a.label;
+    if (a.plaat) b.innerHTML = a.plaat + '\n' + escHtml(a.label); else b.textContent = a.label;
     b.disabled = !!a.disabled;
     b.addEventListener('click', a.fn);
     if (a.id) actionBtns[a.id] = b;
@@ -9613,8 +9630,8 @@ function meldInPlaats(html, setup) {
   ruimVensters();
   showModal(html, setup, false, 'melding');
 }
-function naarHuisMelding(emoji, kop, tekst) {
-  meldInPlaats('<div class="m-emoji">' + emoji + '</div><h2>' + kop + '</h2><p>' + tekst + '</p>' +
+function naarHuisMelding(plaat, kop, tekst) {
+  meldInPlaats('<div class="m-emoji">' + plaat + '</div><h2>' + kop + '</h2><p>' + tekst + '</p>' +
     '<div class="m-btns"><button class="btn sun" id="meldOk">🏠 Naar huis</button></div>', () => {
       $('meldOk').addEventListener('click', () => { closeModal(); goHome(); });
     });
@@ -9669,14 +9686,14 @@ function showScreen(name) {
 /* ---------- copy ---------- */
 const THINK_LINES = [
   'Neem je tijd… kijk éérst het hele bord rond! 👀',
-  'Stop – kijk – denk – doe! 🐢',
+  'Stop – kijk – denk – doe!',
   'Welke van jouw stukken worden aangevallen? Check het even!',
   'Wat zou ik hierna willen doen? Denk vooruit!',
-  'Langzaam denken = snel winnen! 🐢',
+  'Langzaam denken = snel winnen!',
   'Zie je een goede zet? Zoek eerst of er een nóg betere is!',
   'Kijk ook naar de randen van het bord. Daar gebeurt ook wat!'
 ];
-const SPIN_LINES = ['Turbo zet de stukken klaar… 🐢', 'Turbo poetst het bord… ✨', 'Turbo verzint een opdracht… 💭'];
+const SPIN_LINES = ['Turbo zet de stukken klaar…', 'Turbo poetst het bord… ✨', 'Turbo verzint een opdracht… 💭'];
 const MODE_TITLES = { game: '🏆 Potje tegen Turbo' };
 for (const k of DRILL_KINDS) MODE_TITLES[k] = DRILLS[k].e + ' ' + DRILLS[k].naam;
 
@@ -10212,7 +10229,6 @@ const OEFENZIN = {
   koning: 'Turbo valt aan. Jij vindt de redding.',
   opening: 'Speel een opening na en leer waarom elke zet goed is.'
 };
-const turboNaam = l => TURBO_NAMES[l].replace(/^\S+\s/, '');
 function dagenSinds(datum, now) { return Math.floor((now - Date.parse(datum + 'T00:00:00Z')) / 86400000); }
 /* een profiel van voor lastSeen weet toch wanneer het kind er was: de laatste dag met een dagteller */
 function laatsteDag(P) {
@@ -10345,8 +10361,8 @@ function nextStep(P, ctx) {
       const oef = g.kind === 'opdr' ? kiesOefening(P, st, ctx.now).kind : g.game;
       const R4 = {
         opdr: () => [meer ? 'opdrachten' : 'opdracht', 'Begin', { go: 'oefening', kind: oef }],
-        potjes: () => [(meer ? 'potjes' : 'potje') + ' tegen ' + turboNaam(g.lvl), 'Potje tegen ' + stapNaam(opMerk(g.lvl)), { go: 'game', level: g.lvl, stap: opMerk(g.lvl) }],
-        wins: () => ['keer winnen van ' + turboNaam(g.lvl), 'Potje tegen ' + stapNaam(opMerk(g.lvl)), { go: 'game', level: g.lvl, stap: opMerk(g.lvl) }],
+        potjes: () => [(meer ? 'potjes' : 'potje') + ' tegen ' + TURBO_NAMES[g.lvl], 'Potje tegen ' + stapNaam(opMerk(g.lvl)), { go: 'game', level: g.lvl, stap: opMerk(g.lvl) }],
+        wins: () => ['keer winnen van ' + TURBO_NAMES[g.lvl], 'Potje tegen ' + stapNaam(opMerk(g.lvl)), { go: 'game', level: g.lvl, stap: opMerk(g.lvl) }],
         vriend: () => [(meer ? 'potjes' : 'potje') + ' met een vriend', 'Naar Vrienden', { go: 'vrienden' }],
         top: () => [(meer ? 'toprondes' : 'topronde') + ' bij ' + DRILLS[oef].naam + TOP_UITLEG, DRILLS[oef].naam, { go: 'oefening', kind: oef }]
       }[g.kind]();
@@ -10489,7 +10505,7 @@ function turboItems() {
   const alle = leesPotjes() || {};
   return Object.keys(alle).filter(k => !alle[k].kapot).map(k => {
     const b = alle[k], n = b.r.moves.length, zet = Math.floor(n / 2) + 1, naam = stapNaam(b.stap), merk = merkVan(b.stap);
-    return { rule: 'R2', title: 'Verder: je potje tegen ' + naam, button: 'Speel verder', wat: 'potje', volgorde: 3, tijd: +b.r.updated || 0, art: TURBO_NAMES[merk].split(' ')[0],
+    return { rule: 'R2', title: 'Verder: je potje tegen ' + naam, button: 'Speel verder', wat: 'potje', volgorde: 3, tijd: +b.r.updated || 0, art: turboGezicht(merk),
       soort: 'potje', text: 'Zet ' + zet + '. ' + (n % 2 === 0 ? 'Jij bent aan zet.' : 'Turbo is aan zet.'), ook: 'je potje tegen ' + naam + ', zet ' + zet,
       rij: { titel: 'Je potje tegen ' + naam, plek: 'zet ' + zet }, action: { go: 'game', level: merk, stap: b.stap } };
   });
@@ -11837,7 +11853,7 @@ function eigenAttempt(m) {
   BD.mode = 'off';
   clearSel();
   renderBoard();
-  spin(true, 'Turbo kijkt naar je zet… 🐢');
+  spin(true, 'Turbo kijkt naar je zet…');
   later(() => {
     const r = moveCost(S, m);
     spin(false);
@@ -12260,13 +12276,15 @@ function openingUitslag() {
     });
 }
 /* ---------- game vs Turbo ---------- */
-const TURBO_NAMES = { 1: '😴 Slaapkop Turbo', 2: '🐢 Turbo', 3: '🚀 Super Turbo' };
+const TURBO_NAMES = { 1: 'Slaapkop Turbo', 2: 'Turbo', 3: 'Super Turbo' };
+function turboGezicht(merk, groot) { return merk === 1 ? '😴' : merk === 3 ? '🚀' : turboPlaat(groot); }
+function turboMetGezicht(merk) { return turboGezicht(merk) + ' ' + TURBO_NAMES[merk]; }
 /* Een potje speelt op een stap van 1 tot en met 21. De merken, stap 1, 11 en 21, zijn de niveaus Slaapkop Turbo, Turbo
    en Super Turbo; wat een niveau leest (de tellers, het weekdoel, de trofeeën, de zinnen), is het merk van de stap. */
 const MERK_STAP = { 1: 1, 2: 11, 3: 21 };
 function stapNaam(stap) {
   const merk = merkVan(stap), boven = stap - MERK_STAP[merk];
-  return turboNaam(merk) + (boven ? ' +' + boven : '');
+  return TURBO_NAMES[merk] + (boven ? ' +' + boven : '');
 }
 /* in het bewaarde potje en in de winsten van vandaag houden de merken de sleutel van hun niveau */
 function sterkteSleutel(stap) {
@@ -12353,7 +12371,7 @@ function startGameFlow() {
     '<input type="range" class="kies-schuif" id="kiesSchuif" min="1" max="' + n + '" step="1" value="' + stap + '" aria-label="Hoe sterk is Turbo?">' +
     '<button class="kies-knop" id="kiesPlus" aria-label="Sterker">+</button></div>' +
     '<div class="kies-merken">' + [1, 2, 3].map(m => '<button class="btn plain kies-merk" data-lvl="' + m + '"><span class="km-e">' +
-      TURBO_NAMES[m].split(' ')[0] + '</span> <span>' + MERK_KNOP[m] + '</span></button>').join('') + '</div>' +
+      turboGezicht(m) + '</span> <span>' + MERK_KNOP[m] + '</span></button>').join('') + '</div>' +
     (lopend.length ? '<div class="kies-potjes"><span class="kp-kop">Je potjes:</span>' + lopend.map(b => '<button class="btn plain kies-potje" data-stap="' +
       b.stap + '"><span class="kp-naam">' + stapNaam(b.stap) + '</span> · zet ' + zetNummer(b.S) + '</button>').join('') + '</div>' : '') +
     '<div class="m-btns"><button class="btn sun" id="kiesGo"></button></div>', () => {
@@ -12363,7 +12381,7 @@ function startGameFlow() {
         stap = s;
         schuif.value = String(stap);
         const b = bewaardOp(stap);
-        $('kiesEmoji').textContent = TURBO_NAMES[merkVan(stap)].split(' ')[0];
+        $('kiesEmoji').innerHTML = turboGezicht(merkVan(stap), true);
         $('kiesNaam').textContent = stapNaam(stap);
         $('kiesZin').textContent = kapotZin(stap) || stapZin(stap);
         $('kiesPast').textContent = stap === voorstel ? 'Deze past nu bij jou.' : '';
@@ -12507,7 +12525,7 @@ function offerDraw() {
     const n = S.hist.length, open = aanbodOpen() && MP.offer.by === MP.myColor && !MP.offer.answer;
     /* na een antwoord mag het pas tien halve zetten later weer; een aanbod zonder antwoord mag nog eens */
     if (!open && session.drawAsked != null && n - session.drawAsked < 10) {
-      say('Je hebt net al remise aangeboden. Speel eerst nog even door. 🐢');
+      say('Je hebt net al remise aangeboden. Speel eerst nog even door.');
       return;
     }
     session.drawAsked = n;
@@ -12523,14 +12541,14 @@ function offerDraw() {
     return;
   }
   if (session.drawAsked != null && S.hist.length - session.drawAsked < 10) {
-    say('Je vroeg het net al. Speel eerst nog tien zetten, dan mag je het weer vragen. 🐢');
+    say('Je vroeg het net al. Speel eerst nog tien zetten, dan mag je het weer vragen.');
     daarna();
     return;
   }
   session.drawAsked = S.hist.length;
   bewaarPotje();
-  say(S.hist.length < MIN_PLIES_TELT ? 'Remise? Nu al? Nee hoor, we zijn net begonnen! Speel maar door. 🐢' :
-    (evalWhite(S) > 0 ? 'Remise? Nee, jij staat beter! Probeer maar te winnen. 🐢' : 'Remise? Nee hoor, ik sta goed. Speel maar door! 🐢'));
+  say(S.hist.length < MIN_PLIES_TELT ? 'Remise? Nu al? Nee hoor, we zijn net begonnen! Speel maar door.' :
+    (evalWhite(S) > 0 ? 'Remise? Nee, jij staat beter! Probeer maar te winnen.' : 'Remise? Nee hoor, ik sta goed. Speel maar door!'));
   daarna();
 }
 /* online: het maatje biedt remise aan. Het aanbod hoort bij de stand, dus het komt ook na een gat aan,
@@ -12640,7 +12658,7 @@ function cloudActions() {
   setActions([
     { label: '🌤\nTerug naar echt', cls: 'sun small helper', fn: exitCloud, id: 'cloudExit' },
     { label: '↩\nStapje terug', cls: 'plain small helper', fn: cloudUndo, id: 'cloudUndoBtn' },
-    { label: '🐢\nWat zou Turbo doen?', cls: 'plain small helper', fn: cloudTurbo, id: 'cloudTurboBtn' }
+    { plaat: turboPlaat(), label: 'Wat zou Turbo doen?', cls: 'plain small helper', fn: cloudTurbo, id: 'cloudTurboBtn' }
   ]);
 }
 
@@ -12668,7 +12686,7 @@ function cloudTurbo() {
   const m = turboZet(session.S, session.sterkte);
   if (!m) return;
   BD.mode = 'off';
-  say('Dit zou ík hier doen! 🐢 Kijk maar.');
+  say('Dit zou ík hier doen! Kijk maar.');
   playMove(m, () => {
     if (session && session.cloud) { BD.mode = 'cloud'; cloudMoveDone(); }
   });
@@ -12695,7 +12713,7 @@ function exitCloud() {
   strookModus(null);
   renderBoard();
   gameActions();
-  say('En, plan klaar? Doe je zet in het écht! 🐢');
+  say('En, plan klaar? Doe je zet in het écht!');
 }
 
 function kidTurn(quiet) {
@@ -12869,7 +12887,7 @@ function onKidMove(m) {
     if (bl) {
       snd.bad();
       const az = alarmZin(S, m, bl);
-      showModal('<div class="m-emoji">🐢❗</div><h2>Wacht even!</h2>' +
+      showModal('<div class="m-emoji">' + turboPlaat(true, true) + '❗</div><h2>Wacht even!</h2>' +
         '<p>' + az.tekst + (bl.anyway ? '<br>Een andere zet kost minder.' : '') + '</p>' +
         '<div class="m-btns"><button class="btn sun" id="gLook">🔍 Ik kijk nog even</button>' +
         '<button class="btn plain" id="gGo">Ik weet het zeker</button></div>', () => {
@@ -12930,7 +12948,7 @@ function commitKid(m) {
   BD.spy.clear();
   stopPatience();
   if (!session.online && patFull) {
-    addXP(5, 'Denk-bonus! 🐢');
+    addXP(5, 'Denk-bonus!');
     bump('c.patienceBonus', 1);
     checkBadges();
   }
@@ -13082,7 +13100,7 @@ function resolvePredict(sq) {
       snd.star();
       say('Goed voorspeld! +15 XP 🔮');
       na = 'goed';
-    } else { say('Goede gok! Maar kijk wat ik écht doe… 🐢'); na = 'fout'; }
+    } else { say('Goede gok! Maar kijk wat ik écht doe…'); na = 'fout'; }
   }
   doTurboMove(m, na);
 }
@@ -13154,7 +13172,7 @@ function doTurboMove(m, na) {
     const st = gameEnd(S);
     if (st.over) { endGame(st); return; }
     if (co) { countPattern(co.key); trucRandjes(co.squares); }
-    const regel = herhaalOpBeurt(S) || (inCheck(S) ? SCHAAK_ZIN : co ? 'Kijk uit, een ' + co.what + ' Wat doe je hiertegen? 🐢' : zin);
+    const regel = herhaalOpBeurt(S) || (inCheck(S) ? SCHAAK_ZIN : co ? 'Kijk uit, een ' + co.what + ' Wat doe je hiertegen?' : zin);
     /* Turbo's zin is de uitleg en wordt nooit ingekort: past de lof er niet bij, dan gaat de lof (de XP-melding zei het al) */
     const voor = na === 'goed' ? 'Goed voorspeld! ' : na === 'fout' ? 'Het was mijn ' + stukTurbo + '. ' : '';
     if (regel) say(voor && Array.from(voor + regel).length <= STROOK_TEKENS ? voor + regel : regel);
@@ -13176,7 +13194,7 @@ function startPatience() {
   const step = () => {
     const f = Math.min(1, (performance.now() - patT0) / PAT_MS);
     $('patFill').style.width = (f * 100) + '%';
-    $('patTurtle').style.left = 'calc(' + (f * 100) + '% - ' + Math.round(f * 16) + 'px)';
+    $('patDraak').style.left = 'calc(' + (f * 100) + '% - ' + Math.round(f * 16) + 'px)';
     if (f >= 1) { patFull = true; track.classList.add('full'); return; }
     patRAF = requestAnimationFrame(step);
   };
@@ -13200,8 +13218,8 @@ function neemTerug(n, zin) {
   updateTrays();
   say(laatsteTweedeKeer(S) === S.hist.length && herhaalOpBeurt(S) || zin);
 }
-const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim? 🐢';
-const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢';
+const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim?';
+const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim?';
 function undoMove() {
   if (!session || session.kind !== 'game' || session.over || BD.mode !== 'move') return;
   if (session.S.hist.length < 2) return;
@@ -13441,7 +13459,7 @@ function endGameOnline(st, drawTxt, nieuw, xp, telRegel) {
   session.eindZin = regel ? regel :
     xp === TIRED_XP ? 'Jullie speelden vandaag al veel samen! Nu krijg je voor potjes met ' + escHtml(naam) + ' nog ' + TIRED_XP + ' XP per potje.' : h;
   say(session.eindZin);
-  toonEindkaart('<div class="ek-turbo">🐢</div><h2 id="ekKop">' + h + '</h2><p id="ekZin">' + p + '</p>' + vervallen + week + '<!--trofeeen-->' +
+  toonEindkaart('<div class="ek-turbo">' + turboPlaat(true, true) + '</div><h2 id="ekKop">' + h + '</h2><p id="ekZin">' + p + '</p>' + vervallen + week + '<!--trofeeen-->' +
     '<div id="ekVraag"></div><p id="ekWacht"></p>' + (staat ? '<p id="ekBezet"></p>' : '') +
     '<div class="ek-btns">' + (oud ? '' : '<button class="btn sun" id="mpRev">🔁 Revanche!</button>') +
     (staat ? '<button class="btn sun" id="ekNieuw" data-fid="' + vriendId + '">Nieuw potje met ' + escHtml(naam) + '</button>' : '') + vriendKnop +
@@ -13693,7 +13711,7 @@ function endGame(st, stil) {
   const stap = session.sterkte, km = sleutelMoment(session.S), mt = km && momentTekst(km), geen = km ? '' : geenLesZin(session.S, st);
   later(() => {
     say((tel && tel.moe) || h);
-    toonEindkaart('<div class="ek-turbo">🐢</div><h2>' + h + '</h2><p>' + p + '</p>' +
+    toonEindkaart('<div class="ek-turbo">' + turboPlaat(true, !/Turbo/.test(h)) + '</div><h2>' + h + '</h2><p>' + p + '</p>' +
       (km || geen ? '<div class="ek-moment">' + (km ? '<button class="btn plain" id="ekMoment">' +
         (km.kind === 'goed' ? '👀 Dit was een topzet' : '👀 Leermoment') + '</button>' : '<p>' + geen + '</p>') + '</div>' : '') +
       xpRegel + '<!--trofeeen-->' +
@@ -13761,7 +13779,7 @@ function renderThemeRow(row) {
 const BADGES = [
   { id: 'potje', e: '🎮', n: 'Eerste potje', d: 'Speel een heel potje uit', chk: () => P.c.gamesPlayed >= 1 },
   { id: 'winst', e: '🏆', n: 'Winnaar', d: 'Win een potje van Turbo', chk: () => P.wins >= 1 },
-  { id: 'turbo2', e: '🐢', n: 'Turbo-temmer', d: 'Versla de echte Turbo', chk: () => P.c.winsL2 >= 1 },
+  { id: 'turbo2', e: turboPlaat(), groot: turboPlaat(true), n: 'Turbo-temmer', d: 'Versla de echte Turbo', chk: () => P.c.winsL2 >= 1 },
   { id: 'raket', e: '🚀', n: 'Raket-temmer', d: 'Versla Super Turbo', chk: () => P.c.winsL3 >= 1 },
   { id: 'speurneus', e: '🔍', n: 'Super\u00adspeurneus', d: '10 perfecte speurrondes', chk: () => P.c.perfectScans >= 10 },
   { id: 'detective', e: '🕵️', n: 'Meester\u00addetective', d: 'Raad 10 valstrikken goed', chk: () => P.c.safeCorrect >= 10 },
@@ -14153,7 +14171,7 @@ function toonTrofee(id) {
   const b = BADGES.find(x => x.id === id);
   /* de trofeeteksten zijn opdrachten; met een hoofdletter na "Verdiend!" leest het alsof het kind ze nog moet doen */
   const wat = b.d.charAt(0).toLowerCase() + b.d.slice(1);
-  showModal('<div class="m-emoji">' + b.e + '</div><h2>' + b.n + '</h2><p>' +
+  showModal('<div class="m-emoji">' + (b.groot || b.e) + '</div><h2>' + b.n + '</h2><p>' +
     (P.badges[id] ? '✔ Verdiend! De opdracht was: ' + wat + '.' : 'Nog niet verdiend. Zo krijg je hem: ' + wat + '.') + '</p>' +
     '<div class="m-btns"><button class="btn sun" id="trofeeOk">Oké</button></div>', () => $('trofeeOk').addEventListener('click', closeModal), true);
 }
@@ -14279,7 +14297,7 @@ function goalFlow() {
     if (st.n == null || !K.ns.includes(st.n)) st.n = K.ns[1];
     $('goalKinds').innerHTML = Object.keys(GOAL_KINDS).map(k =>
       chip('', 'kind', k, GOAL_KINDS[k].e + ' ' + GOAL_KINDS[k].naam, k === st.kind)).join('');
-    $('goalSub').innerHTML = K.lvl ? [1, 2, 3].map(l => chip('', 'lvl', l, TURBO_NAMES[l], l === st.lvl)).join('') :
+    $('goalSub').innerHTML = K.lvl ? [1, 2, 3].map(l => chip('', 'lvl', l, turboMetGezicht(l), l === st.lvl)).join('') :
       (K.game ? DOEL_SPELLEN.map(d => chip('', 'game', d, DRILLS[d].e + ' ' + DRILLS[d].naam, d === st.game)).join('') : '');
     $('goalNs').innerHTML = K.ns.map(n => chip('big', 'n', n, n, n === st.n)).join('');
     $('goalPreview').innerHTML = 'Elke week ' + goalText(normGoal(st), true) + '. ' + goalMotto(st);
@@ -14321,9 +14339,9 @@ function goalFlow() {
 function goalMotto(g) {
   if (g.kind === 'opdr') return 'Een paar rondjes per week en je bent er.';
   if (g.kind === 'top') return 'Een topronde is 12 sterren of meer in één rondje. 🌟';
-  if (g.kind === 'wins') return 'Langzaam denken is snel winnen! 🐢';
+  if (g.kind === 'wins') return 'Langzaam denken is snel winnen!';
   if (g.kind === 'vriend') return 'Nodig een vriend uit via 🤝 Vrienden.';
-  return 'Uitspelen telt, winnen hoeft niet. 🐢';
+  return 'Uitspelen telt, winnen hoeft niet.';
 }
 function weekLabel(i) { return i === 0 ? 'Deze week' : (i === 1 ? 'Vorige week' : i + ' weken geleden'); }
 function weeksFlow() {
@@ -14437,7 +14455,7 @@ function renderIkBewaard() {
 }
 /* De afgelopen potjes op Ik, een rij per potje. leesKlaar speelt elk potje na om het te controleren: daarom pas als Ik in
    beeld komt, niet bij elke renderHome. */
-const KLAAR_WOORD = { gewonnen: '🏆 Gewonnen', remise: '🤝 Remise', verloren: '🐢 Turbo won' };
+const KLAAR_WOORD = { gewonnen: '🏆 Gewonnen', remise: '🤝 Remise', verloren: turboPlaat() + ' Turbo won' };
 const MAAND_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
 function renderLaatstePotjes() {
   const potjes = leesKlaar(), lijst = $('klaarLijst');
@@ -14671,7 +14689,7 @@ $('materiaal').addEventListener('click', openMateriaal);
 
 /* na Alles wissen is het apparaat leeg zoals bij de eerste start, en kan het ook een profiel ophalen of een verhuizing binnenhalen */
 function askName(melding, naWissen) {
-  showModal('<div class="m-emoji">🐢</div><h2>Hoi! Ik ben Turbo!</h2>' +
+  showModal('<div class="m-emoji">' + turboPlaat(true) + '</div><h2>Hoi! Ik ben Turbo!</h2>' +
     (melding ? '<p>' + escHtml(melding) + '</p>' : '') +
     '<p>Samen worden we echte schaakdraken.<br>Hoe heet jij?</p>' +
     '<input id="nameInp" maxlength="14" placeholder="Jouw naam" autocomplete="off">' +

@@ -45,7 +45,7 @@ server bewaart en hoe lang, staat in het privacybeleid.
 
 ## Promotietekst (170)
 
-Speel tegen Turbo de schildpad, los puzzels op en leer van elke zet. Gratis
+Speel tegen Turbo de draak, los puzzels op en leer van elke zet. Gratis
 en veilig: geen reclame, geen aankopen, geen account en geen gegevens over je
 kind.
 
@@ -55,7 +55,7 @@ schaken,schaak,kinderen,leren,schaakles,puzzels,schaakpuzzel,bordspel,denksport,
 
 ## Beschrijving (4000)
 
-Schaakdraak leert kinderen schaken, met Turbo de schildpad als maatje. Langzaam
+Schaakdraak leert kinderen schaken, met Turbo de draak als maatje. Langzaam
 denken is snel winnen: er loopt geen klok, en een fout kost nooit XP.
 
 TEGEN TURBO

@@ -1,7 +1,7 @@
 # Schaakdraak
 
 Een vrolijke schaaktrainer voor kinderen, gebouwd voor Oscar (9). Volledig
-Nederlandstalig, met Turbo de Schildpad als mascotte. Het motto: langzaam
+Nederlandstalig, met Turbo de draak als mascotte. Het motto: langzaam
 denken is snel winnen.
 
 De app traint twee vaardigheden die jonge schakers vaak overslaan:
@@ -163,7 +163,7 @@ hun potje. Zonder server werkt alles behalve samen spelen en syncen.
 
 De site is een PWA: één keer online openen, daarna werkt alles offline.
 Op een iPad of telefoon: "Zet op beginscherm", dan opent hij als echte app
-met het schildpad-icoon. De service worker haalt online altijd de nieuwste
+met het draken-icoon. De service worker haalt online altijd de nieuwste
 versie op en valt offline terug op de cache.
 
 De site staat op een eigen adres, `https://schaakheld.app/` (de machine van
@@ -236,6 +236,8 @@ geheimen van vriendschappen en van het koppelen.
 Alles zit in één HTML-bestand, opgebouwd uit `src/`:
 
 - `head.html`: opmaak en styling.
+- `draak.html`: Turbo als SVG, groot en als kleine kop, uit dezelfde vormen
+  als het app-icoon geschreven door `tools/make-icons.py`.
 - `engine.js`: schaaklogica. 0x88-bord, volledige legale zetgeneratie
   (rokade, en passant, promotie), mat, pat en herhaling, een alpha-beta
   zoeker met quiescence voor de oefeningen, een zoeker met iteratief

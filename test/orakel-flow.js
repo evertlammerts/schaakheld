@@ -633,7 +633,7 @@ async function orakelFlow() {
     await wacht();
     const t = tekstVan(b, 'verder');
     check('testopzet: het potje en het rondje staan op de kaart', /Slaapkop Turbo/.test(t) && /Ook nog/.test(t));
-    check('geen plaatje in de kaart', !/😴|🐢|🚀/.test(t));
+    check('geen plaatje in de kaart', !/😴|🐲|🚀/.test(t));
   });
 
   /* een uitleg onder het bord hoort bij zijn eigen opdracht */
@@ -1018,7 +1018,7 @@ async function orakelFlow() {
     b.tik('ookNog');
     await wacht();
     const rijen = b.el('modalBox').querySelectorAll('.lopend').map(function (r) { return b.doc.__tekst(r).replace(/\s+/g, ' ').trim(); });
-    check('de lijst (' + rijen.join(' | ') + ')', rijen.length === 3 && /^🐢 Je potje tegen Turbo \+3 zet 2/.test(rijen[0]) &&
+    check('de lijst (' + rijen.join(' | ') + ')', rijen.length === 3 && /^🐲 Je potje tegen Turbo \+3 zet 2/.test(rijen[0]) &&
       /^😴 Je potje tegen Slaapkop Turbo \+4 zet 3/.test(rijen[1]));
   });
   await regel('[7.7.2] de kiezer zegt bij de stap van een potje dat hij niet kan openen, onder de naam van die stap, dat het niet open kan', async function (check) {
@@ -1460,7 +1460,7 @@ async function orakelFlow() {
   const zinVan = function (stap) {
     return MERKZIN[stap] || (stap < 11 ? 'Sterker dan Slaapkop Turbo. Turbo is nog sterker.' : 'Sterker dan Turbo. Super Turbo is nog sterker.');
   };
-  const plaatjeVan = function (stap) { return stap < 11 ? '😴' : stap < 21 ? '🐢' : '🚀'; };
+  const plaatjeVan = function (stap) { return stap < 11 ? '😴' : stap < 21 ? '🐲' : '🚀'; };
   /* het venster zoals een kind het leest: waar de schuif staat, het plaatje, de naam, de zin, of hij past, en de knop */
   const kiezer = function (a) {
     return { stap: +a.el('kiesSchuif').value, plaatje: tekstVan(a, 'kiesEmoji'), naam: tekstVan(a, 'kiesNaam'), zin: tekstVan(a, 'kiesZin'),
@@ -1512,21 +1512,21 @@ async function orakelFlow() {
     a.tik('kiesMin');
     check('min: stap 20, Turbo +9', kiezer(a).stap === 20 && kiezer(a).naam === 'Turbo +9');
     schuif(a, 14);
-    check('slepen naar 14: Turbo +3', kiezer(a).stap === 14 && kiezer(a).naam === 'Turbo +3' && kiezer(a).zin === zinVan(14) && kiezer(a).plaatje === '🐢');
+    check('slepen naar 14: Turbo +3', kiezer(a).stap === 14 && kiezer(a).naam === 'Turbo +3' && kiezer(a).zin === zinVan(14) && kiezer(a).plaatje === '🐲');
     a.tik('kiesMin');
     check('en dan min: 13', kiezer(a).stap === 13 && kiezer(a).naam === 'Turbo +2');
     check('schuiven begint geen potje', a.open() && !a.get('!!session'));
   });
 
-  await regel('[7.8.3] de merken "😴 Slaapkop", "🐢 Turbo" en "🚀 Super Turbo" staan links, in het midden en rechts, en zetten de schuif op 1, 11 en 21', async function (check) {
+  await regel('[7.8.3] de merken "😴 Slaapkop", "🐲 Turbo" en "🚀 Super Turbo" staan links, in het midden en rechts, en zetten de schuif op 1, 11 en 21', async function (check) {
     const a = nieuwKind();
     await kiezerOpen(a);
     const merken = a.el('modalBox').querySelectorAll('.kies-merk');
     const teksten = merken.map(function (k) { return a.doc.__tekst(k); });
-    check('van links naar rechts (' + teksten.join(' | ') + ')', JSON.stringify(teksten) === JSON.stringify(['😴 Slaapkop', '🐢 Turbo', '🚀 Super Turbo']));
+    check('van links naar rechts (' + teksten.join(' | ') + ')', JSON.stringify(teksten) === JSON.stringify(['😴 Slaapkop', '🐲 Turbo', '🚀 Super Turbo']));
     schuif(a, 7);
     /* een kind tikt een naam op wat erop staat */
-    for (const [tekst, stap] of [['🚀 Super Turbo', 21], ['😴 Slaapkop', 1], ['🐢 Turbo', 11]]) {
+    for (const [tekst, stap] of [['🚀 Super Turbo', 21], ['😴 Slaapkop', 1], ['🐲 Turbo', 11]]) {
       tikEl(a, merken.filter(function (k) { return a.doc.__tekst(k) === tekst; })[0], tekst);
       check(tekst + ': stap ' + stap + ' (' + kiezer(a).stap + ')', kiezer(a).stap === stap && kiezer(a).naam === STAPNAMEN[stap - 1] && kiezer(a).zin === zinVan(stap));
     }
@@ -4968,8 +4968,8 @@ async function orakelFlow() {
 
   /* ================= [7.9.x] Zet terug na het einde van een potje tegen Turbo ================= */
 
-  const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim? 🐢';
-  const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim? 🐢';
+  const TERUG_ZIN = 'Oké! Kijk nog eens goed. Wat is hier slim?';
+  const TERUG_GETELD = 'Oké, je zet is terug! De XP van dit potje heb je al. Wat is hier slim?';
   const HERHAAL_NU = 'Deze stelling stond er al eens. Bij de derde keer is het remise. Wil je dat niet? Kies een andere zet.';
   const RIJ_NA_EINDE = ['👀 Bekijk het bord', '↩ Zet terug'];
   /* de knoppen onder het bord zoals een kind ze leest; een plaatje boven het woord leest als een regel */
@@ -6023,7 +6023,7 @@ async function orakelFlow() {
     const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
     check('testopzet: alle vijf te lezen', klaarGelezen(a).length === 5);
     a.tik('tabIk');
-    const verwacht = ['🏆 Gewonnen · 3 zetten · 20 dec', '🐢 Turbo won · 2 zetten · 20 dec', '🐢 Turbo won · 10 zetten · 20 dec',
+    const verwacht = ['🏆 Gewonnen · 3 zetten · 20 dec', '🐲 Turbo won · 2 zetten · 20 dec', '🐲 Turbo won · 10 zetten · 20 dec',
       '🤝 Remise · 10 zetten · 20 dec', '🤝 Remise · 10 zetten · 20 dec'];
     check('de kaart heet "📜 Je laatste potjes"', /📜 Je laatste potjes/.test(tekstVan(a, 'ikPotjes')));
     check('gewonnen, mat door Turbo, opgegeven, pat en remise afgesproken (' + JSON.stringify(potjesRijen(a)) + ')',
@@ -6072,7 +6072,7 @@ async function orakelFlow() {
     const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
     a.tik('tabIk');
     check('zoals de opslag (' + JSON.stringify(potjesRijen(a)) + ')', JSON.stringify(potjesRijen(a)) === JSON.stringify(['🤝 Remise · 10 zetten · 18 dec',
-      '🏆 Gewonnen · 3 zetten · 20 dec', '🐢 Turbo won · 2 zetten · 15 dec', '🤝 Remise · 10 zetten · 21 dec']));
+      '🏆 Gewonnen · 3 zetten · 20 dec', '🐲 Turbo won · 2 zetten · 15 dec', '🤝 Remise · 10 zetten · 21 dec']));
   });
 
   await regel('[7.14.6] met tien bewaarde potjes staan er tien rijen; met twaalf in de opslag de eerste tien', async function (check) {
@@ -6096,7 +6096,7 @@ async function orakelFlow() {
     const a = nieuwKind({ opslag: metKlaar(maakOpslag(), potjes) });
     a.tik('tabIk');
     check('gisteren, precies dertig dagen en een minuut minder, niet een minuut meer (' + JSON.stringify(potjesRijen(a)) + ')',
-      JSON.stringify(potjesRijen(a)) === JSON.stringify(['🏆 Gewonnen · 3 zetten · 19 dec', '🐢 Turbo won · 10 zetten · 20 nov', '🤝 Remise · 10 zetten · 20 nov']));
+      JSON.stringify(potjesRijen(a)) === JSON.stringify(['🏆 Gewonnen · 3 zetten · 19 dec', '🐲 Turbo won · 10 zetten · 20 nov', '🤝 Remise · 10 zetten · 20 nov']));
     zetDatum('2026-12-20T10:00:30');
     a.tik('tabSpelen');
     a.tik('tabIk');
@@ -6264,7 +6264,7 @@ async function orakelFlow() {
     const a = nieuwKind({ opslag: o });
     await wacht();
     a.tik('tabIk');
-    check('testopzet: twee rijen (' + JSON.stringify(potjesRijen(a)) + ')', JSON.stringify(potjesRijen(a)) === JSON.stringify(['🤝 Remise · 10 zetten · 19 dec', '🐢 Turbo won · 2 zetten · 18 dec']));
+    check('testopzet: twee rijen (' + JSON.stringify(potjesRijen(a)) + ')', JSON.stringify(potjesRijen(a)) === JSON.stringify(['🤝 Remise · 10 zetten · 19 dec', '🐲 Turbo won · 2 zetten · 18 dec']));
     a.tik('tabSpelen');
     a.tik('verderKaart');
     await wacht();
@@ -6274,7 +6274,7 @@ async function orakelFlow() {
     await naarHuis(a);
     a.tik('tabIk');
     check('het nieuwe potje bovenaan (' + JSON.stringify(potjesRijen(a)) + ')', JSON.stringify(potjesRijen(a)) === JSON.stringify(['🏆 Gewonnen · 3 zetten · 20 dec',
-      '🤝 Remise · 10 zetten · 19 dec', '🐢 Turbo won · 2 zetten · 18 dec']));
+      '🤝 Remise · 10 zetten · 19 dec', '🐲 Turbo won · 2 zetten · 18 dec']));
     tikRij(a, 0);
     await wacht();
     check('het opent zoals het eindigde', bordOpScherm(a) === bordVan(MAT_5) && strookHtml(a) === 'Zet 3, jouw zet: <b>Dame d1 → h5</b>. Bij dit potje keek ik nog niet mee.');

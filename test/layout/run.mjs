@@ -36,7 +36,7 @@ const DOC = JSON.stringify({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: 
 
 /* Regelnummers die gebouwd zijn: hun controles zijn gewone controles. Een
    regel bouwen = zijn nummer hier toevoegen, in dezelfde commit. */
-const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '3.12', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', '8.13', 'V2', 'V9', 'V10', 'V11', 'V12']);
+const GEBOUWD = new Set(['1.8', '1.13', '1.14', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.9', '2.10', '3.3', '3.4', '3.5', '3.11', '3.12', '4.5', '4.7', '4.8', '4.12', '5.5', '5.6', '5.11', '6.3', '6.4', '6.5', '6.8', '6.9', '7.0.2', '7.3.9', '7.4.10', '7.4.11', '7.5.4', '7.7.12', '7.8.10', '7.9.5', '7.9.6', '7.9.8', '7.11.12', '7.12.7', '7.13.14', '7.14.16', '7.14.17', '7.16.1', '7.16.14', '8.13', '9.8', '9.9', 'V2', 'V9', 'V10', 'V11', 'V12']);
 
 /* het oordeel over een controle: wat nog niet gebouwd is moet falen */
 function oordeel(regel, fouten, gebouwd) {
@@ -818,8 +818,8 @@ for (const [W, H] of MATEN) {
    trucs en de denkwolk; een zin die niet in twee regels past, staat een stap kleiner in drie */
 const LANGE_ZINNEN = [
   'Coach-tip: haal je paarden en lopers van de achterste rij. Thuisblijvers doen niet mee! 🐎',
-  'Kijk uit, een VORK! 🍴 Eén zet valt de koning, de dame en de toren tegelijk aan. Wat doe je hiertegen? 🐢',
-  'Kijk uit, een SPIES! 🍢 De koning moet vluchten, en dan pak je wat erachter staat. Wat doe je hiertegen? 🐢',
+  'Kijk uit, een VORK! 🍴 Eén zet valt de koning, de dame en de toren tegelijk aan. Wat doe je hiertegen?',
+  'Kijk uit, een SPIES! 🍢 De koning moet vluchten, en dan pak je wat erachter staat. Wat doe je hiertegen?',
   'De speurbril laat aangevallen stukken zien. Nu wordt er niks aangevallen, dus hij blijft op zak. 👓',
   'Oei, in deze droom ga jíj mat. 😅 Fijn dat je dat hier ontdekt: stapje terug en probeer wat anders!',
   'De verbinding met Sebastiaan1234 hapert… ⏳ Speel rustig door, zetten komen straks vanzelf goed.'
@@ -998,17 +998,18 @@ for (const [W, H] of KLEIN) {
       check(n, 'de eerste reden helemaal in beeld', !!reden && !!onder && binnen(reden, ${W}, ${H}) && reden.bottom <= onder.bottom + 0.5);`
   });
 
-  GEVALLEN.push({ regels: ['[2.2] ' + W + 'x' + H + ': het schildpadje van de denkmeter loopt niet door een lange spelzin'],
+  GEVALLEN.push({ regels: ['[2.2] ' + W + 'x' + H + ': het draakje van de denkmeter loopt niet door een lange spelzin'],
     code: `
-      const n = '[2.2] ${W}x${H}: het schildpadje van de denkmeter loopt niet door een lange spelzin';
+      const n = '[2.2] ${W}x${H}: het draakje van de denkmeter loopt niet door een lange spelzin';
       await vers(${W}, ${H});
       await startPotje();
-      await page.evaluate(() => { say('Kijk uit, een SPIES! 🍢 De koning moet vluchten, en dan pak je wat erachter staat. Wat doe je hiertegen? 🐢');
+      await page.evaluate(() => { say('Kijk uit, een SPIES! 🍢 De koning moet vluchten, en dan pak je wat erachter staat. Wat doe je hiertegen?');
         document.getElementById('patience').classList.remove('hidden'); });
       await page.waitForTimeout(200);
-      const t = await rect('#bubble'), s = await rect('#patTurtle');
-      check(n, 'testopzet: de zin en het schildpadje staan er', !!t && !!s);
-      check(n, 'het schildpadje staat onder de tekst', !!t && !!s && s.top >= t.bottom - 0.5);`
+      const t = await rect('#bubble'), s = await rect('#patDraak .turbo'), strook = await rect('#strook');
+      check(n, 'testopzet: de zin en het draakje staan er', !!t && !!s && s.h > 8);
+      check(n, 'het draakje staat onder de tekst', !!t && !!s && s.top >= t.bottom - 0.5);
+      check(n, 'en helemaal in de strook', !!s && !!strook && s.bottom <= strook.bottom + 0.5);`
   });
 
   GEVALLEN.push({ regels: ['[2.5] ' + W + 'x' + H + ': de eindkaart past op het bord: winst met trofeeën, verlies, remise en een potje dat niet telt'],
@@ -1058,6 +1059,51 @@ for (const [W, H] of [[768, 1024], [375, 553]]) {
       check(n, 'past alles, dan geen pijltje', !(await meer()));` });
 }
 
+/* de tekening van Turbo: overal echt getekend, in zijn regel of vak, en een tik erop telt als een tik op de knop eromheen */
+for (const [W, H] of [[360, 640], [375, 553], [768, 1004]]) {
+  const thuis = '[9.8] ' + W + 'x' + H + ': Turbo staat getekend op Thuis, en maakt geen regel hoger of knop breder';
+  GEVALLEN.push({ regels: [thuis], code: `
+      const n = ${JSON.stringify(thuis)};
+      await vers(${W}, ${H});
+      await page.evaluate(() => { setPref('weekGoal', { kind: 'potjes', n: 3, lvl: 2 }); addBadge('turbo2'); P.shownBadges.push('turbo2'); saveP(); renderHome(); });
+      const m = await page.evaluate(() => {
+        const vak = e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, h: r.height, w: r.width }; };
+        return [['.logo-draak', null], ['.groet-draak', null], ['#spelTurbo .mc-emoji', '#spelTurbo'], ['#weekStrip .ws-txt', '#weekStrip']].map(([s, om]) => {
+          const svg = document.querySelector(s + ' .turbo');
+          return svg && { s, svg: vak(svg), vorm: vak(svg.querySelector('use')), om: vak(document.querySelector(om || s)) };
+        });
+      });
+      for (const x of m) {
+        check(n, 'er staat een tekening', !!x);
+        if (!x) continue;
+        check(n, x.s + ': de vormen zijn er (' + Math.round(x.vorm.w) + ' breed)', x.vorm.w > 10 && x.vorm.h > 10);
+        check(n, x.s + ': binnen zijn vak', x.svg.l >= x.om.l - 0.5 && x.svg.r <= x.om.r + 0.5 && x.svg.t >= x.om.t - 0.5 && x.svg.b <= x.om.b + 0.5);
+      }
+      const breed = await page.evaluate(() => ['#spelTurbo', '#spelVriend'].map(s => document.querySelector(s + ' .mc-emoji').getBoundingClientRect().width));
+      check(n, 'naast "Tegen Turbo" even breed als de emoji op de andere knop (' + breed + ')', Math.abs(breed[0] - breed[1]) <= 0.5);
+      const hoog = await page.evaluate(() => { const e = document.querySelector('#weekStrip .ws-txt'), met = e.getBoundingClientRect().height;
+        const svg = e.querySelector('.turbo'); svg.style.visibility = 'hidden'; svg.style.height = '1px'; svg.style.margin = '0'; const zonder = e.getBoundingClientRect().height; return [met, zonder]; });
+      check(n, 'de regel van het weekdoel wordt niet hoger (' + hoog + ')', Math.abs(hoog[0] - hoog[1]) <= 1);
+      await klik('#tabIk');
+      await page.waitForTimeout(200);
+      const tegels = await page.evaluate(() => ['potje', 'turbo2', 'winst'].map(id => { const k = document.querySelector('[data-badge="' + id + '"] .b-e'); return k.getBoundingClientRect().height; }));
+      check(n, 'het plaatje van de trofee is even hoog als de andere (' + tegels + ')', Math.abs(tegels[1] - tegels[0]) <= 1);` });
+  const tik = '[9.9] ' + W + 'x' + H + ': een tik op Turbo zelf kiest hem als weekdoel, in de gekozen kleur';
+  GEVALLEN.push({ regels: [tik], code: `
+      const n = ${JSON.stringify(tik)};
+      await vers(${W}, ${H});
+      await page.evaluate(() => { setPref('weekGoal', { kind: 'potjes', n: 3, lvl: 1 }); goalFlow(); });
+      await page.waitForTimeout(400);
+      const aan = () => page.evaluate(() => { const k = document.querySelector('#goalSub .chip.on'); return k && k.dataset.lvl; });
+      check(n, 'testopzet: Slaapkop staat aan (' + await aan() + ')', await aan() === '1');
+      await page.evaluate(() => document.querySelector('#goalSub .turbo').scrollIntoView({ block: 'center' }));
+      const s = await rect('#goalSub .turbo');
+      await page.mouse.click(s.left + s.w / 2, s.top + s.h / 2);
+      await page.waitForTimeout(200);
+      check(n, 'nu staat Turbo aan (' + await aan() + ')', await aan() === '2');
+      check(n, 'en het doel zegt het met zijn tekening', await page.evaluate(() => !!document.querySelector('#goalPreview .turbo')));` });
+}
+
 /* de lof en Turbo's zin passen samen in de drie regels van de strook tot de grens van 100 tekens: het langste paar dat
    mag, op het smalste scherm */
 for (const [W, H] of [[360, 640], [375, 553]]) {
@@ -1067,7 +1113,8 @@ for (const [W, H] of [[360, 640], [375, 553]]) {
       await vers(${W}, ${H});
       await startPotje();
       const r = await page.evaluate(() => {
-        const paren = ['Het was mijn paard. Kijk uit, een PENNING! 📌 Achter het paard staat de dame. Wat doe je hiertegen? 🐢',
+        const paren = ['Het was mijn paard. Kijk uit, een PENNING! 📌 Achter het paard staat de dame. Wat doe je hiertegen?',
+          'Goed voorspeld! Kijk uit, een VORK! 🍴 Eén zet valt dame en toren tegelijk aan. Wat doe je hiertegen?',
           'Goed voorspeld! Ik pak je toren op d4 (5 punten). Pak je terug, dan krijg je maar 3 punten.'];
         const t = document.querySelector('#strook .s-txt'), b = document.getElementById('bubble'), uit = [];
         for (const p of paren) { say(p); uit.push({ p, lang: Array.from(p).length, past: t.scrollHeight <= t.clientHeight + 1 && b.getBoundingClientRect().bottom <= t.getBoundingClientRect().bottom + 0.5 }); }
@@ -3056,9 +3103,10 @@ for (const [W, H] of KLEIN) {
         const kaart = document.getElementById('ikPotjes'), kr = kaart.getBoundingClientRect(), boek = document.getElementById('patBook').closest('.home-card').getBoundingClientRect();
         const rijen = [...kaart.querySelectorAll('.klaar-rij')].map(b => {
           const r = b.getBoundingClientRect(), t = b.firstElementChild, p = b.lastElementChild, z = document.createRange();
-          z.selectNodeContents(t);
+          z.selectNodeContents(t.lastChild);
+          const plaat = t.querySelector('.turbo'), pl = plaat && plaat.getBoundingClientRect();
           const tr = t.getBoundingClientRect(), pr = p.getBoundingClientRect();
-          return { tekst: t.textContent, h: r.height, binnen: r.left >= kr.left - 0.5 && r.right <= kr.right + 0.5,
+          return { tekst: t.textContent, plaat: !plaat || (pl.width > 10 && pl.top >= r.top && pl.bottom <= r.bottom && pl.right <= z.getBoundingClientRect().left + 4), h: r.height, binnen: r.left >= kr.left - 0.5 && r.right <= kr.right + 0.5,
             regels: new Set([...z.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size,
             heel: b.scrollWidth <= b.clientWidth + 1 && tr.left >= r.left - 0.5 && tr.right <= pr.left + 0.5 && pr.right <= r.right + 0.5 };
         });
@@ -3067,8 +3115,8 @@ for (const [W, H] of KLEIN) {
       check(n, 'de kaart staat onderaan Ik, onder het Trucenboekje', k.onder);
       check(n, 'tien rijen (' + k.rijen.length + ')', k.rijen.length === 10);
       for (const x of k.rijen) check(n, x.tekst + ': minstens 44 hoog, binnen de kaart, op één regel en heel (' + Math.round(x.h) + ' hoog, ' + x.regels + ' regels)',
-        x.h >= 44 && x.binnen && x.regels === 1 && x.heel);
-      check(n, 'testopzet: de langste tekst staat erbij', k.rijen.some(x => /^🐢 Turbo won · 100 zetten · \\d+ [a-z]{3}$/.test(x.tekst)));
+        x.h >= 44 && x.binnen && x.regels === 1 && x.heel && x.plaat);
+      check(n, 'testopzet: de langste tekst staat erbij', k.rijen.some(x => /^ Turbo won · 100 zetten · \\d+ [a-z]{3}$/.test(x.tekst)));
       const p = await pagina();
       check(n, 'de pagina scrolt, niet opzij, en de kaart zelf scrolt niet', p.sh > p.H && p.sw <= p.W + 1 && !k.scrolt);
       const raak = await page.evaluate(() => [...document.querySelectorAll('#ikPotjes .klaar-rij')].map(b => { b.scrollIntoView({ block: 'center' });

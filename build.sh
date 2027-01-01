@@ -4,6 +4,7 @@
 #    GitHub Pages. Werkt samen met sw.js en manifest.webmanifest offline.
 #  - sw.js: service worker uit src/sw.js, met een hash van index.html als
 #    cacheversie. Zo krijgt elke release vanzelf een verse cache.
+# src/draak.html is de tekening van Turbo, geschreven door tools/make-icons.py.
 # Met een map als argument komen beide daar terecht in plaats van naast dit
 # script (de compatibiliteitspoort vergelijkt zo de build met src/).
 set -e
@@ -32,6 +33,7 @@ POLICY="default-src 'none'; script-src 'sha256-$HASHSCRIPT'; style-src 'self' 'u
   printf '<meta name="apple-mobile-web-app-title" content="Schaakdraak">\n'
   head -n "$n" src/head.html
   printf '</head>\n<body>\n'
+  cat src/draak.html
   sed -n "$((n + 1)),$((s - 1))p" src/head.html
   printf '<script>'
   cat "$SCRIPT"

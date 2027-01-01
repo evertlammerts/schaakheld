@@ -62,6 +62,8 @@ echo "PWA-checks ok"
 # hieronder ook, dus hier dezelfde eis.
 command -v node >/dev/null 2>&1 || { echo "FAIL csp: node ontbreekt"; exit 1; }
 node test/csp.mjs || { echo "FAIL csp"; exit 1; }
+node test/draak.mjs || { echo "FAIL draak"; exit 1; }
+uv run --no-project tools/make-icons.py toets || { echo "FAIL draak: src/draak.html"; exit 1; }
 node test/naam.mjs || { echo "FAIL naam"; exit 1; }
 node test/sw-test.mjs || { echo "FAIL sw-test"; exit 1; }
 
