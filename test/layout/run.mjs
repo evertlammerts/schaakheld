@@ -1059,6 +1059,19 @@ for (const [W, H] of [[768, 1024], [375, 553]]) {
       check(n, 'past alles, dan geen pijltje', !(await meer()));` });
 }
 
+/* de kop van Thuis met de langste naam van een level en veel XP, op elke breedte waar een telefoon voor bestaat */
+{
+  const kop = '[2.2] van 360 tot 480 breed: in de kop staan de draak, het level en het tandwiel heel in beeld, ook bij Grootmeester';
+  GEVALLEN.push({ regels: [kop], code: `
+      const n = ${JSON.stringify(kop)};
+      await vers(360, 800);
+      await page.evaluate(() => { document.getElementById('lvlName').textContent = 'Grootmeester'; document.getElementById('xpNum').textContent = '12345'; });
+      for (const W of [360, 375, 390, 399, 400, 402, 414, 430, 440, 449, 450, 480]) {
+        await page.setViewportSize({ width: W, height: 800 });
+        for (const s of ['.logo-draak', '#lvlChip', '#setBtn']) check(n, W + ' breed: ' + s + ' in beeld', binnen(await rect(s), W, 800));
+      }` });
+}
+
 /* de tekening van Turbo: overal echt getekend, in zijn regel of vak, en een tik erop telt als een tik op de knop eromheen */
 for (const [W, H] of [[360, 640], [375, 553], [768, 1004]]) {
   const thuis = '[9.8] ' + W + 'x' + H + ': Turbo staat getekend op Thuis, en maakt geen regel hoger of knop breder';
