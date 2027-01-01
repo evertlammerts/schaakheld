@@ -19,8 +19,7 @@ SCRIPT=$(mktemp)
 trap 'rm -f "$SCRIPT"' EXIT
 { printf '\n'; tail -n +"$((s + 1))" src/head.html; cat src/engine.js src/koning.js src/trucs.js src/words.js src/qr.js src/jsqr.js; sed '$d' src/tail.html; } > "$SCRIPT"
 HASHSCRIPT=$(openssl dgst -sha256 -binary < "$SCRIPT" | openssl base64 -A)
-# De vorige naam van de server blijft toegestaan voor een apparaat dat hem als schaakheld-server bewaart.
-POLICY="default-src 'none'; script-src 'sha256-$HASHSCRIPT'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.schaakdraak.app wss://api.schaakdraak.app https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'"
+POLICY="default-src 'none'; script-src 'sha256-$HASHSCRIPT'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.schaakdraak.app wss://api.schaakdraak.app; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'"
 {
   printf '<!doctype html>\n<html lang="nl">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
   printf '<meta http-equiv="Content-Security-Policy" content="%s">\n' "$POLICY"

@@ -88,8 +88,9 @@ UITKOMST=0
 # $NAMEN is bedoeld als losse woorden.
 # shellcheck disable=SC2086
 ssh_ "$SUDO sh $MAP/op-de-machine.sh $NAMEN" || UITKOMST=$?
-# 75: alles staat op de machine, maar een naam heeft geen certificaat; de namen
-# die wel werken worden nog gecontroleerd, en daarna faalt de uitrol.
+# 75: alles behalve de pagina staat op de machine, want een naam heeft geen
+# certificaat; de namen die wel werken worden nog gecontroleerd, en daarna faalt
+# de uitrol.
 case $UITKOMST in
   0 | 75) ;;
   *) exit "$UITKOMST" ;;
@@ -108,7 +109,19 @@ HIERNAMEN=$(ssh_ "$SUDO cat /etc/schaakheld/namen-hier")
 for naam in $HIERNAMEN; do
   case $naam in
     schaakdraak.app | schaakheld.app)
-      for paar in /:index.html /privacy.html:privacy.html /sw.js:sw.js; do
+      stand="de app en de privacypagina van deze commit"
+      paren="/:index.html /privacy.html:privacy.html /sw.js:sw.js"
+      if [ "$UITKOMST" = 75 ]; then
+        # de machine raakte de pagina niet aan: kijken welke er dan staat
+        paren=""
+        code=$(curl -sS --resolve "$naam:443:$HOST" -o "$TMP/pagina" -w '%{http_code}' "https://$naam/") || { echo "https://$naam/ antwoordt niet" >&2; exit 1; }
+        case $code in
+          200) if cmp -s "$TMP/pagina" "$BRON/index.html"; then stand="de pagina is al die van deze commit"; else stand="de VORIGE pagina is nog live, niet die van deze commit"; fi ;;
+          404) stand="er staat nog GEEN pagina" ;;
+          *) echo "https://$naam/ geeft $code" >&2; exit 1 ;;
+        esac
+      fi
+      for paar in $paren; do
         pad=${paar%%:*} bestand=${paar#*:}
         soort=$(curl -fsS --resolve "$naam:443:$HOST" -o "$TMP/pagina" -w '%{content_type}' "https://$naam$pad") || { echo "https://$naam$pad antwoordt niet" >&2; exit 1; }
         case $bestand in
@@ -121,13 +134,19 @@ for naam in $HIERNAMEN; do
         code=$(curl -sS --resolve "$naam:443:$HOST" -o /dev/null -w '%{http_code}' "https://$naam$pad")
         [ "$code" = 404 ] || { echo "https://$naam$pad geeft $code, geen 404" >&2; exit 1; }
       done
-      echo "https://$naam/: de app en de privacypagina van deze commit, en de API is er niet" ;;
+      echo "https://$naam/: $stand, en de API is er niet" ;;
     *)
       [ "$(curl -fsS --resolve "$naam:443:$HOST" "https://$naam/healthz")" = ok ] || { echo "https://$naam/healthz antwoordt niet ok" >&2; exit 1; }
       echo "https://$naam/healthz: ok" ;;
   esac
 done
+for naam in $(ssh_ "$SUDO cat /etc/schaakheld/namen" || true); do
+  case " $(printf '%s' "$HIERNAMEN" | tr '\n' ' ') " in
+    *" $naam "*) ;;
+    *) echo "https://$naam/: NIET gecontroleerd; de machine zegt hierboven waarom" ;;
+  esac
+done
 if [ "$UITKOMST" != 0 ]; then
-  echo "de uitrol staat op de machine, maar niet elke naam werkt: kijk hierboven welke een adres of een certificaat mist, zet het A-record goed (geen AAAA) en rol opnieuw uit" >&2
+  echo "de server staat op de machine, de nieuwe pagina niet, want niet elke naam werkt: kijk hierboven welke een adres of een certificaat mist, zet het A-record goed (geen AAAA) en rol opnieuw uit. Push main nog niet." >&2
   exit 1
 fi

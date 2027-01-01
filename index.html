@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SruHabpxmWksUA9KScpezkPSXRIbaJXTFGV1Ep4iZiQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.schaakdraak.app wss://api.schaakdraak.app https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RWTp6iEL4BLdS7gCTDM/M+HllMPX9ztSNbUAy+xuvsQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.schaakdraak.app wss://api.schaakdraak.app; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -3820,10 +3820,10 @@ function normFriend(f) {
    voorgoed vergiftigen (een G-Counter kan nooit meer zakken) of met een
    absurde timestamp elke toekomstige merge blijven winnen. Ook het eigen
    opgeslagen doc gaat hierdoorheen, zodat corruptie zichzelf geneest. */
-/* Het eigen adres van de app, en het adres van daarvoor. Een adres uit een profiel of uit de opslag telt alleen als het een
-   van deze twee is: het komt in een link die het kind aantikt. */
-const WEBADRES = 'https://schaakdraak.app/', VORIG_ADRES = 'https://schaakheld.app/';
-const bekendAdres = a => a === WEBADRES || a === VORIG_ADRES;
+/* Waar een verhuisdoos kan aankomen: het eigen adres, het adres van daarvoor, en de iOS-app. Een adres uit een profiel of uit
+   de opslag telt alleen als het een van deze is: het komt in een link die het kind aantikt. */
+const WEBADRES = 'https://schaakdraak.app/', VORIG_ADRES = 'https://schaakheld.app/', IOS_ADRES = 'schaakheld://app/';
+const bekendAdres = a => a === WEBADRES || a === VORIG_ADRES || a === IOS_ADRES;
 const MAX_BIJDRAGE = 1e7, MAX_BADGES = 128, MAX_VERHUISD = 64, DOOS_ID_RE = /^[A-Za-z0-9_-]{22}$/;
 /* een naam die Object.prototype zelf heeft (__proto__, constructor, toString, ...) is nooit een sleutel van een
    object dat uit andermans bytes komt: schrijven op zo een naam raakt een object dat de hele pagina deelt */
@@ -4155,7 +4155,8 @@ function mergeDoc(a, b) {
   Object.assign(out.set.badges, a.set.badges, b.set.badges);
   const verhuisd = Object.assign({}, a.set.verhuisd, b.set.verhuisd);
   if (Object.keys(verhuisd).length) out.set.verhuisd = verhuisd;
-  const verhuisdNaar = Object.assign({}, a.set.verhuisdNaar, b.set.verhuisdNaar);
+  const verhuisdNaar = Object.assign({}, a.set.verhuisdNaar), anders = b.set.verhuisdNaar || {};
+  for (const id in anders) if (!(id in verhuisdNaar) || anders[id] > verhuisdNaar[id]) verhuisdNaar[id] = anders[id];
   if (Object.keys(verhuisdNaar).length) out.set.verhuisdNaar = verhuisdNaar;
   for (const f in Object.assign({}, a.lww, b.lww)) {
     const x = a.lww[f], y = b.lww[f];
@@ -4456,6 +4457,7 @@ async function haalProfiel(ronde) {
   if (acc !== ACC) return false;
   /* alleen opnieuw tekenen als er iets nieuws was: een scherm dat steeds opnieuw opgebouwd wordt, laat een tik vallen */
   const voor = JSON.stringify(DOC);
+  if (AANKOMST && (normDoc(remote).set.verhuisd || {})[AANKOMST.id]) aankomstStap('bekend');
   applyRemoteDoc(remote);
   if (JSON.stringify(DOC) !== voor) refreshAfterSync();
   return true;
@@ -5147,7 +5149,7 @@ function checkLinkFragment() {
   if (!prefix) return false;
   const rest = h.slice(prefix.length + 1), nu = prefix === LINK_PREFIX2;
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  if (prefix === MOVE_PREFIX) return navigator.standalone === false ? verhuisInSafari(rest) : handleMoveQR(rest);
+  if (prefix === MOVE_PREFIX) return inSafariTab() ? verhuisInSafari(rest) : handleMoveQR(rest);
   if (eigenProfielNu() && (nu ? QR_CODE_RE.test(rest) : linkAcc(rest))) { legUitLinkVanBuiten(); return true; }
   return nu ? handleLinkQR(rest) : handleLinkString(rest);
 }
@@ -5161,10 +5163,9 @@ function legUitLinkVanBuiten(zin) {
     });
 }
 
-/* Verhuizen naar schaakdraak.app, van de twee adressen die de app eerder had. Op het oudste kunnen andere pagina's de opslag
-   van de app lezen, ook het account; het vorige draagt de vorige naam. De verhuiscode (16 willekeurige bytes) verzegelt alles wat dit apparaat bewaart in een doos op de server; de nieuwe app neemt de
-   doos met die code en wordt zo hetzelfde apparaat. Zodra het profiel de doos als aangekomen noemt (verhuisd), wist de oude
-   kopie zich. */
+/* Verhuizen naar schaakdraak.app, want op het oudste adres kunnen andere pagina's de opslag van de app lezen, ook het
+   account, en het vorige draagt de vorige naam. De verhuiscode verzegelt wat dit apparaat bewaart in een doos op de server;
+   de app die de doos neemt, wordt dit apparaat, en de oude kopie wist zich zodra het profiel de doos noemt (verhuisd). */
 const OUDE_ADRESSEN = ['https://evert.lammerts.online', 'https://schaakheld.app'];
 const MOVE_PREFIX = 'SHMOVE1:', MOVE_RE = /SHMOVE1:([0-9a-f]{32})(?![0-9a-f])/;
 const VERHUIS_KEY = 'schaakheld-verhuis', VERHUISD_KEY = 'schaakheld-verhuisd', AANKOMST_KEY = 'schaakheld-aankomst';
@@ -5177,7 +5178,7 @@ function leesSleutel(k, goed) {
   try { d = JSON.parse(localStorage.getItem(k)); } catch (e) {}
   return d && d.v === 1 && goed(d) ? d : null;
 }
-/* VERHUIS: de oude kopie heeft een code, die naar het adres in naar wees, en speelt niet meer. AANKOMST: de doos kwam hier aan, met het id dat in verhuisd moet. */
+/* VERHUIS: de oude kopie heeft een code en speelt niet meer. AANKOMST: de doos kwam hier aan, met het id dat in verhuisd moet. */
 let VERHUIS = leesSleutel(VERHUIS_KEY, d => typeof d.code === 'string' && QR_CODE_RE.test(d.code));
 let AANKOMST = leesSleutel(AANKOMST_KEY, d => typeof d.id === 'string' && DOOS_ID_RE.test(d.id));
 /* De dozen die verdwenen voordat Terug ze kon nemen: een import kan ze hebben zonder dat het profiel dat al zegt. Verhuisd
@@ -5186,12 +5187,9 @@ function verdwenen() {
   const d = leesSleutel(VERDWENEN_KEY, d => Array.isArray(d.ids));
   return d ? d.ids.filter(id => typeof id === 'string' && DOOS_ID_RE.test(id)) : [];
 }
-/* per verdwenen doos het adres waar haar code naar wees; een code van een oudere app heeft er geen */
-function verdwenenNaar() { const d = leesSleutel(VERDWENEN_KEY, d => !!d.naar && typeof d.naar === 'object'); return d ? d.naar : {}; }
-function onthoudVerdwenen(id, adres) {
-  const ids = verdwenen().filter(x => x !== id).concat([id]).slice(-MAX_VERHUISD), oud = verdwenenNaar(), naar = {};
-  for (const x of ids) { const a = x === id ? adres : oud[x]; if (bekendAdres(a)) naar[x] = a; }
-  opslag(VERDWENEN_KEY, JSON.stringify({ v: 1, ids, naar }));
+function onthoudVerdwenen(id) {
+  const ids = verdwenen().filter(x => x !== id).concat([id]).slice(-MAX_VERHUISD);
+  opslag(VERDWENEN_KEY, JSON.stringify({ v: 1, ids }));
 }
 /* een kopie met een code, en een pagina die haar opslag opgaf, sturen niets naar vrienden */
 function bevroren() { return !!VERHUIS || opslagWeg; }
@@ -5318,7 +5316,7 @@ async function maakVerhuiscode() {
   let uit = poging && poging.geweigerd ? 'druk' : 'net';
   if (uit !== 'druk') {
     const code = hexVan(randBytes(16));
-    bevries({ v: 1, code, sinds: Date.now(), naar: WEBADRES });
+    bevries({ v: 1, code, sinds: Date.now() });
     try { uit = await zetDoos(code, await sealJSON(code, 'verhuis', pakIn())); } catch (e) { uit = 'net'; }
     if (uit !== 'ok') ontdooi();
   }
@@ -5397,7 +5395,7 @@ async function verhuisTerug() {
     $('verhuisZin').textContent = 'Geen verbinding. Probeer het zo nog eens! 🛜';
     return;
   }
-  if (c === 'weg') onthoudVerdwenen((await doosVan(v.code)).id, v.naar);
+  if (c === 'weg') onthoudVerdwenen((await doosVan(v.code)).id);
   ontdooi();
   closeModal();
   if (c === 'weg') showModal('<div class="m-emoji">📦</div><h2>Je code werkt niet meer</h2><p>Alles staat nog hier, dus je kunt hier verder spelen. ' +
@@ -5420,38 +5418,47 @@ function aangekomenDoos(ids) { const v = DOC.set.verhuisd || {}; return ids.filt
 async function verhuisKijk() {
   const v = VERHUIS, ids = verdwenen();
   if (opslagWeg || !DOC.set.verhuisd) return opslagWeg;
-  const eigen = v ? (await doosVan(v.code)).id : null;
-  if (eigen) ids.push(eigen);
+  if (v) ids.push((await doosVan(v.code)).id);
   const id = aangekomenDoos(ids);
   if (opslagWeg || VERHUIS !== v || !id) return opslagWeg;
-  wisJezelf(id, id === eigen ? v.naar : verdwenenNaar()[id]);
+  wisJezelf(id);
   location.reload();
   return true;
 }
-/* Het profiel weet waar de doos aankwam, behalve als een oudere app hem nam of het profiel daarna opnieuw schreef: dan geldt
-   het adres dat de code noemde. */
-function wisJezelf(id, codeNaar) {
-  const naar = wegAdres((DOC.set.verhuisdNaar || {})[id] || codeNaar);
+/* het profiel weet niet altijd waar de doos aankwam: een oudere app nam hem, of schreef het profiel daarna opnieuw */
+function wisJezelf(id) {
+  const naar = (DOC.set.verhuisdNaar || {})[id];
   for (const k of appSleutels()) opslag(k, null);
   opslag(VERHUISD_KEY, JSON.stringify({ v: 1, naar }));
   opslagWeg = true;
   ACC = null;
 }
-/* Zonder bekend adres ging een kopie naar het vorige: een code van een oudere app noemde geen ander. Een kopie wijst nooit
-   naar haar eigen adres, want daar staat alleen deze wegwijzer. */
-function wegAdres(naar) {
-  const a = bekendAdres(naar) ? naar : VORIG_ADRES;
-  return a === location.origin + '/' ? WEBADRES : a;
-}
-/* Wat van de oude kopie over is: alleen de weg erheen. De knop houdt het fragment waarmee deze pagina openging, zodat een
-   link van voor de verhuizing het nog doet. */
+/* Wat van de oude kopie over is: alleen de weg erheen. Een knop houdt het fragment waarmee deze pagina openging, zodat een
+   link van voor de verhuizing het nog doet. Zonder bekend adres noemt ze beide, het vorige eerst: is ook dat een lege kopie,
+   dan wijst die verder. Haar eigen adres noemt ze nooit, want op dit apparaat staat daar alleen deze wegwijzer. */
 function wegwijzer() {
   let h = '';
   try { h = location.hash || ''; } catch (e) {}
-  const weg = leesSleutel(VERHUISD_KEY, () => true), naar = wegAdres(weg && weg.naar), kort = naar.slice(8, -1);
-  showModal('<div class="m-emoji">🏠</div><h2>Verhuisd naar ' + kort + '</h2>' +
-    '<p>SchaakHeld heet nu Schaakdraak. Alles is mee: je XP, je potjes en je vrienden. Open de app vanaf je beginscherm, of hier:</p>' +
-    '<div class="m-btns"><a class="btn sun" id="wegNaar" href="' + escHtml(naar + h) + '" target="_blank" rel="noopener">Open ' + kort + '</a></div>');
+  const hier = location.origin + '/', weg = leesSleutel(VERHUISD_KEY, d => bekendAdres(d.naar) && d.naar !== hier);
+  const kort = a => a.slice(8, -1), mee = 'Alles is meeverhuisd: je XP, je potjes en je vrienden. ';
+  let kop, zin, naar;
+  if (weg && weg.naar === IOS_ADRES) {
+    naar = [];
+    kop = 'Verhuisd naar de app Schaakdraak';
+    zin = mee + 'Open de app Schaakdraak op je iPhone of iPad.';
+  } else if (weg) {
+    naar = [weg.naar];
+    kop = 'Verhuisd naar ' + kort(weg.naar);
+    zin = 'SchaakHeld heet nu Schaakdraak. ' + mee + 'Open de app vanaf je beginscherm, of hier:';
+  } else {
+    naar = [VORIG_ADRES, WEBADRES].filter(a => a !== hier);
+    kop = 'SchaakHeld heet nu Schaakdraak';
+    zin = 'Je bent verhuisd! Alles staat waar je je verhuiscode gebruikte.<br>Weet je niet meer waar? Kijk ' +
+      (naar.length > 1 ? 'eerst op ' + kort(naar[0]) + '. Staat het daar niet? Kijk dan op ' + kort(naar[1]) : 'op ' + kort(naar[0])) + '.';
+  }
+  showModal('<div class="m-emoji">🏠</div><h2>' + kop + '</h2><p>' + zin + '</p>' + (naar.length ? '<div class="m-btns">' + naar.map((a, i) =>
+    '<a class="btn ' + (i ? 'plain' : 'sun') + '" id="wegNaar' + (i ? i + 1 : '') + '" href="' + escHtml(a + h) + '" target="_blank" rel="noopener">Open ' + kort(a) + '</a>').join('') +
+    '</div>' : ''));
 }
 
 /* de nieuwe app: de code komt uit Plak, uit de scanner of uit het fragment */
@@ -5462,10 +5469,13 @@ function handleMoveQR(rest) {
 }
 /* Op iOS opent een code die de camera scant in Safari, en wat Safari bewaart, ziet de app op het beginscherm nooit. Op een ouder
    adres heet het icoon daar nog SchaakHeld, dus de zin noemt dan geen naam. */
+/* de iOS-app is ook geen app op het beginscherm van Safari */
+function inSafariTab() { return navigator.standalone === false && /^https?:/.test(location.origin); }
+function beginschermNaam() { return opOudAdres() ? 'deze app' : 'Schaakdraak'; }
 function verhuisInSafari(rest) {
   if (!QR_CODE_RE.test(rest)) return false;
   showModal('<div class="m-emoji">📦</div><h2>Je bent nu in Safari</h2>' +
-    '<p>Staat ' + (opOudAdres() ? 'deze app' : 'Schaakdraak') + ' op je beginscherm? Open hem daar, tik op Ik heb al een profiel en scan de code met 📷.</p>' +
+    '<p>Staat ' + beginschermNaam() + ' op je beginscherm? Open hem daar, tik op Ik heb al een profiel en scan de code met 📷.</p>' +
     '<div class="m-btns"><button class="btn sun" id="safariOk">Oké</button><button class="btn plain" id="safariHier">Hier verhuizen</button></div>', () => {
       $('safariOk').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
       $('safariHier').addEventListener('click', () => { closeModal(); verhuisHier(rest); });
@@ -5497,9 +5507,16 @@ function plakScherm(zin) {
       $('plakTerug').addEventListener('click', () => { closeModal(); linkEntryFlow(koppelUitInstellingen); });
     });
 }
-const EIGEN_PROFIEL_ZIN = 'Een verhuiscode werkt alleen in een Schaakdraak zonder profiel, dus hier verandert niets. ' +
-  'Wil je toch verhuizen? Dan gaat alles wat hier staat weg: tik op ⚙️ en dan op Alles wissen. ' +
-  'Tik daarna op Ik heb al een profiel, en plak of scan je verhuiscode opnieuw.';
+/* De woorden van een koppelcode werken alleen als de twee apps tegelijk wakker zijn, dus de zin belooft dat alleen voor twee
+   apparaten. De app op het beginscherm heeft op iOS een eigen opslag, en kan dus nog leeg zijn. */
+function eigenProfielZin() {
+  const safari = inSafariTab();
+  return 'Er verandert niets: hier blijft alles staan, en in je oude SchaakHeld ook.' +
+    (safari ? '<br>Je bent nu in Safari. Open ' + beginschermNaam() + ' vanaf je beginscherm (zet hem daar eerst neer als hij er nog niet staat) en gebruik je verhuiscode daar.' : '') +
+    '<br>Staat je oude SchaakHeld op een ander apparaat? Tik daar op Terug, op ⚙️ en op 🔑 Speel op een ander apparaat, ' +
+    'en hier op ⚙️ en op 📲 Koppel met een code. Dan komen je XP en je vrienden bij elkaar.' +
+    (safari ? '' : '<br>Lukt het niet? Vraag een groot mens om hulp.');
+}
 function verhuisFout(fout) {
   showModal('<div class="m-emoji">📦</div>' + (fout === 'net'
     ? '<h2>Geen verbinding</h2><p>De server doet even niet mee. Probeer het zo nog eens! 🛜</p>'
@@ -5513,7 +5530,7 @@ function verhuisFout(fout) {
    opnieuw starten als het apparaat dat hij nu is. Tot het nemen verandert er niets, hier niet en op de oude kopie niet, ook
    het klembord niet: wie toch wil verhuizen, plakt de code dan opnieuw. */
 async function verhuisHier(code, geplakt) {
-  if (eigenProfielNu()) { legUitLinkVanBuiten(EIGEN_PROFIEL_ZIN); return; }
+  if (eigenProfielNu()) { legUitLinkVanBuiten(eigenProfielZin()); return; }
   showModal('<div class="m-emoji">📦</div><h2>Verhuizen</h2><p>Even al je spullen ophalen… ⏳</p>', null, false, 'verhuisWacht');
   const uit = await haalDoos(code);
   dropModal('verhuisWacht');
@@ -5557,20 +5574,27 @@ async function rijenVerstuurd() {
 function aankomst() {
   const a = AANKOMST;
   if (!(DOC.set.verhuisd && DOC.set.verhuisd[a.id])) addVerhuisd(a.id, location.origin + '/');
-  aankomstSync(AANKOMST_SYNC_MS);
-  naVensters(() => {
+  if (!a.bekend) aankomstSync(AANKOMST_SYNC_MS);
+  if (!a.gezegd) naVensters(() => {
     if (AANKOMST !== a) return;
-    AANKOMST = null;
-    opslag(AANKOMST_KEY, null);
+    aankomstStap('gezegd');
     showToast('Verhuisd! Alles staat nu hier. ✨', true);
   });
 }
+/* AANKOMST blijft, ook na een herstart, tot het kind de melding zag en de server de doos noemt */
+function aankomstStap(stap) {
+  AANKOMST[stap] = true;
+  const klaar = AANKOMST.bekend && AANKOMST.gezegd;
+  opslag(AANKOMST_KEY, klaar ? null : JSON.stringify(AANKOMST));
+  if (klaar) AANKOMST = null;
+}
 
-/* zolang verhuisd niet op de server staat, wist de oude kopie zich niet: deze app synct tot het lukt, zolang ze draait */
+/* Een schrijfactie die lukt, is niet genoeg: een ander apparaat kan op hetzelfde moment een profiel zonder de doos
+   schrijven, en dan wist de oude kopie zich niet. Dus synct deze app tot ze de doos van de server terugleest. */
 const AANKOMST_SYNC_MS = 8000, AANKOMST_SYNC_MAX = 120000;
 function aankomstSync(na) {
-  syncNow().then(ok => {
-    if (!ok && ACC && !opslagWeg) setTimeout(() => aankomstSync(Math.min(2 * na, AANKOMST_SYNC_MAX)), na);
+  syncNow().then(() => {
+    if (AANKOMST && !AANKOMST.bekend && ACC && !opslagWeg) setTimeout(() => aankomstSync(Math.min(2 * na, AANKOMST_SYNC_MAX)), na);
   });
 }
 
@@ -14680,6 +14704,8 @@ function confirmReset() {
         opslag(TRUC_PLEK_KEY, null);
         opslag(STAP_KEY, null);
         opslag(VERDWENEN_KEY, null);
+        opslag(AANKOMST_KEY, null);
+        AANKOMST = null;
         trucPlekNu = null;
         if (samenLoopt() && !(ander && vriendZonderKamer())) {
           MP.result = { kind: 'opgave', by: MP.myColor, ply: MP.S.hist.length };
@@ -14751,7 +14777,7 @@ function gaVerderAlsBegin() {
 }
 if (WEGWIJZER) wegwijzer();
 /* een kopie waarvan het bewaarde profiel een van haar dozen al noemt, wist zich voor ze iets begint, ook zonder netwerk */
-else if (aangekomenDoos(verdwenen())) { const id = aangekomenDoos(verdwenen()); wisJezelf(id, verdwenenNaar()[id]); wegwijzer(); }
+else if (aangekomenDoos(verdwenen())) { wisJezelf(aangekomenDoos(verdwenen())); wegwijzer(); }
 else {
   /* een profiel dat zijn level nooit bewaarde: het level van nu telt als gevierd */
   if (P.lastLevel == null) { P.lastLevel = levelIdx(P.xp); saveP(); }

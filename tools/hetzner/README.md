@@ -80,9 +80,13 @@ en de vingerafdruk uit de webconsole van Hetzner:
   404, dus de API is onder die namen niet te bereiken. Een wijziging aan de app
   komt hier alleen met `uitrol.sh`; op het oudste adres,
   `https://evert.lammerts.online/schaakheld/`, komt ze met de push naar `main`
-  (GitHub Pages). Rol dus eerst uit en push daarna: de app op een ouder adres
-  stuurt kinderen naar `schaakdraak.app` en praat met `api.schaakdraak.app`, en
-  die moeten dan antwoorden. Alle namen staan in een certificaat. Het A-record
+  (GitHub Pages). Rol dus eerst uit, draai dan
+  `node tools/hetzner/rook.mjs https://api.schaakdraak.app`, en push pas als die
+  slaagt: de app op een ouder adres stuurt kinderen naar `schaakdraak.app` en
+  praat met `api.schaakdraak.app`, en die moeten dan antwoorden. Zijn er eenmaal
+  apparaten naar `schaakdraak.app` verhuisd, herstel een fout dan altijd met een
+  nieuwe commit: de server van een commit van voor die naam weigert dat adres.
+  Alle namen staan in een certificaat. Het A-record
   van elk staat bij Cloudflare op "DNS only": met de proxy aan zag ook
   Cloudflare elke bezoeker, en dat zegt de privacypagina niet.
 - nginx bewaart een verzoek hooguit vijftien dagen, zoals de privacypagina
@@ -222,12 +226,19 @@ Een nieuw certificaat komt er alleen als elke bewaarde naam naar de machine
 wijst, met al zijn adressen (een AAAA-record wijst altijd elders heen). Wijst er
 een niet, dan blijft het certificaat zoals het is, en de namen die erin staan
 blijven werken. Heeft een naam daardoor geen certificaat, of geeft de DNS-opvraag
-niets, dan staat de rest van de uitrol er al: `uitrol.sh` controleert de namen
-die wel werken, noemt de andere en faalt. Zet het record goed en rol opnieuw uit.
+niets, dan staat de rest van de uitrol er al, maar de pagina van de app niet: die komt als
+allerlaatste op schijf, na het certificaat, want ze praat met een naam die dan moet
+werken. Tot dan blijft de vorige pagina live, en die werkt ook met de nieuwe server;
+op een verse machine is er nog geen pagina en geeft `/` een 404. Ook na een andere
+fout of met een verlopen certificaat blijft de pagina zoals ze was. `uitrol.sh`
+controleert de namen die wel werken, zegt van elke naam van de app welke pagina er
+staat, noemt de namen die hij niet controleerde, en faalt. Zet het record goed en rol
+opnieuw uit, en push `main` pas daarna.
 Een naam die al in het certificaat staat en even elders heen wijst, wordt alleen
 genoemd. Dit deel staat in `bestanden/certificaat.sh`;
-`test/nginx/certificaat.sh` test het met nagemaakte DNS. Zonder naam gebruikt
-nginx een zelfondertekend certificaat.
+`test/nginx/certificaat.sh` test het met nagemaakte DNS, en `test/nginx/uitrol.sh`
+de volgorde en wat `uitrol.sh` zegt. Zonder naam gebruikt nginx een zelfondertekend
+certificaat en komt de pagina meteen op schijf.
 
 Op een machine zonder Hetzner, zoals een Lima-VM, werkt
 `SCHAAK_DOEL=user@host[:poort]` in plaats van `adres`;
@@ -352,7 +363,9 @@ en `.../node-metrics`.
 `schaakheld_host_requests_total{host="..."}` telt de verzoeken aan de API per
 naam van de server: `api.schaakdraak.app`, `schaak.bottledbits.com`,
 `schaak2.bottledbits.com` of `anders`. Een oudere naam die weken op dezelfde
-stand blijft, gebruikt niemand meer. `/healthz`, de metrics en paden die de server
+stand blijft, gebruikt niemand meer. Haal hem dan in deze volgorde weg: rol eerst uit
+met de lijst zonder die naam, en haal pas als dat gelukt is het DNS-record weg. Andersom
+staat de naam nog in het certificaat en mislukt de verlenging voor alle namen. `/healthz`, de metrics en paden die de server
 niet kent tellen niet mee: de monitoring en zoekende bots vragen die, en een app
 niet. De teller begint bij een herstart weer op 0.
 

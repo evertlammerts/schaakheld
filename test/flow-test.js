@@ -924,6 +924,12 @@ ok('modal zonder cancel: eigen knop sluit', modalOpen === false &&
   var beide = mergeDoc(lees(metNaar), lees(ander)).set.verhuisdNaar, terug = mergeDoc(lees(ander), lees(metNaar)).set.verhuisdNaar;
   ok('[8.12] verhuisdNaar: twee dozen worden de vereniging, in beide richtingen', [beide, terug].every(function (x) {
     return Object.keys(x).length === 2 && x.Zm9vYmFyZGVlbG51bDAwMQ === HELD && x.QmFyYmF6ZGVlbG51bDAwMg === DRAAK; }));
+  var ios = JSON.parse(JSON.stringify(ipad)), elders = JSON.parse(JSON.stringify(metNaar));
+  ios.set.verhuisdNaar = { Zm9vYmFyZGVlbG51bDAwMQ: 'schaakheld://app/' };
+  elders.set.verhuisdNaar = { Zm9vYmFyZGVlbG51bDAwMQ: DRAAK };
+  ok('[8.12] verhuisdNaar kent ook de iOS-app', naar(lees(ios)) === JSON.stringify(ios.set.verhuisdNaar));
+  ok('[8.12] verhuisdNaar: twee adressen voor één doos geven in elke volgorde hetzelfde', [[metNaar, elders], [metNaar, ios], [elders, ios]].every(function (t) {
+    return naar(mergeDoc(lees(t[0]), lees(t[1]))) === naar(mergeDoc(lees(t[1]), lees(t[0]))); }));
   [['een vreemd adres', 'https://kwaad.test/'], ['een script', 'javascript:alert(1)'], ['geen tekst', { a: 1 }], ['een adres zonder slash', 'https://schaakdraak.app']].forEach(function (g) {
     var x = JSON.parse(JSON.stringify(ipad));
     x.set.verhuisdNaar = { Zm9vYmFyZGVlbG51bDAwMQ: g[1], QmFyYmF6ZGVlbG51bDAwMg: DRAAK };

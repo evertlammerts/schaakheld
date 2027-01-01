@@ -13,7 +13,7 @@
 | tekening van Turbo | `draak.mjs`, `tools/make-icons.py toets` | node, uv |
 | kleuren | `kleuren.mjs` | node |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
-| nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh`, `nginx/certificaat.sh` | nginx en openssl, sh |
+| nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh`, `nginx/certificaat.sh`, `nginx/uitrol.sh` | nginx en openssl, sh |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
 | koppelen | `koppel-cpace.mjs` | node, met de echte Web Crypto |
 | ios | `ios/Tests/`, via `ios/test.sh` | Xcode, iOS-simulator |
@@ -75,7 +75,8 @@ geladen is.
   die er niet meer is, het wissen van de oude kopie (ook van een kopie die na
   Terug weer speelt, met `schaakheld-verdwenen`), een bevroren kopie met
   vrienden en een kamer, de rij van een paar voor de import, een app met een
-  eigen profiel, en het grootste apparaat, waarvan de suite de doos meet en
+  eigen profiel (en hoe die twee toch bij elkaar komen), twee apparaten die op
+  hetzelfde moment aankomen, en het grootste apparaat, waarvan de suite de doos meet en
   afdrukt. Ook de keten over alle drie de adressen, een code en een lege kopie
   van de vorige versie, een link die op een ouder adres opengaat, en een kamer,
   een koppeling en een doos tussen twee apparaten die de server onder een andere
@@ -374,6 +375,13 @@ blijft ongemoeid, lege regels en commentaar blijven staan, en een falende
 er een certificaat komt, dat een naam zonder adres of zonder certificaat de
 uitrol laat falen, en dat het certificaat van de namen die werken dan blijft. Ook
 dat draait overal, met openssl.
+
+`nginx/uitrol.sh` draait de echte laatste stappen van
+`tools/hetzner/op-de-machine.sh` op een tijdelijke map: de pagina van de app komt
+pas op schijf als elke naam een certificaat heeft, en anders blijft de vorige
+staan. Daarna draait het `uitrol.sh` helemaal, met nagemaakte `ssh`, `curl`, `go`
+en `git`: wat het per naam controleert en zegt. Het raakt geen machine en draait
+overal.
 
 `./test.sh` draait `nginx/run.sh` alleen met `nginx` en `openssl` op het
 pad, anders geeft het een WAARSCHUWING. nginx staat niet op de laptop; op de

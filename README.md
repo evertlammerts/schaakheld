@@ -175,7 +175,10 @@ waar andere pagina's de opslag kunnen lezen. Op allebei blijft de app werken, me
 op Thuis de kaart "SchaakHeld heet nu Schaakdraak". Die maakt een verhuiscode: de
 app op schaakdraak.app neemt daarmee alles van dit apparaat over, ook het account,
 door plakken op hetzelfde apparaat of scannen op een ander, en daarna wist de oude
-kopie zich en wijst ze naar het adres waar alles aankwam. Een link die de app op
+kopie zich. Ze noemt dan de plek waar alles aankwam: een van de twee adressen of
+de iOS-app. Weet ze die plek niet, omdat een oudere versie de doos nam of het
+profiel daarna opnieuw schreef, dan noemt ze beide adressen, `schaakheld.app`
+eerst, en zegt ze niet dat alles op een ervan is. Een link die de app op
 een van die twee adressen of in de iOS-app deelt, wijst naar schaakdraak.app; op
 elk ander webadres, zoals een ontwikkelserver van `tools/dev.sh`, naar dat adres zelf.
 

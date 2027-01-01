@@ -122,6 +122,18 @@ draai || faal "even elders: de uitrol faalt: $(cat "$T/uit")"
 zelfde_cert || faal "even elders: het certificaat veranderde"
 [ "$(hier)" = "schaak.test schaakheld.test " ] || faal "even elders: namen-hier is '$(hier)'"
 
+# een verlopen certificaat: geen naam geldt als goed, ook al staat hij erin
+# shellcheck disable=SC2086
+begin $OUD
+openssl() {
+  case "$*" in *-checkend*) return 1 ;; esac
+  command openssl "$@"
+}
+draai && faal "verlopen: de uitrol slaagt"
+grep -q verlopen "$T/uit" || faal "verlopen: de uitrol zegt het niet: $(cat "$T/uit")"
+[ -z "$(hier)" ] || faal "verlopen: namen-hier is '$(hier)'"
+unset -f openssl
+
 # geen namen: het zelfondertekende certificaat
 begin x
 : > "$T/namen"

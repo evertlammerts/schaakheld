@@ -214,14 +214,6 @@ zet "$B/node-exporter" /etc/default/prometheus-node-exporter 0644
 zet "$B/crowdsec-acquis.yaml" /etc/crowdsec/acquis.yaml 0644
 install -d /etc/letsencrypt/renewal-hooks/deploy
 zet "$B/certbot-hook.sh" /etc/letsencrypt/renewal-hooks/deploy/schaak-nginx 0755
-install -d -m 0755 /var/www/schaakheld-app
-# nginx serveert de app van schijf en install haalt het doel eerst weg. De
-# service worker komt als laatste: zijn installatie haalt de pagina op, en die
-# moet dan al de nieuwe zijn.
-for f in icon-180.png icon-192.png icon-512.png icon-512-mask.png manifest.webmanifest privacy.html index.html sw.js; do
-  zet "$HIER/web/$f" "/var/www/schaakheld-app/$f.nieuw" 0644
-  mv -f "/var/www/schaakheld-app/$f.nieuw" "/var/www/schaakheld-app/$f"
-done
 # De privacypagina belooft dat nginx een verzoek hooguit vijftien dagen bewaart;
 # daarom roteert ook een leeg log, anders veroudert het bestand ervoor niet.
 if ! cmp -s "$B/logrotate-nginx" /etc/logrotate.d/nginx; then
@@ -401,15 +393,27 @@ for dienst in schaakheld.socket schaakheld-metrics.socket schaakheld nginx logro
   done
 done
 if [ -n "$FOUTEN" ]; then
-  printf 'de uitrol is mislukt:%b\n' "$FOUTEN" >&2
+  printf 'de uitrol is mislukt:%b\n  de pagina van de app is niet vervangen\n' "$FOUTEN" >&2
   exit 1
 fi
 
-# De code 75 zegt uitrol.sh dat alles op de machine staat en dat alleen een
-# naam nog niet werkt: dan controleert hij de andere namen nog.
+# De code 75 zegt uitrol.sh dat alles behalve de pagina op de machine staat en
+# dat een naam nog niet werkt: dan controleert hij de andere namen nog.
 if ! certificaat_voor_namen /etc/schaakheld /etc/letsencrypt/live/schaak/fullchain.pem; then
-  echo "uitgerold, maar niet elke naam heeft een certificaat; zie hierboven" >&2
+  echo "uitgerold, behalve de pagina van de app: die is niet vervangen, want niet elke naam heeft een certificaat; zie hierboven" >&2
   exit 75
 fi
+
+# De pagina komt als allerlaatste: ze praat met de naam van de server waar ze
+# mee gebouwd is, en de vorige pagina werkt ook met de nieuwe server.
+WEB=/var/www/schaakheld-app
+# De service worker staat achteraan: zijn installatie haalt de pagina op, en die
+# moet dan al de nieuwe zijn.
+WEB_BESTANDEN="icon-180.png icon-192.png icon-512.png icon-512-mask.png manifest.webmanifest privacy.html index.html sw.js"
+install -d -m 0755 "$WEB"
+# nginx serveert van schijf en install haalt het doel eerst weg, dus eerst alles
+# ernaast: een installatie die mislukt, vervangt zo niets.
+for f in $WEB_BESTANDEN; do zet "$HIER/web/$f" "$WEB/$f.nieuw" 0644; done
+for f in $WEB_BESTANDEN; do mv -f "$WEB/$f.nieuw" "$WEB/$f"; done
 
 echo "uitgerold"

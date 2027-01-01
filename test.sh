@@ -150,6 +150,10 @@ sh test/nginx/samenvoegen.sh || { echo "FAIL samenvoegen"; exit 1; }
 # werken niet, en de uitrol noemt hem.
 sh test/nginx/certificaat.sh || { echo "FAIL certificaat"; exit 1; }
 
+# De uitrol zelf: de pagina gaat pas live als elke naam een certificaat heeft, en
+# uitrol.sh zegt alleen wat hij controleerde.
+sh test/nginx/uitrol.sh || { echo "FAIL uitrol"; exit 1; }
+
 # De nginx-config van de kit in een wegwerp-nginx: draait alleen met nginx
 # en openssl op het pad (op de laptop ontbreekt nginx).
 if command -v nginx >/dev/null 2>&1 && command -v openssl >/dev/null 2>&1; then

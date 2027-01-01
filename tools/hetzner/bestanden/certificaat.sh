@@ -22,7 +22,8 @@ cert_heeft() {
 # Houdt CERT gelijk met de namen in MAP/namen en schrijft in MAP/namen-hier de
 # namen die naar de machine wijzen en in CERT staan: die moeten van buiten
 # antwoorden. Faalt, na al het werk, als een naam geen adres heeft of niet in
-# het certificaat staat; wat al in het certificaat stond, blijft werken.
+# het certificaat staat, of als het verlopen is; op-de-machine.sh vervangt de
+# pagina dan niet, zodat wat al in het certificaat stond, blijft werken.
 certificaat_voor_namen() {
   cn_map=$1 cn_cert=$2 cn_alle=1 cn_goed="" cn_mis=0
   : > "$cn_map/namen-hier"
@@ -67,6 +68,11 @@ certificaat_voor_namen() {
         echo "certbot kreeg geen certificaat; het vorige blijft" >&2
       fi
     fi
+  fi
+
+  if [ -f "$cn_cert" ] && ! openssl x509 -in "$cn_cert" -noout -checkend 0 >/dev/null; then
+    echo "het certificaat is verlopen: geen naam werkt; kijk naar certbot.timer" >&2
+    return 1
   fi
 
   while read -r cn_naam; do

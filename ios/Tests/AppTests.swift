@@ -123,6 +123,9 @@ final class AppTests: PaginaTest {
         await wacht(tot: "document.getElementById('wNew') && document.getElementById('wNew').offsetHeight > 0")
         let adres = try await pagina("return location.href;") as? String
         XCTAssertEqual(adres, "schaakheld://app/")
+        // dit schrijft de app in het profiel als een verhuisdoos hier aankomt, en de oude kopie herkent het
+        let oorsprong = try await pagina("return [location.origin + '/', IOS_ADRES];") as? [String]
+        XCTAssertEqual(oorsprong, ["schaakheld://app/", "schaakheld://app/"])
         let fouten = try await pagina("return fouten;") as? [String]
         XCTAssertEqual(fouten, [])
         let werkers = try await pagina(

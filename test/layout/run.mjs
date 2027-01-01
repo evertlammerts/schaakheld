@@ -1794,7 +1794,7 @@ const VERHUIS_HULP = `
   const CODE = '00112233445566778899aabbccddeeff';
 `;
 for (const [W, H] of KLEIN) {
-  const n = '[8.13] ' + W + 'x' + H + ': verhuizen: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag, het venster in Safari, de naam na Alles wissen en de wegwijzer passen, en elke knop is te tikken';
+  const n = '[8.13] ' + W + 'x' + H + ': verhuizen: de kaart op Thuis, de stappen, de code met de QR, het plakscherm, de vraag, het venster in Safari, de naam na Alles wissen, de uitleg bij een eigen profiel en elke wegwijzer passen, en elke knop is te tikken';
   GEVALLEN.push({ regels: [n], code: `
       const n = ${JSON.stringify(n)};
       ${VERHUIS_HULP}
@@ -1847,11 +1847,20 @@ for (const [W, H] of KLEIN) {
       await page.waitForTimeout(400);
       await meet(n, 'de naam na Alles wissen', ['nameInp'], ['nameInp', 'nameGo', 'nameKoppel']);
       await foto('verhuis-naam-${W}x${H}');
-      await page.evaluate(() => { closeModal(); wegwijzer(); });
+      /* de langste uitleg voor wie al een profiel heeft: in een Safari-tab */
+      await page.evaluate(() => { closeModal(); inSafariTab = () => true; legUitLinkVanBuiten(eigenProfielZin()); });
       await page.waitForTimeout(300);
-      await meet(n, 'de wegwijzer', ['wegNaar'], ['wegNaar']);
-      check(n, 'de wegwijzer: de kop past in de breedte', await page.evaluate(() => { const h = document.querySelector('#modalBox h2'); return !!h && h.scrollWidth <= h.clientWidth + 1; }));
-      await foto('verhuis-wegwijzer-${W}x${H}');` });
+      await meet(n, 'al een profiel', [], ['linkBegrepen']);
+      check(n, 'al een profiel: de zin is met scrollen helemaal te lezen', await zinTeLezen());
+      await foto('verhuis-profiel-${W}x${H}');
+      for (const [wat, naar, knoppen] of [['een adres', 'https://schaakdraak.app/', ['wegNaar']], ['de iOS-app', 'schaakheld://app/', []], ['twee adressen', null, ['wegNaar', 'wegNaar2']]]) {
+        await page.evaluate(naar => { closeModal(); localStorage.setItem('schaakheld-verhuisd', JSON.stringify({ v: 1, naar })); wegwijzer(); localStorage.removeItem('schaakheld-verhuisd'); }, naar);
+        await page.waitForTimeout(300);
+        await meet(n, 'de wegwijzer, ' + wat, knoppen, knoppen);
+        check(n, 'de wegwijzer, ' + wat + ': de kop past in de breedte', await page.evaluate(() => { const h = document.querySelector('#modalBox h2'); return !!h && h.scrollWidth <= h.clientWidth + 1; }));
+        check(n, 'de wegwijzer, ' + wat + ': de zin is met scrollen helemaal te lezen', await zinTeLezen());
+        await foto('verhuis-wegwijzer-' + (knoppen.length || 'ios') + '-${W}x${H}');
+      }` });
 }
 
 /* naast "Speel maar" is de strook smaller; de zin bij een tik op een eigen stuk past daar ook, op de lage telefoons */
@@ -3227,7 +3236,7 @@ GEVALLEN.push({ regels: ['[V10] dev.sh: het beleid van de pagina noemt het eigen
     for (const d of nu.beleid.split(';').map(x => x.trim()).filter(Boolean)) { const [k, ...w] = d.split(/\\s+/); dir[k] = new Set(w); }
     const heeft = (k, ...w) => !!dir[k] && w.every(x => dir[k].has(x));
     check(n, 'connect-src noemt de lokale server, ook als websocket, en de gepubliceerde server blijft staan', heeft('connect-src', "'self'", lokaal,
-      'ws://127.0.0.1:' + (${POORT} + 1000), 'https://api.schaakdraak.app', 'wss://api.schaakdraak.app', 'https://schaak.bottledbits.com', 'wss://schaak.bottledbits.com') && dir['connect-src'].size === 7);
+      'ws://127.0.0.1:' + (${POORT} + 1000), 'https://api.schaakdraak.app', 'wss://api.schaakdraak.app') && dir['connect-src'].size === 5);
     check(n, 'script-src heeft twee hashes: het ingespoten script en de app', !!dir['script-src'] && dir['script-src'].size === 2 &&
       [...dir['script-src']].every(x => /^'sha256-[^']+'$/.test(x)));
     check(n, 'de andere elf directieven staan er nog', Object.keys(dir).length === 12);
