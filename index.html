@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-p/amc32GkGZ8XfIVk8/UD29rVyAqy9KeUcODSYth8kY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.schaakdraak.app wss://api.schaakdraak.app; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Ff1yBWfj6WhtzzZ1nfXOI+FOHqdT2Fij3iVxUkWf8dY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.schaakdraak.app wss://api.schaakdraak.app; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -3753,7 +3753,7 @@ const WEGWIJZER = (() => { try { return localStorage.getItem('schaakheld-verhuis
 /* na het wissen of het uitpakken van een verhuizing is de opslag niet meer van deze run: wat nog schrijft voordat de pagina
    opnieuw laadt, schreef over de doos heen */
 let opslagWeg = WEGWIJZER;
-const DEV = (() => {
+let DEV = (() => {
   try {
     let d = localStorage.getItem('schaakheld-dev');
     if (!d) { d = newDevId(); if (!opslagWeg) localStorage.setItem('schaakheld-dev', d); }
@@ -4447,6 +4447,9 @@ async function vraagProfiel(acc, ronde) {
   if (over.status === 204) acc.toegang = true;
   return oud;
 }
+/* wat het profiel met andere apparaten deelt, en zoals deze run dat het laatst van de server las */
+let opServer = null;
+const gedeeld = doc => vasteVorm(Object.assign({}, doc, { loc: null }));
 async function haalProfiel(ronde) {
   const acc = ACC, al = acc.toegang;
   const r = await vraagProfiel(acc, ronde);
@@ -4457,8 +4460,10 @@ async function haalProfiel(ronde) {
   if (acc !== ACC) return false;
   /* alleen opnieuw tekenen als er iets nieuws was: een scherm dat steeds opnieuw opgebouwd wordt, laat een tik vallen */
   const voor = JSON.stringify(DOC);
-  if (AANKOMST && (normDoc(remote).set.verhuisd || {})[AANKOMST.id]) aankomstStap('bekend');
+  const daar = normDoc(remote);
+  if (AANKOMST && (daar.set.verhuisd || {})[AANKOMST.id]) aankomstStap('bekend');
   applyRemoteDoc(remote);
+  opServer = gedeeld(daar);
   if (JSON.stringify(DOC) !== voor) refreshAfterSync();
   return true;
 }
@@ -4494,7 +4499,7 @@ async function syncPoging() {
   } catch (e) {}
   syncBusy = false;
   klaar();
-  return { ok, geweigerd };
+  return { ok: ok && !opslagWeg, geweigerd };
 }
 /* Haalt het profiel van de server weg, met de toegangssleutel en nooit met het geheim van het account. Een sync die loopt
    gaat eerst af, en geen nieuwe begint zolang dit loopt, anders zet hij het profiel terug. Geeft true bij 204, en bij 404
@@ -5008,9 +5013,11 @@ async function fetchRemoteProfile(acc) {
 }
 /* De apparaten die in het profiel geschreven hebben, behalve dit. Een net gekoppeld apparaat schrijft een 0 onder
    zijn eigen naam in de XP-teller (geen nieuwe sleutel, de som blijft gelijk), zodat het andere apparaat het ziet. */
+/* een kopie waarvan de doos verdween, heet naam.doos en is geen ander apparaat */
+const eersteNaam = d => d.split('.')[0];
 function andereApparaten() {
   const uit = new Set();
-  for (const pad in DOC.cnt) for (const d in DOC.cnt[pad]) if (d !== DEV) uit.add(d);
+  for (const pad in DOC.cnt) for (const d in DOC.cnt[pad]) if (eersteNaam(d) !== eersteNaam(DEV)) uit.add(d);
   return uit;
 }
 function meldApparaat() {
@@ -5024,8 +5031,7 @@ function meldApparaat() {
 /* een account bestaat al zodra de koppelcode open stond; een ander apparaat pas als
    dit apparaat een profiel overnam, of een sync iets binnenbracht dat een ander schreef */
 function anderApparaat() {
-  return !!ACC && (ACC.overgenomen === true ||
-    Object.keys(DOC.cnt).some(pad => Object.keys(DOC.cnt[pad]).some(d => d !== DEV)));
+  return !!ACC && (ACC.overgenomen === true || andereApparaten().size > 0);
 }
 function finishLink(acc, remote) {
   ACC = { id: acc.id, secret: acc.secret, overgenomen: true, toegang: acc.toegang === true };
@@ -5190,6 +5196,17 @@ function verdwenen() {
 function onthoudVerdwenen(id) {
   const ids = verdwenen().filter(x => x !== id).concat([id]).slice(-MAX_VERHUISD);
   opslag(VERDWENEN_KEY, JSON.stringify({ v: 1, ids }));
+  andereNaam(id);
+}
+/* Wie de verdwenen doos heeft, telt verder onder deze naam en met deze merken: met dezelfde naam zou samenvoegen alleen het
+   grootste van de twee getallen houden, en met hetzelfde merk zou een einde bij allebei tellen. */
+function andereNaam(id) {
+  const naam = eersteNaam(DEV) + '.' + id, o = paren();
+  if (naam === DEV || opslagWeg) return;
+  DEV = naam;
+  opslag('schaakheld-dev', DEV);
+  for (const fid in o) delete o[fid].merk;
+  if (Object.keys(o).length) opslag(PAAR_KEY, JSON.stringify(o));
 }
 /* een kopie met een code, en een pagina die haar opslag opgaf, sturen niets naar vrienden */
 function bevroren() { return !!VERHUIS || opslagWeg; }
@@ -5345,6 +5362,7 @@ function bevries(v) {
 function ontdooi() {
   VERHUIS = null;
   clearTimeout(verhuisKlok);
+  if (wachtMetWissen) verhuisKijkSoon();
   opslag(VERHUIS_KEY, null);
   friendPollSoon(500);
   samenWeerOp();
@@ -5395,32 +5413,45 @@ async function verhuisTerug() {
     $('verhuisZin').textContent = 'Geen verbinding. Probeer het zo nog eens! 🛜';
     return;
   }
-  if (c === 'weg') onthoudVerdwenen((await doosVan(v.code)).id);
+  if (c === 'weg') {
+    onthoudVerdwenen((await doosVan(v.code)).id);
+    /* binnen een dag verloopt een doos niet: dan heeft een app hem, met het potje in de kamer erin */
+    if (Date.now() - v.sinds < DOOS_MS) opslag(SAMEN_KEY, null);
+  }
   ontdooi();
   closeModal();
   if (c === 'weg') showModal('<div class="m-emoji">📦</div><h2>Je code werkt niet meer</h2><p>Alles staat nog hier, dus je kunt hier verder spelen. ' +
     'Ben je al verhuisd? Dan gaat deze oude app vanzelf weg.</p>' +
     '<div class="m-btns"><button class="btn sun" id="verhuisOk">Oké</button></div>', () => $('verhuisOk').addEventListener('click', closeModal));
 }
-/* zolang de code er is, kijkt de kopie in het profiel of de doos aankwam */
+const DOOS_MS = 24 * 36e5; /* verhuisTTL in verhuis.go */
+/* de doos kwam aan, maar de server heeft nog niet alles wat deze kopie heeft */
+let wachtMetWissen = false;
+/* zolang de code er is, kijkt de kopie in het profiel of de doos aankwam; een kopie die zich wil wissen, synct tot het kan */
 function verhuisKijkSoon() {
   clearTimeout(verhuisKlok);
   verhuisKlok = setTimeout(async () => {
-    if (!VERHUIS || opslagWeg) return;
-    if (!document.hidden) await leesProfiel();
+    if (!(VERHUIS || wachtMetWissen) || opslagWeg) return;
+    if (!document.hidden) await (wachtMetWissen ? syncHelemaal() : leesProfiel());
     verhuisKijkSoon();
   }, 15000);
 }
 /* de nieuwste van deze dozen die het profiel als aangekomen noemt, of undefined */
 function aangekomenDoos(ids) { const v = DOC.set.verhuisd || {}; return ids.filter(id => v[id]).pop(); }
 /* de oude kopie wist zich zodra het profiel een van haar dozen als aangekomen noemt: die van haar code, of een die
-   verdween; true als ze nu weg is */
+   verdween; true als ze nu weg is. Ze wacht tot ze alles van de server terugleest, want een ander apparaat kan over haar
+   schrijfactie heen schrijven; wat bij een vriend nog wacht, zit wel in de doos van haar eigen code, niet in een die verdween. */
 async function verhuisKijk() {
   const v = VERHUIS, ids = verdwenen();
   if (opslagWeg || !DOC.set.verhuisd) return opslagWeg;
-  if (v) ids.push((await doosVan(v.code)).id);
+  const eigen = v ? (await doosVan(v.code)).id : null;
+  if (eigen) ids.push(eigen);
   const id = aangekomenDoos(ids);
   if (opslagWeg || VERHUIS !== v || !id) return opslagWeg;
+  saveP();
+  const o = paren();
+  wachtMetWissen = gedeeld(DOC) !== opServer || (id !== eigen && Object.keys(o).some(f => Array.isArray(o[f].rij) && o[f].rij.length > 0));
+  if (wachtMetWissen) { verhuisKijkSoon(); return false; }
   wisJezelf(id);
   location.reload();
   return true;
@@ -14776,9 +14807,9 @@ function gaVerderAlsBegin() {
   else { checkNewWeek(); thuisVieren(); }
 }
 if (WEGWIJZER) wegwijzer();
-/* een kopie waarvan het bewaarde profiel een van haar dozen al noemt, wist zich voor ze iets begint, ook zonder netwerk */
-else if (aangekomenDoos(verdwenen())) { wisJezelf(aangekomenDoos(verdwenen())); wegwijzer(); }
 else {
+  /* een kopie waarvan de doos onder een vorige versie verdween, heeft nog de naam die ook in die doos zit */
+  if (verdwenen().length) andereNaam(verdwenen().pop());
   /* een profiel dat zijn level nooit bewaarde: het level van nu telt als gevierd */
   if (P.lastLevel == null) { P.lastLevel = levelIdx(P.xp); saveP(); }
   applyTheme();

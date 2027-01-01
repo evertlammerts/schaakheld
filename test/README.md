@@ -76,7 +76,9 @@ geladen is.
   Terug weer speelt, met `schaakheld-verdwenen`), een bevroren kopie met
   vrienden en een kamer, de rij van een paar voor de import, een app met een
   eigen profiel (en hoe die twee toch bij elkaar komen), twee apparaten die op
-  hetzelfde moment aankomen, en het grootste apparaat, waarvan de suite de doos meet en
+  hetzelfde moment aankomen, een oude kopie die na Terug verder speelt terwijl
+  een app haar doos heeft (wat allebei verdienen, telt op, en een einde telt één
+  keer), een oude kopie die blijft tot de server alles heeft, en het grootste apparaat, waarvan de suite de doos meet en
   afdrukt. Ook de keten over alle drie de adressen, een code en een lege kopie
   van de vorige versie, een link die op een ouder adres opengaat, en een kamer,
   een koppeling en een doos tussen twee apparaten die de server onder een andere
