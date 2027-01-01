@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RWTp6iEL4BLdS7gCTDM/M+HllMPX9ztSNbUAy+xuvsQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.schaakdraak.app wss://api.schaakdraak.app; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-p/amc32GkGZ8XfIVk8/UD29rVyAqy9KeUcODSYth8kY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.schaakdraak.app wss://api.schaakdraak.app; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -5287,7 +5287,7 @@ function verhuisScherm() {
   showModal('<div class="m-emoji">🏠</div><h2>SchaakHeld heet nu Schaakdraak!</h2>' +
     '<p>Bij de nieuwe naam hoort een nieuw adres: <b>schaakdraak.app</b>. Alles gaat mee: je XP, je potjes en je vrienden.</p>' +
     '<ol class="verhuis-stappen"><li>Open <a href="' + WEBADRES + '" target="_blank" rel="noopener">schaakdraak.app</a>.</li>' +
-    '<li>Zet het op je beginscherm.<br><b>iPad:</b> tik op het deelknopje (een vierkantje met een pijl) en dan op Zet op beginscherm.' +
+    '<li>Zet het op je beginscherm.<br><b>iPad of iPhone:</b> tik op het deelknopje (een vierkantje met een pijl) en dan op Zet op beginscherm.' +
     '<br><b>Android:</b> tik op ⋮ en dan op Toevoegen aan startscherm.</li>' +
     '<li>Kom dan terug in deze app, je oude SchaakHeld.</li></ol>' +
     '<p id="verhuisFout"></p>' +
@@ -5449,11 +5449,11 @@ function wegwijzer() {
   } else if (weg) {
     naar = [weg.naar];
     kop = 'Verhuisd naar ' + kort(weg.naar);
-    zin = 'SchaakHeld heet nu Schaakdraak. ' + mee + 'Open de app vanaf je beginscherm, of hier:';
+    zin = 'SchaakHeld heet nu Schaakdraak. ' + mee + 'Open ' + (weg.naar === WEBADRES ? 'Schaakdraak' : 'de app') + ' vanaf je beginscherm, of hier:';
   } else {
     naar = [VORIG_ADRES, WEBADRES].filter(a => a !== hier);
     kop = 'SchaakHeld heet nu Schaakdraak';
-    zin = 'Je bent verhuisd! Alles staat waar je je verhuiscode gebruikte.<br>Weet je niet meer waar? Kijk ' +
+    zin = 'Je bent verhuisd! Alles staat op de plek waar je de verhuiscode gebruikte.<br>Weet je niet meer waar? Kijk ' +
       (naar.length > 1 ? 'eerst op ' + kort(naar[0]) + '. Staat het daar niet? Kijk dan op ' + kort(naar[1]) : 'op ' + kort(naar[0])) + '.';
   }
   showModal('<div class="m-emoji">🏠</div><h2>' + kop + '</h2><p>' + zin + '</p>' + (naar.length ? '<div class="m-btns">' + naar.map((a, i) =>
@@ -5520,7 +5520,7 @@ function eigenProfielZin() {
 function verhuisFout(fout) {
   showModal('<div class="m-emoji">📦</div>' + (fout === 'net'
     ? '<h2>Geen verbinding</h2><p>De server doet even niet mee. Probeer het zo nog eens! 🛜</p>'
-    : fout === 'rij' ? '<h2>Nog even geduld</h2><p>Je Schaakdraak moet eerst nog iets versturen. Probeer het zo nog eens! 🛜</p>'
+    : fout === 'rij' ? '<h2>Nog even geduld</h2><p>De app moet eerst nog iets versturen. Probeer het zo nog eens! 🛜</p>'
     : '<h2>Dat lukte niet</h2><p>Deze code werkt niet meer. Maak een nieuwe in je oude SchaakHeld.</p>') +
     '<div class="m-btns"><button class="btn sun" id="verhuisOk">Oké</button></div>', () => {
       $('verhuisOk').addEventListener('click', () => { closeModal(); gaVerderAlsBegin(); });
@@ -5537,7 +5537,7 @@ async function verhuisHier(code, geplakt) {
   if (!uit.doos) { verhuisFout(uit.fout); return; }
   const naam = naamInDoos(uit.doos);
   showModal('<div class="m-emoji">📦</div><h2>Verhuizing gevonden!</h2>' +
-    '<p>' + (naam ? 'Dit wordt de Schaakdraak van <b>' + escHtml(naam) + '</b>' : 'Dit wordt de Schaakdraak uit de verhuisdoos') +
+    '<p>' + (naam ? 'Dit wordt de app van <b>' + escHtml(naam) + '</b>' : 'Dit wordt de app uit de verhuisdoos') +
     ', met alles wat in de oude SchaakHeld stond.<br>Doe dit alleen als die oude SchaakHeld van jou is.<br>Ben jij dat?</p>' +
     '<div class="m-btns"><button class="btn sun" id="verhuisJa">Ja, verhuis! 📦</button>' +
     '<button class="btn plain" id="verhuisNee">Nee</button></div>', () => {

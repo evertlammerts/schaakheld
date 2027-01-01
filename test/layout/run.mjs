@@ -1832,7 +1832,7 @@ for (const [W, H] of KLEIN) {
       await page.evaluate(c => { closeModal(); eigenProfielNu = () => false;
         haalDoos = async () => ({ doos: { v: 1, j: { schaakheld1: { lww: { name: { v: 'Maximiliaantje' } } } } } }); verhuisHier(c); }, CODE);
       await page.waitForTimeout(300);
-      check(n, 'testopzet: de vraag noemt de naam', await page.evaluate(() => /Schaakdraak van Maximiliaantje/.test(document.getElementById('modalBox').textContent)));
+      check(n, 'testopzet: de vraag noemt de naam', await page.evaluate(() => /de app van Maximiliaantje/.test(document.getElementById('modalBox').textContent)));
       await meet(n, 'de vraag', ['verhuisJa', 'verhuisNee'], ['verhuisJa', 'verhuisNee']);
       check(n, 'de vraag: de zin is met scrollen helemaal te lezen', await zinTeLezen());
       await foto('verhuis-vraag-${W}x${H}');

@@ -26,9 +26,9 @@ Tussen haakjes de grens die Apple stelt.
 Opgegeven wordt "User ID" (Gebruikers-ID), voor de werking van de app (App
 Functionality), niet gekoppeld aan de identiteit van de gebruiker en niet voor
 tracking: het willekeurige nummer waaronder een gekoppeld profiel versleuteld
-op de server staat. Zo staat het vanaf de versie na 1.0 (2); die zei nog "Data
-Not Collected". De IP-adressen in het log van nginx worden niet opgegeven, zoals
-bij 1.0: ze staan er hooguit vijftien dagen, alleen tegen misbruik, en aan geen
+op de server staat. Zo staat het vanaf 1.0 (3); 1.0 (2), die nooit in de winkel
+kwam, zei nog "Data Not Collected". De IP-adressen in het log van nginx worden
+niet opgegeven: ze staan er hooguit vijftien dagen, alleen tegen misbruik, en aan geen
 profiel gekoppeld.
 
 Verder vraagt de app niets over het kind behalve een naam, en die blijft op het

@@ -21,7 +21,11 @@ function wegVan(app) {
   return { naar: app.el('modalBox').querySelectorAll('a').map(function (e) { return e._attrs.href; }),
     alles: app.ziet('Alles is meeverhuisd'), ios: app.ziet('Verhuisd naar de app Schaakdraak') && app.ziet('Open de app Schaakdraak op je iPhone of iPad.') };
 }
-function zelfdeWijzer(app, naar, alles, ios) { return JSON.stringify(wegVan(app)) === JSON.stringify({ naar: naar, alles: alles, ios: !!ios }); }
+/* de naam in de zin is die onder het icoon: Schaakdraak op het eigen adres, en op het vorige geen naam */
+function zelfdeWijzer(app, naar, alles, ios) {
+  const naam = !alles || ios || app.ziet(naar[0].indexOf(VH_NIEUW) === 0 ? 'Open Schaakdraak vanaf je beginscherm' : 'Open de app vanaf je beginscherm');
+  return naam && JSON.stringify(wegVan(app)) === JSON.stringify({ naar: naar, alles: alles, ios: !!ios });
+}
 /* alles wat de app op dit apparaat bewaart */
 function eigenSleutels(app) {
   const uit = {};
@@ -660,7 +664,7 @@ async function orakelVerhuisTwee() {
     const nieuw = opNieuw(null);
     nieuw.ev('handleMoveQR(' + J(code) + ')');
     await wacht();
-    check('een doos zoals de app hem inpakt: de vraag noemt de naam erin', nieuw.ziet('Ben jij dat?') && /Schaakdraak van Vreemde/.test(nieuw.scherm()));
+    check('een doos zoals de app hem inpakt: de vraag noemt de naam erin', nieuw.ziet('Ben jij dat?') && /de app van Vreemde/.test(nieuw.scherm()));
   });
 
   await regel('[8.5] Terug en de import willen allebei de doos: wint de import, dan wist de oude kopie zich', async function (check) {
@@ -708,7 +712,7 @@ async function orakelVerhuisTwee() {
     const nieuw = opNieuw(null), leeg = J(eigenSleutels(nieuw));
     const log = luister(nieuw);
     await scanIn(nieuw, qr, { vraag: false });
-    check('de vraag noemt Mees zonder cijfers: ' + nieuw.scherm(), nieuw.ziet('Verhuizing gevonden!') && /Schaakdraak van Mees\s*, met alles/.test(nieuw.scherm()) &&
+    check('de vraag noemt Mees zonder cijfers: ' + nieuw.scherm(), nieuw.ziet('Verhuizing gevonden!') && /de app van Mees\s*, met alles/.test(nieuw.scherm()) &&
       !/2015/.test(nieuw.scherm()) && /Ben jij dat\?/.test(nieuw.scherm()));
     check('met Ja en Nee', J(vensterKnoppen(nieuw)) === J(['Ja, verhuis! 📦', 'Nee']));
     check('tot nu toe alleen gelezen: ' + log.join(', '), log.every(function (v) { return v.indexOf('DELETE') < 0; }) && log.some(function (v) { return v.indexOf('GET /v1/verhuis/') === 0; }));
@@ -914,7 +918,7 @@ async function orakelVerhuisTwee() {
     await wacht();
     const voor = eigenSleutels(lotte);
     await zegJa(lotte);
-    check('de zin dat er eerst nog iets weg moet', lotte.ziet('Je Schaakdraak moet eerst nog iets versturen. Probeer het zo nog eens! 🛜'));
+    check('de zin dat er eerst nog iets weg moet', lotte.ziet('De app moet eerst nog iets versturen. Probeer het zo nog eens! 🛜'));
     check('er verandert niets: de doos staat er nog, de oude kopie laat haar code zien, en Lotte heeft dezelfde opslag met de rij',
       !!(await doosOpServer(oud, code)) && oud.ziet('Je verhuiscode') && !lotte.get('ACC') && rij() > 0 && J(eigenSleutels(lotte)) === J(voor));
     tikTekst(lotte, 'Oké');
@@ -930,7 +934,7 @@ async function orakelVerhuisTwee() {
     lotte.ev('paarBus = (function (echt) { return async function () { paarBus = echt; throw new Error("crypto"); }; })(paarBus)');
     const voorFout = eigenSleutels(lotte);
     await zegJa(lotte);
-    check('een fout bij het versturen: dezelfde zin, en er verandert niets', lotte.ziet('Je Schaakdraak moet eerst nog iets versturen. Probeer het zo nog eens! 🛜') &&
+    check('een fout bij het versturen: dezelfde zin, en er verandert niets', lotte.ziet('De app moet eerst nog iets versturen. Probeer het zo nog eens! 🛜') &&
       !!(await doosOpServer(oud, code)) && !lotte.get('ACC') && rij() > 0 && J(eigenSleutels(lotte)) === J(voorFout) && lotte.get('paarBus') === echteBus);
     tikTekst(lotte, 'Oké');
     let bijStart = null;
