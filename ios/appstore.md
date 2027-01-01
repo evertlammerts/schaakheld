@@ -1,11 +1,11 @@
-# SchaakHeld in de App Store
+# Schaakdraak in de App Store
 
 Wat in App Store Connect staat, zodat een volgende versie het hier terugvindt.
 Tussen haakjes de grens die Apple stelt.
 
 ## Gegevens van de app
 
-- Naam (30): SchaakHeld
+- Naam (30): Schaakdraak
 - Ondertitel (30): Schaken leren met Turbo
 - Hoofdcategorie: Onderwijs. Tweede categorie: Games, Bordspellen.
 - Prijs: gratis. Landen: Nederland en België (de app is alleen Nederlands).
@@ -55,7 +55,7 @@ schaken,schaak,kinderen,leren,schaakles,puzzels,schaakpuzzel,bordspel,denksport,
 
 ## Beschrijving (4000)
 
-SchaakHeld leert kinderen schaken, met Turbo de schildpad als maatje. Langzaam
+Schaakdraak leert kinderen schaken, met Turbo de schildpad als maatje. Langzaam
 denken is snel winnen: er loopt geen klok, en een fout kost nooit XP.
 
 TEGEN TURBO
@@ -95,7 +95,7 @@ Connect weigert een afbeelding met doorzichtige pixels.
 
 ## Voor de beoordelaar (Engels)
 
-SchaakHeld is a chess trainer for Dutch-speaking children. The whole game
+Schaakdraak is a chess trainer for Dutch-speaking children. The whole game
 ships inside the app and works offline: playing against the computer opponent
 Turbo, the exercises, lessons and progress need no network and no account.
 The app adds native parts to the game: a camera scanner for the QR codes that

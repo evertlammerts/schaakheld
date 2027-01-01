@@ -915,7 +915,7 @@ async function linkShareFlow(opnieuw) {
         '<p id="linkUitleg">Tik op het nieuwe apparaat op Ik heb al een profiel. Typ daar deze vier woorden, of scan de code met de 📷-knop daar.</p>' +
         '<div class="w-chips vier code-woorden" id="linkWoorden">' + w.map((x, i) => '<span class="w-chip"><b>' + (i + 1) + '</b> ' + x + '</span>').join('') + '</div>' +
         '<p id="linkTijd"></p>' +
-        '<p id="linkOpen"><small>Laat dit scherm open tot het andere apparaat klaar is. Dat heeft de nieuwste SchaakHeld nodig.</small></p>' +
+        '<p id="linkOpen"><small>Laat dit scherm open tot het andere apparaat klaar is. Dat heeft de nieuwste versie van de app nodig.</small></p>' +
         '<div id="linkQR">' + QR.qrSvg(kz.qr) + '</div>'
       : '<p>De server doet even niet mee. Probeer het zo nog eens! 🛜</p>') +
     '<div class="m-btns"><button class="btn sun" id="linkNieuw">Nieuwe code</button>' +
@@ -1868,7 +1868,7 @@ function aankomstSync(na) {
 }
 
 const KOPPEL_FOUT = {
-  onbekend: 'Deze woorden werken niet. Vraag op het andere apparaat een nieuwe code. Lukt dat niet? Zet daar de nieuwste SchaakHeld op.',
+  onbekend: 'Deze woorden werken niet. Vraag op het andere apparaat een nieuwe code. Lukt dat niet? Zet daar de nieuwste versie van de app op.',
   al: 'Deze woorden zijn al gebruikt. Tik op het andere apparaat op Nieuwe code.',
   mislukt: 'Dat lukte niet. Tik op het andere apparaat op Nieuwe code.',
   net: 'De server doet even niet mee. Probeer het zo nog eens! 🛜'
@@ -2544,11 +2544,11 @@ function mpStop(stil) {
    volgende bericht stoppen de kamer aan beide kanten. Een verblijf heeft één uitwisseling: de sleutel blijft bij het
    potje, ook over een herlading. */
 const RUIL_MS = 30000;
-const OUDE_APP = ['📲', 'Even bijwerken', 'Je maatje heeft een oudere SchaakHeld. Zet de app bij je maatje op de nieuwste versie, dan kunnen jullie samen spelen.'];
+const OUDE_APP = ['📲', 'Even bijwerken', 'Je maatje heeft een oudere versie van de app. Zet de app bij je maatje op de nieuwste versie, dan kunnen jullie samen spelen.'];
 const RUIL_KAPOT = ['🔒', 'Verbinden lukte niet', 'Jullie apparaten konden niet veilig verbinden. Probeer het gerust nog een keer!'];
 const RUIL_WOORDEN = 'Jullie apparaten konden niet veilig verbinden. Probeer het nog een keer, met nieuwe woorden!';
 /* dit apparaat weet niet of het andere ook bijgewerkt is, dus de zin zegt niet dat het oud is */
-const BIJGEWERKT = ['✨', 'SchaakHeld is nieuw', 'Jullie potje samen kan niet verder, want SchaakHeld is bijgewerkt. Begin samen een nieuw potje!'];
+const BIJGEWERKT = ['✨', 'Schaakdraak is nieuw', 'Jullie potje samen kan niet verder, want Schaakdraak is bijgewerkt. Begin samen een nieuw potje!'];
 const RELAY_SOORT = ['welkom', 'peer', 'stoel'], RUIL_SOORT = ['sleutel', 'deel', 'bevestig', 'dicht'];
 function hexBytes(h) {
   const b = new Uint8Array(h.length / 2);
@@ -2751,7 +2751,7 @@ function mpWachtOpMaatje(naam) {
     if (MP !== mp || mp.peerOn) return;
     if (mp.S) mpStop(); else zonderPotjeStoppen();
     naarHuisMelding('🐢', escHtml(naam) + ' is er nu even niet',
-      'Misschien staat SchaakHeld bij ' + escHtml(naam) + ' niet open. Zeg het even, en probeer het dan opnieuw!');
+      'Misschien staat de app bij ' + escHtml(naam) + ' niet open. Zeg het even, en probeer het dan opnieuw!');
   }, MAATJE_WACHT);
 }
 
@@ -2881,7 +2881,7 @@ function mpMsg(m) {
       break;
     case 'vriend?':
       /* de vraag van een app die vrienden worden als toestand nog niet kent: geen antwoord, wel waarom */
-      if (MP.anderKent !== true) say(mpNaam() + ' wil vrienden worden. Dat kan als ' + mpNaam() + ' de nieuwste SchaakHeld heeft.');
+      if (MP.anderKent !== true) say(mpNaam() + ' wil vrienden worden. Dat kan als ' + mpNaam() + ' de nieuwste versie van de app heeft.');
       break;
     case 'remise?':
       if (!opStaat()) mpOnRemiseVraag(m);
@@ -3301,7 +3301,7 @@ function nieuwPotjeTekenen() {
   if (!knop || $('eindkaart').classList.contains('hidden')) return;
   const f = P.friends[knop.dataset.fid], er = !!$('mpRev') && anderBereikbaar(), nogNiet = !er && !!f && !!paarBezet(knop.dataset.fid);
   knop.classList.toggle('hidden', er || nogNiet);
-  $('ekBezet').textContent = nogNiet ? 'Weer uitnodigen kan als ' + f.naam + ' SchaakHeld opent.' : '';
+  $('ekBezet').textContent = nogNiet ? 'Weer uitnodigen kan als ' + f.naam + ' de app opent.' : '';
 }
 function naEindeTekenen() {
   if (!session || !session.online || !session.over || session.oud || !$('eindkaart') || $('eindkaart').classList.contains('hidden')) { vrVenster(); return; }
@@ -3314,7 +3314,7 @@ function naEindeTekenen() {
   nieuwPotjeTekenen();
   if ($('vrOk')) $('vrOk').classList.toggle('hidden', !er);
   if ($('mpVriend')) $('mpVriend').classList.toggle('hidden', !er || oud || geen || k !== 'knop' || !MP || MP.anderKent !== true);
-  if ($('ekWacht')) $('ekWacht').textContent = oud ? 'Vrienden worden kan als ' + naam + ' de nieuwste SchaakHeld heeft.' :
+  if ($('ekWacht')) $('ekWacht').textContent = oud ? 'Vrienden worden kan als ' + naam + ' de nieuwste versie van de app heeft.' :
     geen || !er ? '' :
     k === 'gevraagd' ? 'Gevraagd. Nu wachten op ' + naam + '.' : k === 'wacht' ? 'Jullie willen het allebei! Nu wachten tot ' + naam + ' het ziet. 🤝' : '';
   const vak = $('ekVraag');
@@ -3442,7 +3442,7 @@ function renderFriends() {
     const sub = wacht ? 'Wachten op ' + naam + '…' :
       uitd ? (uitd.mijnUitdaging ? 'Uitgedaagd · nog geen antwoord' : 'Daagt je uit · Jij hebt ' + (uitd.myColor === 'w' ? 'wit' : 'zwart') + '.') :
       g ? (beurt ? (g.S.hist.length ? naam + ' heeft gezet.' : 'Jij bent aan zet.') : stand[id].stil ? escHtml(stilZin(f.naam, stand[id].dagen)) :
-        aanZetSinds(naam, stand[id].dagen)) : bezetZin ? 'Weer uitnodigen kan als ' + naam + ' SchaakHeld opent.' :
+        aanZetSinds(naam, stand[id].dagen)) : bezetZin ? 'Weer uitnodigen kan als ' + naam + ' de app opent.' :
       'vrienden sinds ' + friendSince(f);
     const knop = wacht ? '<button class="btn plain small" data-cancel="' + id + '">Stop</button>' : bezetZin ? '' :
       uitd ? (uitd.mijnUitdaging ? '' : '<button class="btn plain small" data-uitdja="' + uitd.gameId + '">Ja, spelen!</button>') :
@@ -3496,7 +3496,7 @@ async function mpHostQR() {
   mpStart(resp.room, resp.seat, true, { soort: 'link', geheim });
   const url = deelAdres() + '#' + PLAY_PREFIX + resp.room + '.' + resp.guest + '.' + geheim;
   showModal('<div class="m-emoji">🤝</div><h2>Samen spelen</h2>' + samenKapotZin() +
-    '<p>Laat je maatje deze code scannen in SchaakHeld: bij Vrienden, met 📷 Ik&nbsp;scan de code.</p>' +
+    '<p>Laat je maatje deze code scannen in de app: bij Vrienden, met 📷 Ik&nbsp;scan de code.</p>' +
     '<div style="width:190px;max-width:60vw;margin:8px auto">' + QR.qrSvg(url) + '</div>' +
     '<p>Wachten op je maatje… ⏳</p>' +
     '<div class="m-btns"><button class="btn plain" id="mpNee">Stoppen</button></div>', () => {
@@ -4888,7 +4888,7 @@ function inviteVerlopen() {
   zonderPotjeStoppen();
   /* de uitnodiging verliep; een uitdaging voor later kiest het kind zelf */
   meldInPlaats('<div class="m-emoji">🐢</div><h2>' + naam + ' is er nu niet</h2><p>De uitnodiging is verlopen. Daag ' + naam + ' uit voor later: dan ziet ' + naam +
-    ' het bij het openen van SchaakHeld.</p><div class="m-btns"><button class="btn sun" id="invLater2">Daag ' + naam +
+    ' het bij het openen van de app.</p><div class="m-btns"><button class="btn sun" id="invLater2">Daag ' + naam +
     ' uit voor later</button><button class="btn plain" id="meldOk">🏠 Naar huis</button></div>', () => {
       $('invLater2').addEventListener('click', () => maakUitdaging(fid));
       $('meldOk').addEventListener('click', () => { closeModal(); goHome(); });
@@ -4896,7 +4896,7 @@ function inviteVerlopen() {
 }
 /* ---------- uitdagen: een potje voor later ----------
    Een uitdaging is nog geen potje: geen zet, en niets telt. Ze staat in de staat van het paar, en de vriend ziet
-   haar bij het openen van SchaakHeld. De kleuren worden nu geloot; wit zet het eerst. */
+   haar bij het openen van de app. De kleuren worden nu geloot; wit zet het eerst. */
 const MAX_VRIENDENPOTJES = 8;
 /* het lopende potje of de uitdaging met deze vriend; een afgewezen of ingetrokken uitdaging telt niet mee */
 function lopendMet(fid) {
@@ -4921,7 +4921,7 @@ function toonBezet(fid, r) {
   const f = P.friends[fid], naam = escHtml(f.naam);
   closeModal();
   showModal('<div class="m-emoji">🐢</div><p>' + naam + (r.nee ? ' weet nog niet wat je op de uitdaging zei.' : ' weet nog niet hoe jullie potje afliep.') +
-    ' Opent ' + naam + ' SchaakHeld, dan kun je weer uitnodigen.</p><div class="m-btns"><button class="btn sun" id="bezetOk">Oké</button></div>',
+    ' Opent ' + naam + ' de app, dan kun je weer uitnodigen.</p><div class="m-btns"><button class="btn sun" id="bezetOk">Oké</button></div>',
     () => $('bezetOk').addEventListener('click', closeModal));
 }
 function aantalLopend() {
@@ -4940,7 +4940,7 @@ function maakUitdaging(fid) {
   pasToe(fid, { soort: 'uitdaging', id: b64url(randBytes(9)), wit: randBytes(1)[0] < 128 ? rol : andereRol(rol), op: s && s.spel ? s.spel.id : null });
   const naam = escHtml(f.naam);
   showModal('<div class="m-emoji">🐢</div><h2>Uitdaging verstuurd!</h2><p>' + naam + ' is er nu niet. ' + naam +
-    ' ziet je uitdaging bij het openen van SchaakHeld. Je kunt intussen iets anders doen.</p>' +
+    ' ziet je uitdaging bij het openen van de app. Je kunt intussen iets anders doen.</p>' +
     '<div class="m-btns"><button class="btn sun" id="uitdOk">🏠 Naar huis</button></div>', () => {
       $('uitdOk').addEventListener('click', () => { closeModal(); goHome(); });
     });
@@ -5010,7 +5010,7 @@ function uitdagingNee(gameId) {
   if (!r || !r.fid || r.state !== 'uitdaging' || r.mijnUitdaging) return;
   pasToe(r.fid, { soort: 'nee', id: gameId });
   thuisVerversen();
-  showToast('Oké. ' + ((P.friends[r.fid] || {}).naam || veiligeNaam(r.peerName)) + ' ziet het bij het openen van SchaakHeld.');
+  showToast('Oké. ' + ((P.friends[r.fid] || {}).naam || veiligeNaam(r.peerName)) + ' ziet het bij het openen van de app.');
 }
 /* het wachtscherm van een verstuurde uitnodiging; het gaat even opzij als er
    ondertussen zelf een uitnodiging binnenkomt, en komt dan hier weer terug */

@@ -1,4 +1,4 @@
-/* SchaakHeld service worker. Strategie: netwerk eerst (altijd vers als er
+/* Schaakdraak service worker. Strategie: netwerk eerst (altijd vers als er
    internet is), cache als vangnet (vliegtuigstand). VERSION wordt door
    build.sh gevuld met een hash van index.html, dus elke release krijgt
    vanzelf een nieuwe cache; een vergeten versie-bump kan niet. */

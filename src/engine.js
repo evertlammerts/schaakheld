@@ -1,5 +1,5 @@
 'use strict';
-/* SchaakHeld engine - 0x88 board, legal move gen, small alpha-beta AI, drill generators.
+/* Schaakdraak engine - 0x88 board, legal move gen, small alpha-beta AI, drill generators.
    Board: index = rank*16 + file. a1=0, h1=7, a8=112, h8=119. White moves +16. */
 
 const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';

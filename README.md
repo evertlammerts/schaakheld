@@ -1,4 +1,4 @@
-# SchaakHeld
+# Schaakdraak
 
 Een vrolijke schaaktrainer voor kinderen, gebouwd voor Oscar (9). Volledig
 Nederlandstalig, met Turbo de Schildpad als mascotte. Het motto: langzaam
@@ -91,7 +91,7 @@ het terug, ook na het sluiten van de app.
 - **Vrienden.** Na een potje kunnen jullie vrienden worden: allebei
   "Vrienden worden" of "Ja, vrienden!" tikken. Daarna nodig je een vriend
   met één tik uit. Is die er niet, dan daag je de vriend uit voor later:
-  die ziet de uitdaging bij het openen van SchaakHeld en tikt "Ja,
+  die ziet de uitdaging bij het openen van Schaakdraak en tikt "Ja,
   spelen!" of "Nu niet". Een potje met een vriend kan dagen duren: ieder
   zet wanneer het uitkomt, ook als de ander de app dicht heeft, en zonder
   netwerk wacht de zet op het apparaat. Begint een potje terwijl jullie
@@ -169,7 +169,7 @@ versie op en valt offline terug op de cache.
 De site staat op een eigen adres, `https://schaakheld.app/` (de machine van
 `tools/hetzner/`), want op het oude adres, `https://evert.lammerts.online/schaakheld/`
 (GitHub Pages), kunnen andere pagina's de opslag lezen. Daar blijft de app
-werken, met op Thuis de kaart "SchaakHeld verhuist". Die maakt een
+werken, met op Thuis de kaart "Schaakdraak verhuist". Die maakt een
 verhuiscode: de app op schaakheld.app neemt daarmee alles van dit apparaat
 over, ook het account, door plakken op hetzelfde apparaat of scannen op een
 ander, en daarna wist de oude kopie zich. Een link die de app op het oude

@@ -2349,7 +2349,7 @@ async function orakelTwee() {
     ipad.tik('linkGo');
     await wacht();
     check('geen account en geen vraag', ipad.get('ACC === null') && !ipad.ziet('id="linkYes"'));
-    check('de zin zegt dat de woorden niet werken, en vraagt om een nieuwe code: ' + ipad.scherm(), /Deze woorden werken niet\. Vraag op het andere apparaat een nieuwe code\. Lukt dat niet\? Zet daar de nieuwste SchaakHeld op\./.test(ipad.scherm()));
+    check('de zin zegt dat de woorden niet werken, en vraagt om een nieuwe code: ' + ipad.scherm(), /Deze woorden werken niet\. Vraag op het andere apparaat een nieuwe code\. Lukt dat niet\? Zet daar de nieuwste versie van de app op\./.test(ipad.scherm()));
   });
 
   await regel('[3.5] de nieuwe QR-code van buiten op een apparaat met een eigen profiel: de uitleg, geen verzoek, en de code koppelt daarna een nieuw apparaat', async function (check) {
@@ -2389,7 +2389,7 @@ async function orakelTwee() {
       verzoeken.length === 0 && kind.get('JSON.stringify([ACC, DOC])') === voor);
   });
 
-  await regel('[3.5] vier woorden zonder plek op de server, ook die van een oud apparaat: alleen de vraag naar de plek van de eerste twee, en de zin over een nieuwe code en de nieuwste SchaakHeld', async function (check) {
+  await regel('[3.5] vier woorden zonder plek op de server, ook die van een oud apparaat: alleen de vraag naar de plek van de eerste twee, en de zin over een nieuwe code en de nieuwste versie van de app', async function (check) {
     const ipad = maakApparaat(null), code = 'lang-beloven-kaal-neer';
     /* zo zette een oud apparaat zijn code: onder een snelle hash van alle vier de woorden */
     const oudeCode = await ipad.ev('lookupCode("SHLINK1-zoek:", ' + JSON.stringify(code) + ')');
@@ -2405,8 +2405,8 @@ async function orakelTwee() {
         /^\/v1\/link\/redeem /.test(verzoeken[0]) && verzoeken[0].indexOf(plek) >= 0);
       check('de code van het oude apparaat is niet gevraagd', oudeCode in __server.links);
       check('geen account', ipad.get('ACC === null'));
-      check('de zin zegt dat de woorden niet werken, en noemt een nieuwe code en de nieuwste SchaakHeld: ' + ipad.scherm(),
-        /Deze woorden werken niet\. Vraag op het andere apparaat een nieuwe code\. Lukt dat niet\? Zet daar de nieuwste SchaakHeld op\./.test(ipad.scherm()));
+      check('de zin zegt dat de woorden niet werken, en noemt een nieuwe code en de nieuwste versie van de app: ' + ipad.scherm(),
+        /Deze woorden werken niet\. Vraag op het andere apparaat een nieuwe code\. Lukt dat niet\? Zet daar de nieuwste versie van de app op\./.test(ipad.scherm()));
     } finally { delete __server.links[oudeCode]; }
   });
 
@@ -3259,7 +3259,7 @@ async function orakelTwee() {
     check('na een nieuwe groet van Fien zegt de strook het niet nog eens, ook niet even', !weer);
   });
 
-  await regel('[2.5] twee kinderen die al vrienden waren, met een app die deze uitwisseling niet kent: geen knop en geen zin over de nieuwste SchaakHeld', async function (check) {
+  await regel('[2.5] twee kinderen die al vrienden waren, met een app die deze uitwisseling niet kent: geen knop en geen zin over de nieuwste versie van de app', async function (check) {
     const fien = maakApparaat('Fien'), daan = maakApparaat('Daan');
     await wordenVrienden(fien, daan);
     fien.ev('if (MP) mpStop(); goHome()');
@@ -3271,8 +3271,8 @@ async function orakelTwee() {
     await speel(fien, daan, 'e7e5');
     await geefOp(daan);
     await wacht();
-    check('geen Vrienden worden en geen zin over de nieuwste SchaakHeld', !kanTikken(fien, 'Vrienden worden') &&
-      !/nieuwste SchaakHeld/.test(tekstVan(fien, 'eindkaart')));
+    check('geen Vrienden worden en geen zin over de nieuwste versie van de app', !kanTikken(fien, 'Vrienden worden') &&
+      !/nieuwste versie van de app/.test(tekstVan(fien, 'eindkaart')));
   });
 
   await regel('[2.5] een vraag die openstaat als de revanche begint, en de ander herlaadt tijdens de revanche: aan het einde heeft die de vraag weer, en ja maakt één vriendschap', async function (check) {
@@ -3569,7 +3569,7 @@ async function orakelTwee() {
   function alsOudeApp(x) {
     x.ev('var __oud = mpSend; mpSend = function (m) { if (m && m.t === "hallo") { m = Object.assign({}, m); delete m.naEinde; delete m.sessie; delete m.vr; } return __oud(m); }');
   }
-  await regel('[2.5] met een app die deze uitwisseling niet kent: geen Vrienden worden, wel de zin dat het kan als de ander de nieuwste SchaakHeld heeft', async function (check) {
+  await regel('[2.5] met een app die deze uitwisseling niet kent: geen Vrienden worden, wel de zin dat het kan als de ander de nieuwste versie van de app heeft', async function (check) {
     const fien = maakApparaat('Fien'), daan = maakApparaat('Daan');
     alsOudeApp(daan);
     await samenSpelen(fien, daan);
@@ -3578,7 +3578,7 @@ async function orakelTwee() {
     await geefOp(daan);
     await wacht();
     check('geen knop Vrienden worden', !kanTikken(fien, 'Vrienden worden'));
-    check('de stille regel', /Vrienden worden kan als Daan de nieuwste SchaakHeld heeft\./.test(tekstVan(fien, 'eindkaart')));
+    check('de stille regel', /Vrienden worden kan als Daan de nieuwste versie van de app heeft\./.test(tekstVan(fien, 'eindkaart')));
   });
 
   await regel('[2.5] een vraag van een app die deze uitwisseling niet kent, krijgt geen antwoord: de strook zegt waarom, en niemand heeft een vriend', async function (check) {
@@ -3592,7 +3592,7 @@ async function orakelTwee() {
     fien.ev('globalThis.__antwoord = false; var __za = mpSend; mpSend = function (m) { if (m && m.t === "vriend") globalThis.__antwoord = true; return __za(m); }');
     daan.ev('mpSend({ t: "vriend?", pub: "' + 'A'.repeat(87) + '" })');
     await wacht();
-    check('de strook van Fien', /Daan wil vrienden worden\. Dat kan als Daan de nieuwste SchaakHeld heeft\./.test(tekstVan(fien, 'bubble')));
+    check('de strook van Fien', /Daan wil vrienden worden\. Dat kan als Daan de nieuwste versie van de app heeft\./.test(tekstVan(fien, 'bubble')));
     check('geen Ja en geen antwoord', !kanTikken(fien, 'Ja, vrienden') && !globalThis.__antwoord);
     check('niemand heeft een vriend', !geheimen(fien) && !geheimen(daan));
   });
@@ -3987,7 +3987,7 @@ async function orakelTwee() {
     await wordenVrienden(fien, daan);
     await nodigUit(fien);
     check('het venster', /Je uitnodiging staat klaar voor Daan\. Het kan een paar tellen duren\. Zeg het gerust even!/.test(fien.scherm()) && !/zodra de app open gaat/.test(fien.scherm()));
-    check('de rij', /Wachten op Daan…/.test(tekstVan(fien, 'friendList')) && !/SchaakHeld opent/.test(tekstVan(fien, 'friendList')));
+    check('de rij', /Wachten op Daan…/.test(tekstVan(fien, 'friendList')) && !/de app opent/.test(tekstVan(fien, 'friendList')));
   });
 
   await regel('[4.4] is de kamer weg, dan zien beiden hetzelfde einde en telt het voor niemand', async function (check) {

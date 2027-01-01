@@ -1585,11 +1585,11 @@ async function orakelTwee6() {
     await wacht();
     const uitnodigingen = JSON.stringify(__server.buses);
     mees.tik('tabVrienden');
-    check('de rij zegt het, en biedt geen Uitnodigen', /Weer uitnodigen kan als Fien SchaakHeld opent\./.test(vriendRijTekst(mees, fid)) && !/Uitnodigen/.test(vriendRijTekst(mees, fid)));
+    check('de rij zegt het, en biedt geen Uitnodigen', /Weer uitnodigen kan als Fien de app opent\./.test(vriendRijTekst(mees, fid)) && !/Uitnodigen/.test(vriendRijTekst(mees, fid)));
     mees.ev('inviteFriend(' + JSON.stringify(fid) + ')');
     await wacht();
     check('wie toch uitnodigt (Nieuw potje met), krijgt de zin in een venster met één Oké, zonder kruisje',
-      /Fien weet nog niet hoe jullie potje afliep\. Opent Fien SchaakHeld, dan kun je weer uitnodigen\./.test(mees.scherm()) && kanTikken(mees, 'Oké') && !mees.ziet('id="mClose"'));
+      /Fien weet nog niet hoe jullie potje afliep\. Opent Fien de app, dan kun je weer uitnodigen\./.test(mees.scherm()) && kanTikken(mees, 'Oké') && !mees.ziet('id="mClose"'));
     await vensterWeg(mees);
     check('geen uitnodiging verstuurd, en de opgave staat nog in de staat', JSON.stringify(__server.buses) === uitnodigingen &&
       (await busZegt(mees, fid, true) || {}).uitslag === 'opgave');
@@ -1622,10 +1622,10 @@ async function orakelTwee6() {
     tikTekst(fien, 'Nu niet');
     await wacht();
     fien.tik('tabVrienden');
-    check('de rij zegt het, en biedt geen Uitnodigen', /Weer uitnodigen kan als Mees SchaakHeld opent\./.test(vriendRijTekst(fien, fid)) && !/Uitnodigen/.test(vriendRijTekst(fien, fid)));
+    check('de rij zegt het, en biedt geen Uitnodigen', /Weer uitnodigen kan als Mees de app opent\./.test(vriendRijTekst(fien, fid)) && !/Uitnodigen/.test(vriendRijTekst(fien, fid)));
     fien.ev('inviteFriend(' + JSON.stringify(fid) + ')');
     await wacht();
-    check('wie toch uitnodigt, krijgt de zin in een venster', /Mees weet nog niet wat je op de uitdaging zei\. Opent Mees SchaakHeld, dan kun je weer uitnodigen\./.test(fien.scherm()));
+    check('wie toch uitnodigt, krijgt de zin in een venster', /Mees weet nog niet wat je op de uitdaging zei\. Opent Mees de app, dan kun je weer uitnodigen\./.test(fien.scherm()));
     await vensterWeg(fien);
     check('het Nu niet staat nog in de staat', (await busZegt(fien, fid, true) || {}).uitslag === 'nee');
     stopApparaat(fien);
@@ -3511,7 +3511,7 @@ async function orakelTwee6() {
     check('de kop: Mees wint', /Mees wint dit potje/.test(ek));
     check('de regel: Je gaf op. Dit potje is klaar.', /Je gaf op\. Dit potje is klaar\./.test(ek) && !/Revanche\?/.test(ek) && !/Netjes afgesloten/.test(ek));
     check('Mees kent het einde nog niet: Naar huis, en wanneer uitnodigen weer kan', kanTikken(fien, 'Naar huis') && !zichtbaar(fien, 'mpRev') &&
-      !kanTikken(fien, 'Nieuw potje met Mees') && /Weer uitnodigen kan als Mees SchaakHeld opent\./.test(ek));
+      !kanTikken(fien, 'Nieuw potje met Mees') && /Weer uitnodigen kan als Mees de app opent\./.test(ek));
     mees = await opent(mees);
     await tijd(20000);
     check('Mees opende de app: Nieuw potje met Mees, en de regel is weg', kanTikken(fien, 'Nieuw potje met Mees') && !zichtbaar(fien, 'mpRev') &&
@@ -3538,7 +3538,7 @@ async function orakelTwee6() {
     const em = tekstVan(mees, 'eindkaart');
     check('testopzet: Mees ziet de remise na twee weken', /na twee weken werd het vanzelf remise/.test(em));
     check('Fien kent het einde nog niet: Naar huis, en wanneer uitnodigen weer kan', kanTikken(mees, 'Naar huis') && !kanTikken(mees, 'Nieuw potje met Fien') &&
-      /Weer uitnodigen kan als Fien SchaakHeld opent\./.test(em));
+      /Weer uitnodigen kan als Fien de app opent\./.test(em));
     fien = await opent(fien);
     await tijd(30000);
     check('Fien opende de app: Nieuw potje met Fien, en de regel is weg', kanTikken(mees, 'Nieuw potje met Fien') && !/Weer uitnodigen kan/.test(tekstVan(mees, 'eindkaart')));
@@ -3604,13 +3604,13 @@ async function orakelTwee6() {
     check('thuis de gewone kaart', /Fien heeft gezet\. Jij bent aan zet\./.test(tekstVan(mees, 'verderKaart')) && !/liever door/.test(tekstVan(mees, 'verder')));
   });
 
-  await regel('[6.4] Nu niet op een uitdaging: het kind leest dat de vriend het ziet bij het openen van SchaakHeld', async function (check) {
+  await regel('[6.4] Nu niet op een uitdaging: het kind leest dat de vriend het ziet bij het openen van de app', async function (check) {
     const { fien } = await uitdagingVanMees();
     const melding = meldingen(fien);
     check('testopzet: de uitdaging staat op de kaart met Nu niet', kanTikken(fien, 'Nu niet') && /Mees daagt je uit/.test(tekstVan(fien, 'verder')));
     fien.tik('verderNee');
     await wacht(3000);
-    check('de bevestiging', melding().indexOf('Oké. Mees ziet het bij het openen van SchaakHeld.') >= 0);
+    check('de bevestiging', melding().indexOf('Oké. Mees ziet het bij het openen van de app.') >= 0);
   });
 
   await regel('[6.8] alleen een potje op de staat stopt nooit vanzelf: een potje in de kamer met iemand die geen vriend is, of met een vriend op een server zonder staten, houdt zijn eigen regel', async function (check) {

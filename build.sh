@@ -29,7 +29,7 @@ POLICY="default-src 'none'; script-src 'sha256-$HASHSCRIPT'; style-src 'self' 'u
   printf '<link rel="apple-touch-icon" href="icon-180.png">\n'
   printf '<meta name="apple-mobile-web-app-capable" content="yes">\n'
   printf '<meta name="apple-mobile-web-app-status-bar-style" content="default">\n'
-  printf '<meta name="apple-mobile-web-app-title" content="SchaakHeld">\n'
+  printf '<meta name="apple-mobile-web-app-title" content="Schaakdraak">\n'
   head -n "$n" src/head.html
   printf '</head>\n<body>\n'
   sed -n "$((n + 1)),$((s - 1))p" src/head.html

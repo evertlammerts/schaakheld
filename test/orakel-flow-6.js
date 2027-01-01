@@ -556,7 +556,7 @@ async function orakelFlow6() {
     await wacht();
     const s = a.scherm();
     check('het venster daarna', /Uitdaging verstuurd!/.test(s) && kanTikken(a, 'Naar huis') &&
-      /Fien is er nu niet\. Fien ziet je uitdaging bij het openen van SchaakHeld\. Je kunt intussen iets anders doen\./.test(s));
+      /Fien is er nu niet\. Fien ziet je uitdaging bij het openen van de app\. Je kunt intussen iets anders doen\./.test(s));
     check('de uitdaging staat in de staat van het paar', Object.keys(__server.potjes).length === potjes + 1);
     tikTekst(a, 'Naar huis');
     await wacht();

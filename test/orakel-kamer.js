@@ -7,10 +7,10 @@
    staat in test/kamersleutel.mjs. */
 
 var K_FOUT = 'Jullie apparaten konden niet veilig verbinden.';
-var K_OUD = 'Je maatje heeft een oudere SchaakHeld. Zet de app bij je maatje op de nieuwste versie, dan kunnen jullie samen spelen.';
+var K_OUD = 'Je maatje heeft een oudere versie van de app. Zet de app bij je maatje op de nieuwste versie, dan kunnen jullie samen spelen.';
 var K_AL = 'Deze woorden zijn al gebruikt.';
 var K_ZELFDE = 'Dat eerste woord heb jij ook.';
-var K_BIJGEWERKT = 'Jullie potje samen kan niet verder, want SchaakHeld is bijgewerkt. Begin samen een nieuw potje!';
+var K_BIJGEWERKT = 'Jullie potje samen kan niet verder, want Schaakdraak is bijgewerkt. Begin samen een nieuw potje!';
 /* een kant die een goede tag kreeg, weet niet wat er bij de ander misging: voor hem kwam zijn maatje niet */
 var K_NIET_GEKOMEN = 'Je maatje is er nu even niet';
 

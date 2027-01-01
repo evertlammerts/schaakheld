@@ -196,6 +196,10 @@ final class AppTests: PaginaTest {
         XCTAssertEqual(schendingen, [], "de pagina schond haar eigen beleid")
     }
 
+    func testDeAppHeetSchaakdraakOnderHaarIcoon() {
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Schaakdraak")
+    }
+
     func testScannerToontDeCameraInDePagina() async throws {
         let zin = Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") as? String
         XCTAssertFalse((zin ?? "").isEmpty)
