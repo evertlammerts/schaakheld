@@ -2605,7 +2605,7 @@ for (const [W, H] of [[360, 640], [375, 553], [375, 647]]) {
       await foto('spelen-stap10-${W}x${H}');` });
 }
 
-/* "Tegen wie speel je?" met drie potjes bezig, met de langste namen en zetten van twee cijfers, en op stap 14 een potje dat
+/* "Hoe sterk speelt Turbo?" met drie potjes bezig, met de langste namen en zetten van twee cijfers, en op stap 14 een potje dat
    niet te lezen is, waarvan de stap het in zijn zin zegt. Elk doel heel in beeld
    en 44 bij 44, bij elke stap de naam op één regel en de zin in zijn ruimte, en de schuif op dezelfde plek; slepen
    zoals een vinger: de duim pakken en hem naar de stap brengen. De duim is een doel van 44 breed, en zijn midden loopt
@@ -2621,7 +2621,7 @@ const STAPNAMEN = ['Slaapkop Turbo', ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 'Sl
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => 'Turbo +' + d), 'Super Turbo'];
 const SLEEP_NAAR = [21, 1, 11, 5, 16, 20, 2, 14, 10, 12, 3, 19, 7, 17, 9, 4, 13, 18, 6, 15, 8];
 for (const [W, H] of MATEN) {
-  const doelen = '[7.8.10] ' + W + 'x' + H + ': het venster "Tegen wie speel je?" met drie potjes scrolt niet, elk doel staat heel in beeld, is te tikken en is 44 bij 44, en de tekst van elke knop past';
+  const doelen = '[7.8.10] ' + W + 'x' + H + ': het venster "Hoe sterk speelt Turbo?" met drie potjes scrolt niet, elk doel staat heel in beeld, is te tikken en is 44 bij 44, en de tekst van elke knop past';
   const tekst = '[7.8.10] ' + W + 'x' + H + ': bij elke stap staat de naam op één regel, past de zin in twee regels (ook die over een potje dat niet open kan, en die als niets te lezen is), en blijft de schuif op zijn plek';
   const slepen = '[7.8.10] ' + W + 'x' + H + ': slepen met de duim van 44 breed landt op de stap onder de vinger, en het venster volgt al tijdens het slepen';
   GEVALLEN.push({ regels: [doelen, tekst, slepen], code: `

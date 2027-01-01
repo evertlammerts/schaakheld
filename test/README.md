@@ -11,6 +11,7 @@
 | server | `server/*_test.go`, ook `orakel_test.go` en `potje_test.go` | go |
 | beleid en cache | `csp.mjs`, `sw-test.mjs` | node |
 | tekening van Turbo | `draak.mjs`, `tools/make-icons.py toets` | node, uv |
+| kleuren | `kleuren.mjs` | node |
 | layout | `layout/run.mjs` | WebKit via playwright-cli |
 | nginx | `nginx/run.sh`, `nginx/oudelogs.sh`, `nginx/samenvoegen.sh` | nginx en openssl, sh |
 | compatibiliteit | `tools/compat/` (eigen README) | node |
@@ -124,6 +125,14 @@ geladen is.
   script, geen ander script, geen handler, en de lijst directieven.
   `sw-test.mjs`: `sw.js` met een nep-cache: een foutantwoord komt in de cache
   nooit, een goed antwoord wel.
+- `kleuren.mjs`: rekent met de kleuren uit de gebouwde `index.html`. Alles wat
+  op het bord getekend wordt (de laatste zet, een gekozen stuk, een hint, de
+  tekens, de pijlen) heeft op elk vak van elk bord een kleur die minstens
+  dE 20,8 (CIE76) van het vak verschilt; wat op een ouder bord al lager zat,
+  staat met zijn getal in `AL_LAGER` en mag niet verder zakken. Ook: tekst op een groene knop
+  haalt 4,5 op 1, dat groen is een ander groen dan dat van "goed", en XP,
+  sterren en de gele pijl zijn goud. Een bord of een kleur erbij: hier faalt
+  het als hij niet te zien is.
 - `layout/run.mjs`: alles wat op schermmaten hangt. Elke melding van de
   browser over het beleid van de pagina laat het geval falen.
 - `koppel-cpace.mjs`: de wiskunde van koppelen met vier woorden (CPace op

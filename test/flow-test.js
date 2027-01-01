@@ -818,7 +818,7 @@ ok('modal queue: leeg en dicht', modalOpen === false && __els.overlay.classList.
 var sessVoor = session;
 startGameFlow();
 ok('kies-turbo: open met sluitknop', !__els.overlay.classList.contains('hidden') &&
-  __els.modalBox.innerHTML.indexOf('Tegen wie speel je?') >= 0 &&
+  __els.modalBox.innerHTML.indexOf('Hoe sterk speelt Turbo?') >= 0 &&
   __els.modalBox.innerHTML.indexOf('m-close') >= 0);
 fire(__els.mClose, 'click');
 ok('kies-turbo: ✕ sluit zonder potje', modalOpen === false &&
@@ -1133,7 +1133,7 @@ fire(__els.rstGo, 'click');
 ok('reset: profile wiped and name asked again', P.xp === 0 && P.stars === 0 &&
   P.name === '' && P.wins === 0 && __els.modalBox.innerHTML.indexOf('Hoi! Ik ben Turbo') >= 0);
 ok('reset: badges, tellers, weken en vorm ook gewist', Object.keys(P.badges).length === 0 &&
-  P.c.gamesPlayed === 0 && P.theme === 'munt' && P.weekGoal === null &&
+  P.c.gamesPlayed === 0 && P.theme === 'hout' && P.weekGoal === null &&
   Object.keys(P.wk).length === 0 && Object.keys(P.log).length === 0);
 /* wissen ontkoppelt: andere apparaten en de server houden het profiel,
    dus een vergissing is herstelbaar en een nieuw kind op dit apparaat

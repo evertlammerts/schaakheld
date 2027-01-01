@@ -52,7 +52,7 @@ het terug, ook na het sluiten van de app.
 
 - **Tegen Turbo**, op een van 21 stappen. Stap 1 is Slaapkop Turbo, stap
   11 Turbo en stap 21 Super Turbo; een stap ertussen heet naar die drie,
-  zoals "Turbo +3" voor stap 14. In "Tegen wie speel je?" kies je de stap
+  zoals "Turbo +3" voor stap 14. In "Hoe sterk speelt Turbo?" kies je de stap
   met een schuif, met min en plus, met de drie namen eronder of met het
   knopje van een van de drie potjes die je het laatst speelde; de knop
   eronder begint op die stap of gaat verder met het potje dat er staat. De
@@ -147,9 +147,10 @@ verlies en remise geven XP) en uit potjes met een ander kind (30 XP, vanaf
 het vierde potje op een dag met hetzelfde kind 15). Het weekdoel kiest het
 kind zelf: opdrachten, potjes of winst tegen Turbo, potjes met een vriend,
 of toprondes, met zeven bolletjes voor de dagen. Daarnaast een **vorm** per
-oefening over de laatste veertien dagen, trofeeën en zeven bordkleuren die
-je met je level vrijspeelt. Geen dagenreeks die kapot kan, geen klok op
-een potje, en wat een kind verdiende gaat nooit verloren.
+oefening over de laatste veertien dagen, trofeeën en acht bordkleuren: Hout
+en Munt heb je meteen, de andere zes speel je vrij met je level. Geen
+dagenreeks die kapot kan, geen klok op een potje, en wat een kind
+verdiende gaat nooit verloren.
 
 ## Spelen
 

@@ -32,7 +32,7 @@ const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 function defaultP() {
   return { name: '', xp: 0, sound: true, guard: true, predict: true, weekGoal: null, start: '',
     wins: 0, stars: 0, streak: 0, best: 0, lastLevel: 0, shownBadges: [], lastKind: null, lastSeen: null,
-    theme: 'munt', badges: {}, day: null, weekSeen: null, wk: {}, log: {}, friends: {}, goalDone: {},
+    theme: 'hout', badges: {}, day: null, weekSeen: null, wk: {}, log: {}, friends: {}, goalDone: {},
     c: { gamesPlayed: 0, winsL2: 0, winsL3: 0, winsOnline: 0, perfectScans: 0,
       safeCorrect: 0, best3Gold: 0, predictHits: 0, patienceBonus: 0,
       cloudUsed: 0, drie: 0, pat: {}, pad: {}, stap: {} } };
@@ -324,9 +324,10 @@ function migrateLegacy(o, dev) {
   for (const k of Object.keys(o.badges || {})) if (o.badges[k] && !vreemdeNaam(k)) d.set.badges[k] = true;
   /* alleen echt gekozen waarden krijgen gezag: een onaangeraakte default
      krijgt t=0 en verliest dus altijd van een bewuste keuze op het andere
-     apparaat, hoe laat dat apparaat ook pas migreert */
+     apparaat, hoe laat dat apparaat ook pas migreert. Munt was de default
+     toen dit profiel geschreven werd, dus ook Munt is geen bewuste keuze */
   const t = Date.now(), defs = defaultP();
-  for (const f of PREFS) d.lww[f] = { v: o[f], t: o[f] === defs[f] ? 0 : t };
+  for (const f of PREFS) d.lww[f] = { v: o[f], t: o[f] === defs[f] || (f === 'theme' && o[f] === 'munt') ? 0 : t };
   d.max.best = +o.best || 0;
   d.loc = { streak: +o.streak || 0, lastLevel: o.lastLevel == null ? null : o.lastLevel,
     day: o.day || null, weekSeen: null, lastKind: null, lastSeen: null, shownBadges: Object.keys(d.set.badges), geteld: {} };
@@ -1407,7 +1408,7 @@ function vraagEigenProfiel(klaar) {
     (vrienden ? ' Het kan je vrienden ook uitnodigen onder jouw naam.' : '') +
     (anderApparaat() ? '<br>Dit apparaat deelt dan niet meer met je andere apparaten.' : '') +
     '<br>Doe dit alleen als dat apparaat van jou is, of van je ouders.</p>' +
-    '<div class="m-btns"><button class="btn leaf" id="linkNiet">Nee, niet koppelen</button>' +
+    '<div class="m-btns"><button class="btn sun" id="linkNiet">Nee, niet koppelen</button>' +
     '<button class="btn plain small" id="linkMijn">Ja, het is van mij</button></div>', () => {
       $('linkNiet').addEventListener('click', closeModal);
       $('linkMijn').addEventListener('click', klaar);
@@ -8698,7 +8699,7 @@ function startGameFlow() {
     .slice(0, 3).sort((x, y) => x.stap - y.stap);
   const voorstel = stapVoorstel(P, stadium(P));
   let stap = openStap(voorstel);
-  showModal('<div class="m-emoji kies-emoji" id="kiesEmoji"></div><h2 class="kies-kop">Tegen wie speel je?</h2>' +
+  showModal('<div class="m-emoji kies-emoji" id="kiesEmoji"></div><h2 class="kies-kop">Hoe sterk speelt Turbo?</h2>' +
     '<div class="kies-stap"><b class="kies-naam" id="kiesNaam"></b><p class="kies-zin" id="kiesZin"></p><p class="kies-past" id="kiesPast"></p></div>' +
     '<div class="kies-rij"><button class="kies-knop" id="kiesMin" aria-label="Zwakker">−</button>' +
     '<input type="range" class="kies-schuif" id="kiesSchuif" min="1" max="' + n + '" step="1" value="' + stap + '" aria-label="Hoe sterk is Turbo?">' +
@@ -10060,6 +10061,7 @@ function endGame(st, stil) {
 /* ---------- gamification: themes, trophies, daily missions, level path ---------- */
 
 const THEMES = [
+  { id: 'hout', naam: 'Hout', lvl: 0, light: '#F7E6C4', dark: '#C9935F' },
   { id: 'munt', naam: 'Munt', lvl: 0, light: '#FFF3D0', dark: '#58B7A6' },
   { id: 'oceaan', naam: 'Oceaan', lvl: 1, light: '#EAF6FF', dark: '#5A9BD8' },
   { id: 'bos', naam: 'Bos', lvl: 2, light: '#F3EFD3', dark: '#7BA05B' },

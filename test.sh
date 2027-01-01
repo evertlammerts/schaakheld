@@ -67,6 +67,9 @@ uv run --no-project tools/make-icons.py toets || { echo "FAIL draak: src/draak.h
 node test/naam.mjs || { echo "FAIL naam"; exit 1; }
 node test/sw-test.mjs || { echo "FAIL sw-test"; exit 1; }
 
+# De kleuren van de build: wat op elk bord te zien is, en tekst die te lezen is.
+node test/kleuren.mjs || { echo "FAIL kleuren"; exit 1; }
+
 # Woordlijst voor koppel- en speelcodes: precies 1024 unieke, gesorteerde
 # woorden van 4-8 kleine letters zonder de telefoonvalkuilen (c, x, y, q,
 # ei/ij, au/ou), en zonder twee woorden die hetzelfde klinken (zelfde

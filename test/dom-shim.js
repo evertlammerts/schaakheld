@@ -98,7 +98,7 @@ function maakDocument(vast) {
   el.querySelectorAll = sel => zoekIn([el], sel);
   el.querySelector = sel => zoekIn([el], sel)[0] || null;
   el.addEventListener = (t, fn) => { (el._ev[t] || (el._ev[t] = [])).push(fn); };
-  el.style.setProperty = function () {};
+  el.style.setProperty = function (naam, waarde) { el.style[naam] = waarde; };
   el.getBoundingClientRect = () => ({ left: 0, top: 0, right: 100, bottom: 20, width: 40, height: 40 });
   el.remove = () => {
     if (el._ouder) el._ouder.children = el._ouder.children.filter(x => x !== el);

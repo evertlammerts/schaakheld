@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-uxRoBcfy9cYJmVDLTfoJ7iVQs7GrnW6oz5fV//H4TDc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-hVZnA3aOlFcc1CkUKnwp4JvCJrDDXXM+TIUIhHexLrg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://schaak.bottledbits.com wss://schaak.bottledbits.com; manifest-src 'self'; worker-src 'self'; child-src 'self'; media-src 'self' blob: mediastream:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#BCE4F6">
 <meta name="color-scheme" content="light">
@@ -23,10 +23,13 @@
     --coral: #FF6F59; --coral-deep: #B83C2A; --coral-soft: #FFE3DD;
     --violet: #9B6FE8; --violet-soft: #EFE3FF; --cloud: #9DB4E8; --cloud-soft: #EAF0FF; --rose-soft: #FFE9F2;
     --cream: #FFF9EC; --white: #FFFFFF; --track: #E4EEF6; --accent-text: #9A5B00; --pc-green: #12402C;
-    --board-light: #FFF3D0; --board-dark: #58B7A6;
+    --board-light: #F7E6C4; --board-dark: #C9935F;
     --surface: var(--white); --surface-quiet: var(--cream); --surface-sunk: var(--track);
     --line: rgba(23, 69, 111, .12); --text: var(--ink); --text-quiet: var(--ink-quiet);
-    --primary: var(--sun); --primary-edge: var(--sun-deep); --on-primary: var(--ink); --selected-soft: var(--sun-soft);
+    --primary: #8FDB7E; --primary-edge: #3E9B4F; --on-primary: var(--ink); --selected-soft: #E3F7DF;
+    /* groen is een knop of een keuze; goud is wat je verdient, waar je moet kijken, en wat de zinnen op het bord geel noemen */
+    --reward: var(--sun); --reward-edge: var(--sun-deep); --attention: var(--sun); --attention-soft: var(--sun-soft);
+    --mark-sel: var(--sun-soft); --mark-star: var(--sun); --arrow-yellow: var(--sun-deep);
     --success: var(--leaf-deep); --on-success: var(--white); --success-soft: var(--leaf-soft);
     --danger: var(--coral-deep); --on-danger: var(--white); --mark-bad: var(--coral);
     --focus: var(--ink); --scrim: rgba(23, 69, 111, .45);
@@ -100,7 +103,7 @@
   .xp-mid { min-width: 64px; }
   .xp-mid b { font-size: 13px; display: block; line-height: 1.1; }
   .xp-bar { height: 7px; background: #E4EEF6; border-radius: 99px; overflow: hidden; margin-top: 3px; }
-  .xp-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--sun), var(--sun-deep)); border-radius: 99px; transition: width .6s ease; }
+  .xp-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--reward), var(--reward-edge)); border-radius: 99px; transition: width .6s ease; }
   .xp-num { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
   main { position: relative; z-index: 1; max-width: 1020px; margin: 0 auto;
@@ -204,7 +207,7 @@
   .lp-eis { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); margin: 4px 0; }
   .lp-eis.klaar { color: var(--success); font-weight: 700; }
   .lp-balk { flex: 1; height: 8px; background: var(--track); border-radius: 999px; overflow: hidden; }
-  .lp-balk i { display: block; height: 100%; background: var(--sun); }
+  .lp-balk i { display: block; height: 100%; background: var(--reward); }
   .stat-chip {
     background: var(--card); border-radius: 999px; padding: 8px 16px;
     box-shadow: var(--shadow); font-size: 14.5px;
@@ -244,7 +247,7 @@
   .lp-node:first-child::before { display: none; }
   .lp-node.done .lp-g { background: var(--leaf-soft); }
   .lp-node.done::before, .lp-node.current::before { background: var(--leaf); }
-  .lp-node.current .lp-g { background: var(--sun); box-shadow: 0 3px 0 var(--sun-deep); animation: bob 2s ease-in-out 3; }
+  .lp-node.current .lp-g { background: var(--reward); box-shadow: 0 3px 0 var(--reward-edge); animation: bob 2s ease-in-out 3; }
   .lp-node.locked .lp-g { filter: grayscale(1); opacity: .55; }
   .lp-node .lp-xp { font-size: 10px; font-variant-numeric: tabular-nums; }
   .lp-next {
@@ -261,7 +264,7 @@
   .theme-sw > span:last-child { max-width: 100%; }
   .theme-sw .b-slot { position: absolute; top: 2px; right: 3px; font-size: 11px; }
   .theme-sw .sw { width: 46px; height: 30px; border-radius: 8px; box-shadow: inset 0 0 0 2px rgba(23,69,111,.15); }
-  .theme-sw.sel { border-color: var(--ink); font-weight: 700; }
+  .theme-sw.sel { border-color: var(--ink); background: var(--selected-soft); font-weight: 700; }
   .theme-sw.sel::after {
     content: '✓'; position: absolute; top: -7px; right: -7px; width: 22px; height: 22px; border-radius: 50%;
     background: var(--ink); color: var(--white); font-size: 13px; font-weight: 700; display: grid; place-items: center;
@@ -320,14 +323,14 @@
   .weekstrip .dots { display: flex; gap: 3px; flex: none; }
   .weekstrip .dots i { width: 12px; height: 12px; border-radius: 50%; background: var(--surface); border: 1.5px solid rgba(23, 69, 111, .3); display: block; }
   .weekstrip .dots i.on { background: var(--leaf-deep); border-color: var(--leaf-deep); }
-  .weekstrip .dots i.today { box-shadow: 0 0 0 2px var(--sun); }
+  .weekstrip .dots i.today { box-shadow: 0 0 0 2px var(--attention); }
   .weekstrip .ws-txt { flex: 1; min-width: 0; }
   .weekstrip .ws-arrow { font-size: 22px; color: var(--text-quiet); }
   .week { display: flex; justify-content: space-between; gap: 6px; margin: 4px 0 12px; }
   .day { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-soft); flex: 1; }
   .day i { width: 34px; height: 34px; border-radius: 50%; background: #E4EEF6; display: grid; place-items: center; font-style: normal; font-size: 16px; }
   .day.on i { background: var(--leaf-soft); color: var(--leaf-deep); }
-  .day.today i { box-shadow: 0 0 0 3px var(--sun); }
+  .day.today i { box-shadow: 0 0 0 3px var(--attention); }
   .goal {
     display: flex; align-items: center; gap: 10px; padding: 10px 12px;
     border-radius: 14px; background: var(--cream); font-size: 14.5px; margin: 6px 0;
@@ -335,7 +338,7 @@
   .goal .g-name { flex: 1; line-height: 1.3; }
   .goal .g-sub { display: block; font-size: 11.5px; color: var(--ink-soft); margin-top: 2px; }
   .goal .g-bar { display: block; height: 6px; background: rgba(23,69,111,.1); border-radius: 99px; overflow: hidden; margin-top: 6px; }
-  .goal .g-bar i { display: block; height: 100%; background: var(--sun); border-radius: 99px; }
+  .goal .g-bar i { display: block; height: 100%; background: var(--reward); border-radius: 99px; }
   .goal .g-prog { font-size: 13px; white-space: nowrap; font-weight: bold; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
   .goal.done { background: var(--leaf-soft); }
   .goal.done .g-bar i { background: var(--leaf); }
@@ -346,7 +349,7 @@
     border: none; cursor: pointer; border-radius: 999px; padding: 9px 14px;
     font-size: 14px; font-weight: bold; background: #E4EEF6; color: var(--ink-soft);
   }
-  .chip.on { background: var(--sun); color: var(--ink); box-shadow: 0 3px 0 var(--sun-deep); }
+  .chip.on { background: var(--primary); color: var(--on-primary); box-shadow: 0 3px 0 var(--primary-edge); }
   .chip.big { font-size: 17px; padding: 10px 18px; }
 
   /* vorm per oefenspel */
@@ -368,7 +371,7 @@
   .friend .f-sub { flex: 1; min-width: 0; font-size: 13px; line-height: 1.3; color: var(--ink-soft); }
   .friend .f-voet .btn { flex: none; min-height: 44px; }
   .friend.wait { background: var(--leaf-soft); }
-  .friend.beurt { background: linear-gradient(90deg, var(--sun-soft), var(--cream)); }
+  .friend.beurt { background: linear-gradient(90deg, var(--attention-soft), var(--cream)); }
   .friend.beurt .f-sub { color: var(--leaf-deep); font-weight: bold; }
   .friend.stil .f-naam { font-weight: normal; }
   .btn.gevaar { color: var(--danger); }
@@ -400,7 +403,7 @@
   .verder-kaart .vk-titel { font-size: 18px; font-weight: bold; }
   .verder-kaart .vk-zin { font-size: 14.5px; color: var(--ink-soft); }
   .verder-kaart .vk-knop {
-    align-self: flex-end; margin-top: 4px; background: var(--sun); border-radius: 999px;
+    align-self: flex-end; margin-top: 4px; background: var(--primary); color: var(--on-primary); border-radius: 999px;
     padding: 8px 16px; font-weight: bold; font-size: 15px;
   }
   .verder-kaart.kapot { cursor: default; }
@@ -418,7 +421,7 @@
   .verhuis-kaart {
     display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; width: 100%; min-height: 44px;
     margin: 0 0 14px; padding: 10px 16px; cursor: pointer; text-align: left; font-family: var(--font); color: var(--ink);
-    background: var(--sun-soft); border: 2px solid var(--sun); border-radius: 16px;
+    background: var(--attention-soft); border: 2px solid var(--attention); border-radius: 16px;
   }
   .verhuis-kaart.hidden { display: none; }
   .verhuis-kaart .vh-titel { font-size: 16px; font-weight: bold; }
@@ -475,7 +478,7 @@
   /* Laatste zet: goud op een licht vak, brons op een donker vak. De oude
      kleuren lagen te dicht bij het muntbord: #79C4A9 op #58B7A6 scheelt
      bijna niets, dus wie met wit speelde zag de zet van zwart niet. Deze
-     twee wijken in elk van de zeven thema's duidelijk af (het kleinste
+     twee wijken in elk van de acht thema's duidelijk af (het kleinste
      verschil tussen een highlight en welk bordvak dan ook ging van dE 8.6
      naar 20.8) en houden toch het licht/donker-patroon van het bord vast.
      Alleen de achtergrond, geen box-shadow: die is van de rand-standen
@@ -486,7 +489,7 @@
   .cell.last.dark { background: #6B3F00; }
   /* tekens in twee tinten: inkt en wit, zodat er op elk vak van elk thema een deel 3:1 haalt */
   .cell.sel { box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 5px #FFFFFF; }
-  .cell.sel.light, .cell.sel.dark { background: var(--sun-soft); }
+  .cell.sel.light, .cell.sel.dark { background: var(--mark-sel); }
   .cell.dot::after {
     content: ''; position: absolute; inset: 0; margin: auto; width: 28%; height: 28%;
     border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px #FFFFFF;
@@ -495,7 +498,7 @@
     content: ''; position: absolute; inset: 5%; border-radius: 50%;
     border: calc(var(--bw) / 8 * .08) solid var(--ink); box-shadow: 0 0 0 2px #FFFFFF, inset 0 0 0 2px #FFFFFF;
   }
-  .cell.mark { box-shadow: inset 0 0 0 4px var(--sun); }
+  .cell.mark { box-shadow: inset 0 0 0 4px var(--mark-star); }
   .cell.mark::before {
     content: '⭐'; position: absolute; right: 2%; top: 2%; z-index: 2;
     font-size: calc(var(--bw) / 8 * .3);
@@ -520,7 +523,7 @@
   @keyframes pulse-miss { 0%,100% { box-shadow: inset 0 0 0 4px rgba(255,111,89,1) } 50% { box-shadow: inset 0 0 0 7px rgba(255,111,89,.5) } }
   /* de hint: dezelfde twee kleuren als een gekozen veld, zodat hij op een donker veld even goed te zien is; drie keer kloppen, dan stil */
   .cell.hero-pc { box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 5px #FFFFFF; animation: hero-glow 1.4s ease 3; }
-  .cell.hero-pc.light, .cell.hero-pc.dark { background: var(--sun-soft); }
+  .cell.hero-pc.light, .cell.hero-pc.dark { background: var(--mark-sel); }
   @keyframes hero-glow { 50% { box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 9px #FFFFFF; } }
   .cell.check { background: radial-gradient(circle, #FF8A76 20%, #FF6F59 100%) !important; animation: pulse-miss 1s ease 3; }
   /* de hint moet ook op de koning die schaak staat te zien zijn: zijn eigen animatie wint van die van schaak */
@@ -528,7 +531,7 @@
   .cell.spy { box-shadow: inset 0 0 0 4px #9B6FE8; }
 
   #arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 20; }
-  .a-sun { stroke: var(--sun-deep); fill: var(--sun-deep); }
+  .a-sun { stroke: var(--arrow-yellow); fill: var(--arrow-yellow); }
   .a-coral { stroke: var(--coral-deep); fill: var(--coral-deep); }
   .a-leaf { stroke: var(--leaf-deep); fill: var(--leaf-deep); }
   .a-opt-a { stroke: var(--accent-text); fill: var(--accent-text); }
@@ -553,7 +556,7 @@
   }
   .btn:active { transform: translateY(2px); }
   .btn:disabled { opacity: .45; cursor: default; }
-  .btn.sun { background: var(--sun); box-shadow: 0 4px 0 var(--sun-deep); }
+  .btn.sun { background: var(--primary); color: var(--on-primary); box-shadow: 0 4px 0 var(--primary-edge); }
   .btn.leaf { background: var(--success); color: var(--on-success); box-shadow: 0 4px 0 #1A5A2E; }
   .btn.coral { background: var(--danger); color: var(--on-danger); box-shadow: 0 4px 0 #8A2B1E; }
   .btn.plain { background: var(--card); box-shadow: 0 4px 0 #D9E5EE; }
@@ -590,7 +593,7 @@
     background: #E0F1FD; border-radius: 50%; font-size: 14px;
   }
   .opt-btn .o-sub { display: block; font-size: 12.5px; font-weight: normal; opacity: .85; margin-top: 2px; }
-  .opt-btn.picked { box-shadow: 0 0 0 3px var(--sun), var(--shadow); }
+  .opt-btn.picked { box-shadow: 0 0 0 3px var(--primary-edge), var(--shadow); }
   .opt-btn.wrong { opacity: .45; text-decoration: line-through; pointer-events: none; }
   .opt-btn.right { box-shadow: 0 0 0 3px var(--leaf), var(--shadow); }
   /* De Beste Zet: drie keuzes op een rij, de letter in de kleur van zijn pijl */
@@ -605,7 +608,8 @@
   .opt.a .o-letter { color: var(--accent-text); }
   .opt.b .o-letter { color: var(--coral-deep); }
   .opt.c .o-letter { color: var(--leaf-deep); }
-  .opt.picked { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--sun-soft); }
+  /* geen groen: voor het nakijken zou een kind dat als goed lezen */
+  .opt.picked { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--cloud-soft); }
   .opt.wrong { opacity: .45; text-decoration: line-through; pointer-events: none; }
   .opt.right { border-color: var(--leaf-deep); box-shadow: inset 0 0 0 1px var(--leaf-deep); }
 
@@ -660,7 +664,7 @@
   /* het hele blok is de knop; aan het puntenverschil als knopje ziet een kind dat er iets opengaat. Wordt het te lang,
      dan wijkt alleen de naam, die voluit in de regel erboven staat */
   .tegen-sub #verschil.knopje { display: flex; align-items: center; gap: .3em; padding: 1px 7px; border-radius: var(--r-pill);
-    background: var(--sun-soft); box-shadow: inset 0 0 0 1px var(--sun); color: var(--ink); font-weight: 700; }
+    background: var(--attention-soft); box-shadow: inset 0 0 0 1px var(--attention); color: var(--ink); font-weight: 700; }
   .tegen-sub #verschil.knopje > span { flex: none; }
   .tegen-sub #verschil.knopje > .kn-wie { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .tegen-sub #verschil.knopje::before { content: none; }
@@ -675,7 +679,7 @@
   .grafiek .voor { background: var(--leaf); }
   .grafiek .achter { background: var(--coral); }
   .grafiek .gk-lijn { top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
-  .grafiek .gk-stip { top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--sun); box-shadow: 0 0 0 1.5px var(--ink); }
+  .grafiek .gk-stip { top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--attention); box-shadow: 0 0 0 1.5px var(--ink); }
   .meer-btn {
     flex: none; width: 44px; height: 44px; border: 1.5px solid rgba(23, 69, 111, .25); border-radius: 50%;
     background: var(--surface); font-size: 20px; font-weight: 700; cursor: pointer;
@@ -713,7 +717,7 @@
   #patience { position: absolute; left: 12px; right: 12px; bottom: 2px; }
   .pat-track { position: relative; height: 6px; background: var(--track); border-radius: 999px; }
   .pat-track i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--leaf); border-radius: 999px; }
-  .pat-track.full i { background: var(--sun); }
+  .pat-track.full i { background: var(--reward); }
   .pat-draak { position: absolute; top: -3px; left: 0; display: grid; transition: left .3s linear; }
   /* tussen de drie regels van de strook en zijn rand is twaalf px */
   .pat-draak .turbo { width: 12px; height: 11px; margin: 0; }
@@ -908,7 +912,7 @@
     min-width: 56px; padding: 6px 12px; border-radius: var(--r-pill); border: 1.5px solid var(--line);
     background: var(--surface-sunk); font-family: var(--font-display); font-weight: var(--fw-bold); text-align: center;
   }
-  .switch.on { background: var(--success); border-color: var(--success); color: var(--on-success); }
+  .switch.on { background: var(--primary); border-color: var(--primary-edge); color: var(--on-primary); }
   .set-pijl { font-size: 24px; color: var(--text-quiet); }
   .set-msg { font-size: var(--fs-cap); font-weight: 700; color: var(--success); }
   .danger-zone { margin-top: var(--sp-6); padding-top: var(--sp-3); border-top: var(--border); }
@@ -918,7 +922,7 @@
     border: 3px solid var(--sky); border-radius: 14px; padding: 11px; width: 100%;
     color: var(--ink); margin-bottom: 14px;
   }
-  .modal input:focus { outline: none; border-color: var(--sun); }
+  .modal input:focus { outline: none; border-color: var(--primary-edge); }
   /* de woordinvoer: genummerde woorden als blokjes, een tik haalt er een weg */
   /* vaste hoogtes: wat onder het veld staat springt niet als er een woord bijkomt */
   .w-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; height: 44px; margin: 0 0 8px; overflow: hidden; }
@@ -954,7 +958,7 @@
   #ekWacht, #ekBezet, #mpWachtRegel { margin: 0; font-size: var(--fs-sm); color: var(--text); }
   .w-sugg { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid rgba(23, 69, 111, .25); background: var(--surface);
     font: inherit; color: var(--text); }
-  /* "Tegen wie speel je?": de naam, de zin en de regel van het voorstel houden hun hoogte, zodat de schuif niet verspringt
+  /* "Hoe sterk speelt Turbo?": de naam, de zin en de regel van het voorstel houden hun hoogte, zodat de schuif niet verspringt
      onder de vinger */
   .modal .kies-kop { margin-bottom: 4px; }
   .kies-naam { display: block; font-family: var(--font-display); font-size: 21px; line-height: 1.25; white-space: nowrap; }
@@ -976,12 +980,12 @@
   .kies-schuif::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: var(--sky); }
   .kies-schuif::-webkit-slider-thumb {
     -webkit-appearance: none; box-sizing: border-box; width: 44px; height: 44px; margin-top: -16px;
-    border: 4px solid var(--white); border-radius: 50%; background: var(--sun); box-shadow: 0 2px 4px rgba(23, 69, 111, .35);
+    border: 4px solid var(--white); border-radius: 50%; background: var(--primary); box-shadow: 0 2px 4px rgba(23, 69, 111, .35);
   }
   .kies-schuif::-moz-range-track { height: 12px; border-radius: 6px; background: var(--sky); }
   .kies-schuif::-moz-range-thumb {
     box-sizing: border-box; width: 44px; height: 44px;
-    border: 4px solid var(--white); border-radius: 50%; background: var(--sun); box-shadow: 0 2px 4px rgba(23, 69, 111, .35);
+    border: 4px solid var(--white); border-radius: 50%; background: var(--primary); box-shadow: 0 2px 4px rgba(23, 69, 111, .35);
   }
   .kies-merken { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
   .btn.kies-merk {
@@ -1009,10 +1013,10 @@
     animation: toast-in .25s ease; pointer-events: none;
   }
   @keyframes toast-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
-  .toast.gold { background: var(--sun); color: var(--ink); }
+  .toast.gold { background: var(--reward); color: var(--ink); }
   .toast.hidden { display: none; }
   .xp-float {
-    position: fixed; z-index: 85; font-size: 17px; font-weight: bold; color: var(--sun-deep);
+    position: fixed; z-index: 85; font-size: 17px; font-weight: bold; color: var(--reward-edge);
     background: var(--card); padding: 7px 14px; border-radius: 999px; box-shadow: var(--shadow);
     animation: float-up 1.5s ease forwards; pointer-events: none; white-space: nowrap;
   }
@@ -3699,7 +3703,7 @@ const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 function defaultP() {
   return { name: '', xp: 0, sound: true, guard: true, predict: true, weekGoal: null, start: '',
     wins: 0, stars: 0, streak: 0, best: 0, lastLevel: 0, shownBadges: [], lastKind: null, lastSeen: null,
-    theme: 'munt', badges: {}, day: null, weekSeen: null, wk: {}, log: {}, friends: {}, goalDone: {},
+    theme: 'hout', badges: {}, day: null, weekSeen: null, wk: {}, log: {}, friends: {}, goalDone: {},
     c: { gamesPlayed: 0, winsL2: 0, winsL3: 0, winsOnline: 0, perfectScans: 0,
       safeCorrect: 0, best3Gold: 0, predictHits: 0, patienceBonus: 0,
       cloudUsed: 0, drie: 0, pat: {}, pad: {}, stap: {} } };
@@ -3991,9 +3995,10 @@ function migrateLegacy(o, dev) {
   for (const k of Object.keys(o.badges || {})) if (o.badges[k] && !vreemdeNaam(k)) d.set.badges[k] = true;
   /* alleen echt gekozen waarden krijgen gezag: een onaangeraakte default
      krijgt t=0 en verliest dus altijd van een bewuste keuze op het andere
-     apparaat, hoe laat dat apparaat ook pas migreert */
+     apparaat, hoe laat dat apparaat ook pas migreert. Munt was de default
+     toen dit profiel geschreven werd, dus ook Munt is geen bewuste keuze */
   const t = Date.now(), defs = defaultP();
-  for (const f of PREFS) d.lww[f] = { v: o[f], t: o[f] === defs[f] ? 0 : t };
+  for (const f of PREFS) d.lww[f] = { v: o[f], t: o[f] === defs[f] || (f === 'theme' && o[f] === 'munt') ? 0 : t };
   d.max.best = +o.best || 0;
   d.loc = { streak: +o.streak || 0, lastLevel: o.lastLevel == null ? null : o.lastLevel,
     day: o.day || null, weekSeen: null, lastKind: null, lastSeen: null, shownBadges: Object.keys(d.set.badges), geteld: {} };
@@ -5074,7 +5079,7 @@ function vraagEigenProfiel(klaar) {
     (vrienden ? ' Het kan je vrienden ook uitnodigen onder jouw naam.' : '') +
     (anderApparaat() ? '<br>Dit apparaat deelt dan niet meer met je andere apparaten.' : '') +
     '<br>Doe dit alleen als dat apparaat van jou is, of van je ouders.</p>' +
-    '<div class="m-btns"><button class="btn leaf" id="linkNiet">Nee, niet koppelen</button>' +
+    '<div class="m-btns"><button class="btn sun" id="linkNiet">Nee, niet koppelen</button>' +
     '<button class="btn plain small" id="linkMijn">Ja, het is van mij</button></div>', () => {
       $('linkNiet').addEventListener('click', closeModal);
       $('linkMijn').addEventListener('click', klaar);
@@ -12365,7 +12370,7 @@ function startGameFlow() {
     .slice(0, 3).sort((x, y) => x.stap - y.stap);
   const voorstel = stapVoorstel(P, stadium(P));
   let stap = openStap(voorstel);
-  showModal('<div class="m-emoji kies-emoji" id="kiesEmoji"></div><h2 class="kies-kop">Tegen wie speel je?</h2>' +
+  showModal('<div class="m-emoji kies-emoji" id="kiesEmoji"></div><h2 class="kies-kop">Hoe sterk speelt Turbo?</h2>' +
     '<div class="kies-stap"><b class="kies-naam" id="kiesNaam"></b><p class="kies-zin" id="kiesZin"></p><p class="kies-past" id="kiesPast"></p></div>' +
     '<div class="kies-rij"><button class="kies-knop" id="kiesMin" aria-label="Zwakker">−</button>' +
     '<input type="range" class="kies-schuif" id="kiesSchuif" min="1" max="' + n + '" step="1" value="' + stap + '" aria-label="Hoe sterk is Turbo?">' +
@@ -13727,6 +13732,7 @@ function endGame(st, stil) {
 /* ---------- gamification: themes, trophies, daily missions, level path ---------- */
 
 const THEMES = [
+  { id: 'hout', naam: 'Hout', lvl: 0, light: '#F7E6C4', dark: '#C9935F' },
   { id: 'munt', naam: 'Munt', lvl: 0, light: '#FFF3D0', dark: '#58B7A6' },
   { id: 'oceaan', naam: 'Oceaan', lvl: 1, light: '#EAF6FF', dark: '#5A9BD8' },
   { id: 'bos', naam: 'Bos', lvl: 2, light: '#F3EFD3', dark: '#7BA05B' },

@@ -1452,7 +1452,7 @@ async function orakelFlow() {
     });
   }
 
-  /* ================= [7.8.x] de schuif in het venster "Tegen wie speel je?" ================= */
+  /* ================= [7.8.x] de schuif in het venster "Hoe sterk speelt Turbo?" ================= */
 
   const STAP_KEUZE = 'schaakheld-stap', PAST = 'Deze past nu bij jou.', KAPOT_HIER = 'Je potje hier kan ik niet meer openen. Een nieuw potje haalt het weg.';
   const KAPOT_ALLES = 'Wat bewaard was, kan ik niet meer openen. Een nieuw potje haalt het weg.';
@@ -1481,7 +1481,7 @@ async function orakelFlow() {
   await regel('[7.8.1] het venster toont bij elke stap het plaatje van zijn merk, zijn naam en zijn zin, en "' + PAST + '" alleen op het voorstel', async function (check) {
     const a = nieuwKind();
     await kiezerOpen(a);
-    check('testopzet: een nieuw kind, het venster opent op stap 1', /Tegen wie speel je\?/.test(a.scherm()) && kiezer(a).stap === 1);
+    check('testopzet: een nieuw kind, het venster opent op stap 1', /Hoe sterk speelt Turbo\?/.test(a.scherm()) && kiezer(a).stap === 1);
     for (let s = 1; s <= 21; s++) {
       schuif(a, s);
       const k = kiezer(a);
@@ -1494,7 +1494,7 @@ async function orakelFlow() {
     const op = [];
     for (let s = 1; s <= 21; s++) { schuif(b, s); if (kiezer(b).past === PAST) op.push(s); }
     check('een kind dat niet nieuw is: alleen op stap 11 (' + op + ')', op.join() === '11');
-    check('wat er staat, zoals een kind het leest (' + b.scherm() + ')', b.scherm().indexOf('🚀 Tegen wie speel je? Super Turbo Kijkt ver vooruit. Pittig!') >= 0);
+    check('wat er staat, zoals een kind het leest (' + b.scherm() + ')', b.scherm().indexOf('🚀 Hoe sterk speelt Turbo? Super Turbo Kijkt ver vooruit. Pittig!') >= 0);
   });
 
   await regel('[7.8.2] min en plus gaan een stap, op 1 doet min niets en op 21 doet plus niets, en slepen zet de stap', async function (check) {
@@ -2536,7 +2536,7 @@ async function orakelFlow() {
     });
   }
   /* het potje op stap 11 is het laatst gespeeld, dus de Verder-kaart noemt het; dat op stap 1 heeft twee posten */
-  await regel('[7.3.7] thuis, het venster "Tegen wie speel je?" en de Verder-kaart kijken geen kosten na: alleen een potje dat opengaat, kijkt de zijne na, en een potje dat niet open was, blijft letter voor letter staan', async function (check) {
+  await regel('[7.3.7] thuis, het venster "Hoe sterk speelt Turbo?" en de Verder-kaart kijken geen kosten na: alleen een potje dat opengaat, kijkt de zijne na, en een potje dat niet open was, blijft letter voor letter staan', async function (check) {
     const k2 = kopie(KOSTEN_GOED), k1 = { 0: kopie(KOSTEN_GOED[0]), 2: kopie(KOSTEN_GOED[2]) };
     k2[2].z = 'd2d4';
     k1[2].z = 'd2d4';
@@ -2564,7 +2564,7 @@ async function orakelFlow() {
       const keer = telNakijken(a);
       check('testopzet: de Verder-kaart noemt het potje tegen Turbo', /Verder: je potje tegen Turbo /.test(tekstVan(a, 'verder')));
       await kiezer(a, null);
-      check('testopzet: het venster staat open', /Tegen wie speel je\?/.test(a.scherm()));
+      check('testopzet: het venster staat open', /Hoe sterk speelt Turbo\?/.test(a.scherm()));
       check('het venster kijkt geen kosten na (' + keer() + ')', keer() === 0);
       tikEl(a, a.el('modalBox').querySelectorAll('[data-lvl="2"]')[0], 'niveau 2');
       await wacht();
@@ -7130,13 +7130,70 @@ async function orakelFlow() {
     } finally { teller.terug(); }
   });
 
-  await regel('[2.6] de zeven bordkleuren houden id, naam en het level dat ze opent; een gekozen kleur blijft gekozen', async function (check) {
+  await regel('[2.6] de acht bordkleuren houden id, naam en het level dat ze opent; een gekozen kleur blijft gekozen', async function (check) {
     const a = nieuwKind();
     const thema = a.get('THEMES.map(function (t) { return [t.id, t.naam, t.lvl]; })');
-    check('dezelfde zeven', JSON.stringify(thema) === JSON.stringify([['munt', 'Munt', 0], ['oceaan', 'Oceaan', 1],
+    check('dezelfde acht, Hout vooraan', JSON.stringify(thema) === JSON.stringify([['hout', 'Hout', 0], ['munt', 'Munt', 0], ['oceaan', 'Oceaan', 1],
       ['bos', 'Bos', 2], ['snoep', 'Snoep', 3], ['lava', 'Lava', 4], ['goud', 'Goud', 5], ['ruimte', 'Ruimte', 6]]));
     a.ev('setPref("theme", "bos")');
     check('na herladen nog gekozen', herlaad(a).get('P.theme') === 'bos');
+  });
+
+  /* het bord zoals het er staat: de keuze, de twee kleuren op de pagina en wat bij Ik als gekozen te zien is */
+  const bordNu = function (a) {
+    a.ev('renderThemes()');
+    const st = a.doc.documentElement.style;
+    return [a.get('P.theme'), st['--board-light'], st['--board-dark'],
+      a.el('themeRow').querySelectorAll('.theme-sw').filter(function (b) { return b.classList.contains('sel'); }).map(function (b) { return b.dataset.th; }).join()].join(' ');
+  };
+  const HOUT = 'hout #F7E6C4 #C9935F hout', MUNT = 'munt #FFF3D0 #58B7A6 munt', BOS = 'bos #F3EFD3 #7BA05B bos';
+  const themaVan = function (a) { const d = opgeslagen(a, 'schaakheld1') || {}; return JSON.stringify((d.lww && d.lww.theme) || null); };
+  const metProfiel = function (d) { const o = maakOpslag(); o.setItem('schaakheld1', JSON.stringify(d)); return o; };
+  const metThema = function (theme) {
+    const lww = { name: { v: 'Mees', t: 1 } };
+    if (theme) lww.theme = theme;
+    return metProfiel({ v: 2, epoch: 0, cnt: { xp: { d1: 500 }, 'c.perfectScans': { d1: 5 } }, set: { badges: {} }, lww: lww, max: { best: 0, goal: {} },
+      log: {}, friends: {}, loc: { streak: 0, lastLevel: 2, day: null, weekSeen: null, shownBadges: [], lastKind: null, lastSeen: null, geteld: {} } });
+  };
+
+  await regel('[2.6] compat: een gekozen bord blijft, ook Munt; alleen wie nooit koos, krijgt Hout, en dat telt niet als keuze', async function (check) {
+    for (const g of [['Munt gekozen', { v: 'munt', t: 1794411840002 }, MUNT], ['Munt met tijd 0, uit een omgezet plat profiel', { v: 'munt', t: 0 }, MUNT],
+      ['Bos gekozen', { v: 'bos', t: 1794411840002 }, BOS], ['nooit gekozen', null, HOUT]]) {
+      const a = maakApparaat('Mees', { opslag: metThema(g[1]) });
+      check(g[0] + ' (' + bordNu(a) + ')', bordNu(a) === g[2]);
+      a.ev('bump("xp", 1); setPref("sound", false)');
+      check(g[0] + ': wat bewaard is over het bord, verandert niet (' + themaVan(a) + ')', themaVan(a) === JSON.stringify(g[1]));
+      check(g[0] + ': ook na herladen', bordNu(herlaad(a)) === g[2]);
+    }
+    const nieuw = maakApparaat('', {});
+    check('een nieuw kind: Hout (' + bordNu(nieuw) + ')', bordNu(nieuw) === HOUT);
+  });
+
+  await regel('[2.6] compat: een plat profiel van de eerste versies houdt zijn bord, en zijn Munt wint nooit van een echte keuze op een ander apparaat', async function (check) {
+    const munt = maakApparaat('Mees', { opslag: metProfiel({ name: 'Mees', xp: 50, theme: 'munt' }) });
+    check('Munt blijft Munt, zonder gezag (' + bordNu(munt) + ', ' + themaVan(munt) + ')', bordNu(munt) === MUNT && themaVan(munt) === '{"v":"munt","t":0}');
+    const bos = maakApparaat('Mees', { opslag: metProfiel({ name: 'Mees', xp: 50, theme: 'bos' }) });
+    check('Bos blijft Bos, als keuze', bordNu(bos) === BOS && JSON.parse(themaVan(bos)).t > 0);
+    const zonder = maakApparaat('Mees', { opslag: metProfiel({ name: 'Mees', xp: 50 }) });
+    check('zonder bord erin: Hout, zonder gezag (' + bordNu(zonder) + ', ' + themaVan(zonder) + ')', bordNu(zonder) === HOUT && JSON.parse(themaVan(zonder)).t === 0);
+    for (const a of [munt, zonder]) {
+      a.ev('applyRemoteDoc({ v: 2, epoch: 0, cnt: {}, set: { badges: {} }, lww: { theme: { v: "bos", t: 1000 } }, max: { best: 0, goal: {} }, log: {}, friends: {}, loc: {} }); refreshAfterSync()');
+      check('de keuze van het andere apparaat wint (' + bordNu(a) + ')', bordNu(a) === BOS);
+    }
+  });
+
+  await regel('[2.6] Hout en Munt zijn er vanaf het begin, de zes andere staan op slot met hun level, en een nieuw level noemt zijn eigen bord', async function (check) {
+    const a = nieuwKind();
+    a.ev('renderThemes()');
+    const rij = a.el('themeRow').querySelectorAll('.theme-sw');
+    check('acht borden, de eerste twee open', rij.length === 8 && rij.map(function (b) { return b.classList.contains('locked') ? 'slot' : 'open'; }).join() === 'open,open,slot,slot,slot,slot,slot,slot');
+    a.ev('pickTheme("munt")');
+    check('Munt is meteen te kiezen', bordNu(a) === MUNT);
+    a.ev('pickTheme("hout")');
+    check('en Hout ook, als keuze die bewaard blijft', bordNu(a) === HOUT && JSON.parse(themaVan(a)).t > 0);
+    a.ev('bump("xp", 150); checkLevelUp()');
+    await wacht();
+    check('level Paard opent Oceaan (' + a.scherm() + ')', /Nieuw bord ontgrendeld: Oceaan ?!/.test(a.scherm()) && !/Hout|Munt/.test(a.scherm()));
   });
 
   await regel('[2.8] de voorspelvraag neemt de zet niet af: Turbo wacht op een tik', async function (check) {
